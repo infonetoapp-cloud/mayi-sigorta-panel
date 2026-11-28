@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { readBoundedJson } from '../auth/routes';
 import type { Decision } from './evidence';
 
 const timestamp = z.number().int().nonnegative();
@@ -22,20 +21,14 @@ const storedObservation = z
       context.addIssue({ code: 'custom', message: 'INVALID_OBSERVATION_TIMESTAMPS' });
   });
 
-/** This endpoint is reachable only through the dedicated service binding. */
+export interface BackupStatusBinding {
+  latest(): Promise<unknown>;
+}
+
+/** Only the private service can provide evidence, and the caller validates its reply. */
 export async function readPublishedBackupObservation(
-  service: Fetcher | undefined,
-  signal: AbortSignal,
+  service: BackupStatusBinding | undefined,
 ): Promise<Decision | null> {
   if (!service) return null;
-  const response = await service.fetch('https://backup-observer.invalid/internal/latest', {
-    method: 'GET',
-    redirect: 'error',
-    signal,
-  });
-  if (!response.ok) {
-    void response.body?.cancel();
-    return null;
-  }
-  return storedObservation.parse(await readBoundedJson(response, 1024));
+  return storedObservation.parse(await service.latest());
 }

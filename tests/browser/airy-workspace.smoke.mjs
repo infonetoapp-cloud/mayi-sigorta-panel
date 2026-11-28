@@ -179,7 +179,7 @@ try {
           'SADECE-INCELEME',
         );
         await button('Görev işlemleri').click();
-        assert.equal(await button('Yeni takip planını aç').isDisabled(), true);
+        assert.equal(await button('Takibi tamamla').isDisabled(), true);
         await shot('create-draft-pinned');
         await button('Yeni poliçeyle kazanma taslağını açıkça kapat').click();
         await button('Görev işlemleri').click();

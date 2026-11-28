@@ -157,7 +157,7 @@ describe('M2-T03 UI Kabul Testleri (Catalogs & Agency Settings)', () => {
     expect(screen.queryByText('Allianz Sigorta')).toBeNull();
   });
 
-  it('2. "İnaktifleri Göster" seçildiğinde include_inactive=true ile çağrı yapılmalı ve Pasif rozeti gösterilmelidir', async () => {
+  it('2. "Pasif kayıtları göster" seçildiğinde include_inactive=true ile çağrı yapılmalı ve Pasif rozeti gösterilmelidir', async () => {
     let capturedUrl = '';
     global.fetch = vi.fn().mockImplementation((url: string) => {
       if (url.includes('/api/catalogs/insurers')) {
@@ -189,7 +189,7 @@ describe('M2-T03 UI Kabul Testleri (Catalogs & Agency Settings)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Kataloglar' }));
     await screen.findByText('Anadolu Sigorta');
 
-    const toggleInactive = screen.getByLabelText(/İnaktifleri Göster|Tümünü Göster/i);
+    const toggleInactive = screen.getByLabelText(/Pasif kayıtları göster|Tümünü Göster/i);
     fireEvent.click(toggleInactive);
 
     await screen.findByText('Allianz Sigorta');
@@ -252,11 +252,11 @@ describe('M2-T03 UI Kabul Testleri (Catalogs & Agency Settings)', () => {
     await screen.findByText('Anadolu Sigorta');
 
     fireEvent.click(
-      screen.getByRole('button', { name: /Yeni Sigorta Şirketi|Yeni Ekle|\+ Ekle/i }),
+      screen.getByRole('button', { name: /Yeni Sigorta Şirketi|Yeni kayıt ekle|\+ Ekle/i }),
     );
 
-    const codeInput = screen.getByPlaceholderText(/Kod \(Örn: AKSIGORTA\)|Kod/i);
-    const nameInput = screen.getByPlaceholderText(/İsim \(Örn: Aksigorta\)|İsim|Ad/i);
+    const codeInput = screen.getByLabelText('Kayıt kodu');
+    const nameInput = screen.getByLabelText('Kayıt adı');
     fireEvent.change(codeInput, { target: { value: 'AKSIGORTA' } });
     fireEvent.change(nameInput, { target: { value: 'Aksigorta' } });
 
@@ -383,6 +383,8 @@ describe('M2-T03 UI Kabul Testleri (Catalogs & Agency Settings)', () => {
     await screen.findByText('Anadolu Sigorta');
 
     fireEvent.click(screen.getByRole('button', { name: /Pasifleştir/i }));
+    expect(capturedDeactivateBody).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Pasifleştir/i }));
 
     await waitFor(() => {
       expect(capturedDeactivateBody).toEqual({
@@ -434,7 +436,7 @@ describe('M2-T03 UI Kabul Testleri (Catalogs & Agency Settings)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Ürünler/i }));
     await screen.findByText('Genişletilmiş Kasko');
 
-    fireEvent.click(screen.getByRole('button', { name: /Yeni Ürün|Yeni Ekle|\+ Ekle/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Yeni Ürün|Yeni kayıt ekle|\+ Ekle/i }));
 
     // Insurer ve Branch dropdown'larında sadece aktif olanlar bulunmalı
     const insurerSelect = screen.getByTestId('product-insurer-select');
@@ -593,18 +595,18 @@ describe('M2-T03 UI Kabul Testleri (Catalogs & Agency Settings)', () => {
     await screen.findByText('Anadolu Sigorta');
 
     fireEvent.click(
-      screen.getByRole('button', { name: /Yeni Sigorta Şirketi|Yeni Ekle|\+ Ekle/i }),
+      screen.getByRole('button', { name: /Yeni Sigorta Şirketi|Yeni kayıt ekle|\+ Ekle/i }),
     );
-    fireEvent.change(screen.getByPlaceholderText(/Kod \(Örn: AKSIGORTA\)|Kod/i), {
+    fireEvent.change(screen.getByLabelText('Kayıt kodu'), {
       target: { value: 'TEST' },
     });
-    fireEvent.change(screen.getByPlaceholderText(/İsim \(Örn: Aksigorta\)|İsim|Ad/i), {
+    fireEvent.change(screen.getByLabelText('Kayıt adı'), {
       target: { value: 'Test' },
     });
     fireEvent.click(screen.getByRole('button', { name: /Kaydet/i }));
 
     await screen.findByText(/yetkiniz bulunmamaktadır veya erişim reddedildi/i);
-    expect(screen.queryByRole('button', { name: 'Tekrar Dene' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Tekrar dene' })).toBeNull();
   });
 
   it('10. Katalog mutasyonunda 409 versiyon çakışmasında uygun çatışma mesajı gösterilmelidir', async () => {
@@ -657,10 +659,10 @@ describe('M2-T03 UI Kabul Testleri (Catalogs & Agency Settings)', () => {
     await screen.findByText(
       /başka bir işlem tarafından güncellenmiş|işlem çakışması tespit edildi/i,
     );
-    expect(screen.queryByRole('button', { name: 'Tekrar Dene' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Tekrar dene' })).toBeNull();
   });
 
-  it('11. Katalog mutasyonunda ağ/5xx hatasında aynı Idempotency-Key ile "Tekrar Dene" butonu sunulmalıdır', async () => {
+  it('11. Katalog mutasyonunda ağ/5xx hatasında aynı Idempotency-Key ile "Tekrar dene" butonu sunulmalıdır', async () => {
     const keysUsed: string[] = [];
     let callCount = 0;
 
@@ -719,17 +721,17 @@ describe('M2-T03 UI Kabul Testleri (Catalogs & Agency Settings)', () => {
     await screen.findByText('Anadolu Sigorta');
 
     fireEvent.click(
-      screen.getByRole('button', { name: /Yeni Sigorta Şirketi|Yeni Ekle|\+ Ekle/i }),
+      screen.getByRole('button', { name: /Yeni Sigorta Şirketi|Yeni kayıt ekle|\+ Ekle/i }),
     );
-    fireEvent.change(screen.getByPlaceholderText(/Kod \(Örn: AKSIGORTA\)|Kod/i), {
+    fireEvent.change(screen.getByLabelText('Kayıt kodu'), {
       target: { value: 'RETRY_INS' },
     });
-    fireEvent.change(screen.getByPlaceholderText(/İsim \(Örn: Aksigorta\)|İsim|Ad/i), {
+    fireEvent.change(screen.getByLabelText('Kayıt adı'), {
       target: { value: 'Retry Insurer' },
     });
     fireEvent.click(screen.getByRole('button', { name: /Kaydet/i }));
 
-    const retryBtn = await screen.findByRole('button', { name: 'Tekrar Dene' });
+    const retryBtn = await screen.findByRole('button', { name: 'Tekrar dene' });
     fireEvent.click(retryBtn);
 
     await waitFor(() => {
@@ -788,14 +790,14 @@ describe('M2-T03 UI Kabul Testleri (Catalogs & Agency Settings)', () => {
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: 'Kataloglar' }));
     await screen.findByText('Anadolu Sigorta');
-    fireEvent.click(screen.getByRole('button', { name: /Yeni Ekle/i }));
-    fireEvent.change(screen.getByPlaceholderText(/Kod/i), { target: { value: 'CSRF_RETRY' } });
-    fireEvent.change(screen.getByPlaceholderText(/İsim/i), { target: { value: 'CSRF Retry' } });
+    fireEvent.click(screen.getByRole('button', { name: /Yeni kayıt ekle/i }));
+    fireEvent.change(screen.getByLabelText('Kayıt kodu'), { target: { value: 'CSRF_RETRY' } });
+    fireEvent.change(screen.getByLabelText('Kayıt adı'), { target: { value: 'CSRF Retry' } });
     fireEvent.click(screen.getByRole('button', { name: /Kaydet/i }));
 
     expect(await screen.findByText(/Güvenlik oturumu yenilenmeli/i)).toBeTruthy();
     expect(screen.queryByText('internal text must not render')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Tekrar Dene' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tekrar dene' }));
 
     await waitFor(() => {
       expect(csrfCalls).toBe(2);

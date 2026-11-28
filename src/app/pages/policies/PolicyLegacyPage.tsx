@@ -1,5 +1,6 @@
-import { Link, useSearchParams } from 'react-router';
+import { useSearchParams } from 'react-router';
 import type { CustomerDetailDto } from '../../../shared/types';
+import { BackLink } from '../../components/layout/BackLink';
 import { PageHeader } from '../../components/layout/PageContainer';
 import { PolicyPanel } from '../../components/PolicyPanel';
 import { useCustomerResource } from '../customers/customer-resource';
@@ -23,15 +24,8 @@ export default function PolicyLegacyPage() {
   const customerId = params.get('customerId');
   return (
     <div className="customer-modern">
-      <PageHeader title="Poliçe işlemleri — klasik çalışma alanı" />
-      <div className="customer-legacy-notice">
-        <strong>Mevcut güvenli poliçe işlem formları</strong>
-        <p>
-          Oluşturma, düzenleme, atama, sigortalılar, zeyiller, referanslar, arşivleme ve güvenli
-          onay akışları değiştirilmedi.
-        </p>
-        <Link to="/policies">Modern poliçe listesine dön</Link>
-      </div>
+      <BackLink to="/policies">Poliçe listesine dön</BackLink>
+      <PageHeader title="Poliçe işlemleri" />
       {customerId ? <CustomerHandoff key={customerId} id={customerId} /> : <PolicyPanel />}
     </div>
   );

@@ -20,9 +20,9 @@ it('orients advanced customer operations without replacing the existing engine o
     </MemoryRouter>,
   );
   expect(screen.getByRole('heading', { name: 'Atama, arşiv ve kimlik işlemleri' })).toBeTruthy();
-  expect(
-    screen.getByRole('link', { name: 'Modern müşteri profiline dön' }).getAttribute('href'),
-  ).toBe('/customers/customer-1');
+  expect(screen.getByRole('link', { name: 'Müşteri profiline dön' }).getAttribute('href')).toBe(
+    '/customers/customer-1',
+  );
   expect(screen.getByRole('link', { name: 'İletişim bilgilerine git' }).getAttribute('href')).toBe(
     '/customers/customer-1?section=contact',
   );

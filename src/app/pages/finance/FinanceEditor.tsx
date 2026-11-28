@@ -9,6 +9,7 @@ import {
   type FinanceEntry,
 } from '../../../shared/finance';
 import { Button } from '../../components/ui/button';
+import { RecordEditorLayout } from '../../components/layout/RecordEditorLayout';
 import {
   compareEdits,
   FieldConflictChoices,
@@ -43,7 +44,6 @@ export function FinanceEditor({
   onDone: (d: FinanceDetail) => void;
 }) {
   const headingId = useId();
-  const Heading = kind === 'CREATE' ? 'h2' : 'h3';
   const original = detail?.receivable,
     [remaining, setRemaining] = useState(original?.remainingMinor ?? 0),
     [version, setVersion] = useState(original?.version ?? policy?.version ?? 1),
@@ -142,23 +142,31 @@ export function FinanceEditor({
     );
   const paymentAmount = parsedAmount?.minor ?? null;
   return (
-    <section className="finance-editor">
-      <Heading id={headingId} ref={titleRef} tabIndex={-1}>
-        {titles[kind]}
-      </Heading>
-      <p>
-        {original?.customerName ?? policy?.customer.displayName} ·{' '}
-        {original?.policyNumber ?? policy?.policyNumber}
-      </p>
+    <RecordEditorLayout
+      id={headingId}
+      title={titles[kind]}
+      titleRef={titleRef}
+      back={original ? 'Alacak detayına dön' : 'Muhasebe listesine dön'}
+      onBack={onClose}
+      locked={writer.unresolved || comparing}
+      context={
+        <>
+          <p>
+            {original?.customerName ?? policy?.customer.displayName} ·{' '}
+            {original?.policyNumber ?? policy?.policyNumber}
+          </p>
+          {original && (
+            <p>
+              Kalan alacak <strong>{policyMoney(remaining, currency)}</strong>
+            </p>
+          )}
+        </>
+      }
+    >
       {kind === 'CREATE' && (
         <p>
           Yalnız acentenin müşteriden alacağını kaydedin. Poliçe primi otomatik borç veya tahsilat
           değildir.
-        </p>
-      )}
-      {original && (
-        <p>
-          Görüntülenen kalan: <strong>{policyMoney(remaining, currency)}</strong>
         </p>
       )}
       {kind === 'REVERSE' && entry && (
@@ -341,7 +349,15 @@ export function FinanceEditor({
                 : 'Düzeltmeyi ve nedenini onaylıyorum'}
           </label>
         </fieldset>
-        <div className="customer-form-actions">
+        <div className="customer-form-actions record-editor-actions">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={writer.unresolved || comparing}
+            onClick={onClose}
+          >
+            Vazgeç
+          </Button>
           <Button
             type="submit"
             disabled={writer.locked || comparing}
@@ -356,14 +372,6 @@ export function FinanceEditor({
                   : kind === 'VOID'
                     ? 'Alacağı iptal et'
                     : 'Düzeltmeyi kaydet'}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={writer.unresolved || comparing}
-            onClick={onClose}
-          >
-            Vazgeç
           </Button>
         </div>
       </form>
@@ -430,6 +438,6 @@ export function FinanceEditor({
           </div>
         )}
       </div>
-    </section>
+    </RecordEditorLayout>
   );
 }

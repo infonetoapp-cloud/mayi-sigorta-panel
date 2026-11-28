@@ -1,11 +1,11 @@
-import { Link } from 'react-router';
 import { salesLossResultSchema } from '../../../shared/sales-loss';
 import { renewalLossCycleSchema } from '../../../shared/renewal-loss-cycle';
 import { canonicalOccurrence } from './interaction-model';
 import { readCloseCycle } from './renewal-cycle-context';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type { ApiResponse, LossReasonDto, TodayTaskDto } from '../../../shared/types';
 import { Button } from '../../components/ui/button';
+import { RecordEditorLayout } from '../../components/layout/RecordEditorLayout';
 import { getCsrfToken, invalidateCsrfToken } from '../../csrf';
 import { parseAppError } from '../../App';
 import { CustomerReadError, readCustomerResource } from '../customers/customer-resource';
@@ -18,7 +18,7 @@ interface Props {
   read: (signal: AbortSignal) => Promise<TaskReadback>;
   canOperate: () => boolean;
   onRisk: (risk: TaskOperationRisk) => void;
-  onApplied: (message: string) => void;
+  onApplied: (message: string, policyId?: string) => void;
 }
 type Kind = 'LOST' | 'VOIDED';
 const voidReasons = {
@@ -148,6 +148,7 @@ async function renewalReadback(a: Attempt, signal: AbortSignal) {
   throw new Error('READBACK_NOT_FOUND_WITHIN_BOUND');
 }
 function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
+  const editorId = useId();
   const [target, setTarget] = useState<TodayTaskDto | null>(null),
     [reason, setReason] = useState(''),
     [notes, setNotes] = useState(''),
@@ -180,7 +181,8 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
   const lock = useRef(false),
     epoch = useRef(0),
     controllers = useRef(new Set<AbortController>()),
-    heading = useRef<HTMLHeadingElement>(null);
+    heading = useRef<HTMLHeadingElement>(null),
+    trigger = useRef<HTMLButtonElement>(null);
   const alive = (e: number, c: AbortController) => e === epoch.current && !c.signal.aborted;
   useEffect(
     () => () => {
@@ -327,7 +329,7 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
         if ([401, 403, 404].includes(response.status)) setMasked(true);
         setError(
           response.status === 409
-            ? 'Sonuçlandırma çakıştı. Eski seçim ve taslak korunur; özgün görev sayfasını yetkili okuyup sürümleri karşılaştırın. Otomatik yeni istek yok.'
+            ? 'Siz işlem yaparken takip değişti. Taslağınız duruyor. Güncel takibi kontrol edin.'
             : parseAppError(response.status, body && !body.success ? body.error : undefined)
                 .message,
         );
@@ -343,9 +345,7 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
       await verify(saved, e, c);
     } catch {
       if (alive(e, c))
-        setError(
-          'Sonuç belirsiz. Özgün hedef, çift sürüm, URL, body ve anahtar korunur. Yalnız aynı isteği yeniden deneyin; ayrılmak sunucudaki işlemi iptal etmez.',
-        );
+        setError('Yenileme sonucunu doğrulayamadık. Aynı işlemi bu ekrandan yeniden deneyin.');
     } finally {
       controllers.current.delete(c);
       lock.current = false;
@@ -374,7 +374,7 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
       setMasked(false);
       if (!t || !sameTarget(t, target) || !openState(t)) {
         setError(
-          'Özgün görev artık yetkili sayfada uygun değil. Başka birincil göreve geçilmedi; yeni yazım kapalı.',
+          'Bu takip artık sonuçlandırılamıyor. Taslağı kapatıp açık işler listesini kontrol edin.',
         );
         return;
       }
@@ -524,252 +524,250 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
     setError('');
     setConfirmed(false);
     setComparison(null);
+    requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
   }
   function panel() {
     return (
       <>
-        <Button variant="outline" disabled={!!target || unresolved || blocked()} onClick={open}>
-          {kind === 'LOST' ? 'Yenilenmedi olarak sonuçlandır' : 'Geçersiz olarak işaretle'}
-        </Button>
+        {!target && (
+          <Button ref={trigger} variant="outline" disabled={unresolved || blocked()} onClick={open}>
+            {kind === 'LOST' ? 'Yenilenmedi olarak sonuçlandır' : 'Geçersiz olarak işaretle'}
+          </Button>
+        )}
         {target && (
-          <form
-            aria-label={`${kind} sonuçlandırma`}
-            onSubmit={(e) => void submit(e)}
-            className="today-outcome-form"
+          <RecordEditorLayout
+            id={editorId}
+            title={kind === 'LOST' ? 'Yenilenmedi olarak kapat' : 'Hatalı yenileme kaydını düzelt'}
+            titleRef={heading}
+            back="Yenileme sonucuna dön"
+            onBack={close}
+            locked={unresolved}
+            context={
+              <p>
+                {masked
+                  ? 'Kayıt ayrıntıları gizlendi.'
+                  : [target.customerDisplayName, target.policyNumber].filter(Boolean).join(' · ')}
+              </p>
+            }
           >
-            <h4 ref={heading} tabIndex={-1}>
-              {kind === 'LOST' ? 'Yenilenmedi' : 'Geçersiz'} sonucu
-            </h4>
-            <p>
-              {kind === 'LOST'
-                ? 'Bu sonuç yenilemenin kazanılmadığını kaydeder; mevcut poliçeyi arşivlemez veya geçersiz kılmaz.'
-                : 'Geçersiz sonucu yalnız hatalı veya uygun olmayan yenileme kaydı içindir. Müşteri geçerli bir teklifi reddettiyse Yenilenmedi sonucunu seçin.'}
-            </p>
-            <p>
-              {cycleRequired
-                ? 'Yenileme ve mevcut takip kapanır. Seçtiğiniz sonraki dönem planı aynı kayıtta uygulanır.'
-                : 'Yenileme ve mevcut takip kapanır.'}
-            </p>
-            {!masked && (
-              <>
-                <dl className="today-task-facts">
-                  <div>
-                    <dt>Müşteri / poliçe</dt>
-                    <dd>
-                      {target.customerDisplayName} /{' '}
-                      {target.policyNumber ?? 'Poliçe özeti mevcut değil'}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Takip konusu</dt>
-                    <dd>{target.title}</dd>
-                  </div>
-                </dl>
-                <fieldset disabled={unresolved || needsCompare}>
-                  <label>
-                    {kind === 'LOST' ? 'Kayıp nedeni' : 'Geçersizlik nedeni'}
-                    <select
-                      value={reason}
-                      onChange={(e) => {
-                        setReason(e.target.value);
-                        setChosen(reasons?.find((r) => r.id === e.target.value) ?? null);
-                        setConfirmed(false);
-                      }}
-                    >
-                      <option value="">Neden seçin</option>
-                      {kind === 'LOST'
-                        ? reasons?.map((r) => (
-                            <option key={r.id} value={r.id}>
-                              {r.name}
-                            </option>
-                          ))
-                        : Object.entries(voidReasons).map(([code, label]) => (
-                            <option key={code} value={code}>
-                              {label}
-                            </option>
-                          ))}
-                      {kind === 'LOST' && reason && !reasons?.some((r) => r.id === reason) && (
-                        <option value={reason} disabled>
-                          Önceki seçim artık kullanılamıyor
-                        </option>
-                      )}
-                    </select>
-                  </label>
-                  {kind === 'LOST' && chosen?.code === 'OTHER' && (
-                    <>
-                      <label>
-                        Diğer kayıp açıklaması
-                        <textarea
-                          aria-describedby="lost-outcome-note-help"
-                          value={notes}
-                          maxLength={500}
-                          onChange={(e) => {
-                            setNotes(e.target.value);
-                            setConfirmed(false);
-                          }}
-                        />
-                      </label>
-                      <p id="lost-outcome-note-help">
-                        Başındaki ve sonundaki boşluklar hariç 1–500 karakter. Hassas bilgi
-                        yazmayın.
-                      </p>
-                    </>
-                  )}
-                  {cycleRequired &&
-                    (cycleMatches && cycleContext?.salesCycle ? (
-                      <fieldset onChange={() => setConfirmed(false)}>
-                        <legend>Sonraki dönem</legend>
-                        <label>
-                          Takip planı
-                          <select value={nextMode} onChange={(e) => setNextMode(e.target.value)}>
-                            <option value="FOLLOW_UP">Sonraki dönem tekrar takip et</option>
-                            <option value="NO_FOLLOW_UP">Gerekçeli istisna: yeni takip açma</option>
-                          </select>
-                        </label>
-                        {nextMode === 'FOLLOW_UP' ? (
-                          <>
-                            {!cycleContext.salesCycle.canCreateFollowup && (
-                              <p>Bu bağlamda yeni takip oluşturma yetkiniz yok.</p>
-                            )}
-                            <label>
-                              Bilinen sonraki poliçe bitişi (isteğe bağlı)
-                              <input
-                                type="date"
-                                value={cycleDate}
-                                onChange={(e) => setCycleDate(e.target.value)}
-                              />
-                            </label>
-                            <label>
-                              Takip zamanı · İstanbul
-                              <input
-                                type="datetime-local"
-                                required
-                                value={nextDue}
-                                onChange={(e) => setNextDue(e.target.value)}
-                              />
-                            </label>
-                          </>
-                        ) : (
-                          <label>
-                            Takip açmama nedeni
-                            <select
-                              required
-                              value={exception}
-                              onChange={(e) => setException(e.target.value)}
-                            >
-                              <option value="">Neden seçin</option>
-                              <option value="NO_FURTHER_CONTACT">
-                                Müşteri tekrar iletişim istemiyor
+            <form
+              aria-label={`${kind} sonuçlandırma`}
+              onSubmit={(e) => void submit(e)}
+              className="today-outcome-form"
+            >
+              <p>
+                {kind === 'LOST'
+                  ? 'Yenileme ve mevcut takip kapanır.'
+                  : 'Hatalı yenileme ve mevcut takip kapanır. Müşteri geçerli bir teklifi reddettiyse Yenilenmedi sonucunu seçin.'}
+                {cycleRequired && ' Seçtiğiniz sonraki dönem planı da kaydedilir.'}
+              </p>
+              {!masked && (
+                <>
+                  <fieldset disabled={unresolved || needsCompare}>
+                    <label>
+                      {kind === 'LOST' ? 'Kayıp nedeni' : 'Geçersizlik nedeni'}
+                      <select
+                        value={reason}
+                        onChange={(e) => {
+                          setReason(e.target.value);
+                          setChosen(reasons?.find((r) => r.id === e.target.value) ?? null);
+                          setConfirmed(false);
+                        }}
+                      >
+                        <option value="">Neden seçin</option>
+                        {kind === 'LOST'
+                          ? reasons?.map((r) => (
+                              <option key={r.id} value={r.id}>
+                                {r.name}
                               </option>
-                              <option value="DUPLICATE">Mükerrer çalışma</option>
-                              <option value="TECHNICAL_ERROR">Yanlış açılmış çalışma</option>
-                            </select>
-                          </label>
+                            ))
+                          : Object.entries(voidReasons).map(([code, label]) => (
+                              <option key={code} value={code}>
+                                {label}
+                              </option>
+                            ))}
+                        {kind === 'LOST' && reason && !reasons?.some((r) => r.id === reason) && (
+                          <option value={reason} disabled>
+                            Önceki seçim artık kullanılamıyor
+                          </option>
                         )}
+                      </select>
+                    </label>
+                    {kind === 'LOST' && chosen?.code === 'OTHER' && (
+                      <>
                         <label>
-                          Takip açıklaması
+                          Diğer kayıp açıklaması
                           <textarea
+                            aria-describedby="lost-outcome-note-help"
+                            value={notes}
                             maxLength={500}
-                            required={nextMode === 'NO_FOLLOW_UP'}
-                            value={cycleNotes}
-                            onChange={(e) => setCycleNotes(e.target.value)}
+                            onChange={(e) => {
+                              setNotes(e.target.value);
+                              setConfirmed(false);
+                            }}
                           />
                         </label>
-                      </fieldset>
-                    ) : cycleMatches ? (
-                      <p>
-                        Kesin kapanış için önce{' '}
-                        <Link to={`/renewals/${encodeURIComponent(target.renewalId)}`}>
-                          yenileme detayından teklif çalışması açın
-                        </Link>
-                        . Fiyat girmek zorunlu değildir.
-                      </p>
-                    ) : (
-                      <p>Güncel takip bilgisi doğrulanana kadar kayıt yapılamaz.</p>
-                    ))}
-                  <p>
-                    Seçili sonuç: {kind === 'LOST' ? 'Yenilenmedi' : 'Geçersiz'}; neden:{' '}
-                    {kind === 'LOST'
-                      ? (chosen?.name ?? 'Seçilmedi')
-                      : (voidReasons[reason as keyof typeof voidReasons] ?? 'Seçilmedi')}
-                  </p>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={confirmed}
-                      onChange={(e) => setConfirmed(e.target.checked)}
-                    />
-                    {kind === 'LOST' ? 'Yenilenmedi' : 'Geçersiz'} sonucunu ve seçili nedeni
-                    onaylıyorum
-                  </label>
-                  <Button
-                    type="submit"
-                    data-tone="critical"
-                    disabled={
-                      (kind === 'LOST' && !reasons) ||
-                      (cycleRequired && (!cycleMatches || !cycleContext?.salesCycle))
-                    }
-                  >
-                    {kind === 'LOST' ? 'Yenilenmedi' : 'Geçersiz'} olarak kaydet
-                  </Button>
-                </fieldset>
-              </>
-            )}
-            {masked && <p>Yetkili bağlam doğrulanamadı; korunan hedef ayrıntıları gizlendi.</p>}
-            {error && <p role="alert">{error}</p>}
-            {kind === 'LOST' && !pending && !accepted && (
-              <Button
-                type="button"
-                variant="outline"
-                disabled={busy}
-                onClick={() => void refreshCatalog()}
-              >
-                Kayıp nedenlerini yeniden oku
-              </Button>
-            )}
-            {needsCompare && !pending && !accepted && (
-              <Button type="button" disabled={busy} onClick={() => void compare()}>
-                Güncel aynı hedefi karşılaştır
-              </Button>
-            )}
-            {comparison && !masked && (
-              <div>
-                <p>
-                  Önceki yenileme/görev: {target.renewalVersion}/{target.taskVersion}; güncel:{' '}
-                  {comparison.renewalVersion}/{comparison.taskVersion}. Aynı görev:{' '}
-                  {comparison.taskId}.
-                </p>
+                        <p id="lost-outcome-note-help">
+                          Başındaki ve sonundaki boşluklar hariç 1–500 karakter. Hassas bilgi
+                          yazmayın.
+                        </p>
+                      </>
+                    )}
+                    {cycleRequired &&
+                      (cycleMatches && cycleContext?.salesCycle ? (
+                        <fieldset onChange={() => setConfirmed(false)}>
+                          <legend>Sonraki dönem</legend>
+                          <label>
+                            Takip planı
+                            <select value={nextMode} onChange={(e) => setNextMode(e.target.value)}>
+                              <option value="FOLLOW_UP">Sonraki dönem tekrar takip et</option>
+                              <option value="NO_FOLLOW_UP">
+                                Gerekçeli istisna: yeni takip açma
+                              </option>
+                            </select>
+                          </label>
+                          {nextMode === 'FOLLOW_UP' ? (
+                            <>
+                              {!cycleContext.salesCycle.canCreateFollowup && (
+                                <p>Bu bağlamda yeni takip oluşturma yetkiniz yok.</p>
+                              )}
+                              <label>
+                                Bilinen sonraki poliçe bitişi (isteğe bağlı)
+                                <input
+                                  type="date"
+                                  value={cycleDate}
+                                  onChange={(e) => setCycleDate(e.target.value)}
+                                />
+                              </label>
+                              <label>
+                                Takip zamanı · İstanbul
+                                <input
+                                  type="datetime-local"
+                                  required
+                                  value={nextDue}
+                                  onChange={(e) => setNextDue(e.target.value)}
+                                />
+                              </label>
+                            </>
+                          ) : (
+                            <label>
+                              Takip açmama nedeni
+                              <select
+                                required
+                                value={exception}
+                                onChange={(e) => setException(e.target.value)}
+                              >
+                                <option value="">Neden seçin</option>
+                                <option value="NO_FURTHER_CONTACT">
+                                  Müşteri tekrar iletişim istemiyor
+                                </option>
+                                <option value="DUPLICATE">Mükerrer çalışma</option>
+                                <option value="TECHNICAL_ERROR">Yanlış açılmış çalışma</option>
+                              </select>
+                            </label>
+                          )}
+                          <label>
+                            Takip açıklaması
+                            <textarea
+                              maxLength={500}
+                              required={nextMode === 'NO_FOLLOW_UP'}
+                              value={cycleNotes}
+                              onChange={(e) => setCycleNotes(e.target.value)}
+                            />
+                          </label>
+                        </fieldset>
+                      ) : cycleMatches ? (
+                        <p>
+                          Yenileme sonucuna dönüp teklif çalışmasını açın. Tutarı daha sonra
+                          girebilirsiniz.
+                        </p>
+                      ) : (
+                        <p>Güncel takip bilgisi doğrulanana kadar kayıt yapılamaz.</p>
+                      ))}
+                    <p>
+                      Seçili sonuç: {kind === 'LOST' ? 'Yenilenmedi' : 'Geçersiz'}; neden:{' '}
+                      {kind === 'LOST'
+                        ? (chosen?.name ?? 'Seçilmedi')
+                        : (voidReasons[reason as keyof typeof voidReasons] ?? 'Seçilmedi')}
+                    </p>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={confirmed}
+                        onChange={(e) => setConfirmed(e.target.checked)}
+                      />
+                      {kind === 'LOST' ? 'Yenilenmedi' : 'Geçersiz'} sonucunu ve seçili nedeni
+                      onaylıyorum
+                    </label>
+                    <Button
+                      type="submit"
+                      variant={kind === 'VOIDED' ? 'danger' : 'default'}
+                      disabled={
+                        (kind === 'LOST' && !reasons) ||
+                        (cycleRequired && (!cycleMatches || !cycleContext?.salesCycle))
+                      }
+                    >
+                      {kind === 'LOST' ? 'Yenilenmedi' : 'Geçersiz'} olarak kaydet
+                    </Button>
+                  </fieldset>
+                </>
+              )}
+              {masked && <p>Yetkili bağlam doğrulanamadı; korunan hedef ayrıntıları gizlendi.</p>}
+              {error && <p role="alert">{error}</p>}
+              {kind === 'LOST' && !pending && !accepted && (
                 <Button
                   type="button"
+                  variant="outline"
                   disabled={busy}
-                  onClick={() => {
-                    setTarget({ ...comparison });
-                    setComparison(null);
-                    setNeedsCompare(false);
-                    setConfirmed(false);
-                    setError(
-                      'Güncel aynı hedef benimsendi. Nedeni kontrol edip son onayı yeniden verin.',
-                    );
-                  }}
+                  onClick={() => void refreshCatalog()}
                 >
-                  Güncel aynı hedefi benimse
+                  Kayıp nedenlerini yeniden oku
                 </Button>
-              </div>
-            )}
-            {pending && (
-              <Button type="button" disabled={busy} onClick={() => void transmit(pending)}>
-                Aynı {kind} isteğini yeniden dene
+              )}
+              {needsCompare && !pending && !accepted && (
+                <Button type="button" disabled={busy} onClick={() => void compare()}>
+                  Güncel aynı hedefi karşılaştır
+                </Button>
+              )}
+              {comparison && !masked && (
+                <div>
+                  <p>
+                    Önceki yenileme/görev: {target.renewalVersion}/{target.taskVersion}; güncel:{' '}
+                    {comparison.renewalVersion}/{comparison.taskVersion}. Aynı görev:{' '}
+                    {comparison.taskId}.
+                  </p>
+                  <Button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setTarget({ ...comparison });
+                      setComparison(null);
+                      setNeedsCompare(false);
+                      setConfirmed(false);
+                      setError(
+                        'Güncel aynı hedef benimsendi. Nedeni kontrol edip son onayı yeniden verin.',
+                      );
+                    }}
+                  >
+                    Güncel aynı hedefi benimse
+                  </Button>
+                </div>
+              )}
+              {pending && (
+                <Button type="button" disabled={busy} onClick={() => void transmit(pending)}>
+                  Aynı {kind} isteğini yeniden dene
+                </Button>
+              )}
+              {accepted && (
+                <Button type="button" disabled={busy} onClick={() => void recover()}>
+                  Yalnız yenileme okumasını yeniden dene
+                </Button>
+              )}
+              <Button type="button" variant="outline" disabled={unresolved} onClick={close}>
+                Vazgeç
               </Button>
-            )}
-            {accepted && (
-              <Button type="button" disabled={busy} onClick={() => void recover()}>
-                Yalnız yenileme okumasını yeniden dene
-              </Button>
-            )}
-            <Button type="button" variant="outline" disabled={unresolved} onClick={close}>
-              Bu sonuç taslağını açıkça kapat
-            </Button>
-          </form>
+            </form>
+          </RecordEditorLayout>
         )}
       </>
     );
@@ -815,55 +813,58 @@ export function RenewalOutcomesSection(props: Props) {
   }, [dirty, unresolved, props.onRisk]);
   return (
     <section aria-label="Yenileme sonuçlandırma" className="today-outcomes">
-      <h3>Yenileme sonuçlandırma</h3>
-      <p>
-        Düzenlenen poliçeyi kaydedin veya kesin kayıp nedenini belirtin. Evrak veya müşteri dönüşü
-        bekleniyorsa yenilemeyi kapatmadan takip planlayın.
-      </p>
-      {lost.panel()}
-      <details>
-        <summary>Hatalı yenileme kaydını düzelt</summary>
-        {voided.panel()}
-      </details>
-      <WonPolicyOperation
-        {...props}
-        blocked={() =>
-          lostRisk.current.dirty ||
-          lostRisk.current.unresolved ||
-          voidRisk.current.dirty ||
-          voidRisk.current.unresolved ||
-          createRisk.current.dirty ||
-          createRisk.current.unresolved
-        }
-        onRisk={(risk) => {
-          wonRisk.current = risk;
-          setWon((previous) =>
-            previous.dirty === risk.dirty && previous.unresolved === risk.unresolved
-              ? previous
-              : risk,
-          );
-        }}
-      />
-      <WonPolicyOperation
-        {...props}
-        mode="CREATE_POLICY"
-        blocked={() =>
-          lostRisk.current.dirty ||
-          lostRisk.current.unresolved ||
-          voidRisk.current.dirty ||
-          voidRisk.current.unresolved ||
-          wonRisk.current.dirty ||
-          wonRisk.current.unresolved
-        }
-        onRisk={(risk) => {
-          createRisk.current = risk;
-          setCreated((previous) =>
-            previous.dirty === risk.dirty && previous.unresolved === risk.unresolved
-              ? previous
-              : risk,
-          );
-        }}
-      />
+      <h3>Yenileme sonucu</h3>
+      <p>Yeni poliçeyi kaydedin, mevcut poliçeyi bağlayın veya yenilenmeme nedenini girin.</p>
+      <div className="today-outcome-choices">
+        <div className="today-outcome-choice">
+          <WonPolicyOperation
+            {...props}
+            mode="CREATE_POLICY"
+            blocked={() =>
+              lostRisk.current.dirty ||
+              lostRisk.current.unresolved ||
+              voidRisk.current.dirty ||
+              voidRisk.current.unresolved ||
+              wonRisk.current.dirty ||
+              wonRisk.current.unresolved
+            }
+            onRisk={(risk) => {
+              createRisk.current = risk;
+              setCreated((previous) =>
+                previous.dirty === risk.dirty && previous.unresolved === risk.unresolved
+                  ? previous
+                  : risk,
+              );
+            }}
+          />
+        </div>
+        <div className="today-outcome-choice">
+          <WonPolicyOperation
+            {...props}
+            blocked={() =>
+              lostRisk.current.dirty ||
+              lostRisk.current.unresolved ||
+              voidRisk.current.dirty ||
+              voidRisk.current.unresolved ||
+              createRisk.current.dirty ||
+              createRisk.current.unresolved
+            }
+            onRisk={(risk) => {
+              wonRisk.current = risk;
+              setWon((previous) =>
+                previous.dirty === risk.dirty && previous.unresolved === risk.unresolved
+                  ? previous
+                  : risk,
+              );
+            }}
+          />
+        </div>
+        <div className="today-outcome-choice">{lost.panel()}</div>
+        <details className="today-offer-documents today-outcome-correction">
+          <summary>Hatalı yenileme kaydını düzelt</summary>
+          {voided.panel()}
+        </details>
+      </div>
     </section>
   );
 }

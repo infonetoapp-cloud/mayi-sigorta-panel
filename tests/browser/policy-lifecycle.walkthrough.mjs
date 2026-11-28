@@ -45,7 +45,7 @@ async function raceVersion(page, id) {
   );
 }
 async function responsive(page) {
-  for (const width of [1440, 768, 360]) {
+  for (const width of [1440, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 950 });
     assert.equal(
       await page.evaluate(
@@ -62,19 +62,19 @@ async function chooseAssignee(page, id, target) {
 }
 async function confirmArchive(page) {
   await page.getByRole('button', { name: 'Poliçeyi arşivle', exact: true }).click();
-  await page.getByLabel('Arşiv gerekçe kodu', { exact: true }).fill('HISTORICAL_RECORD');
+  await page.getByLabel('Arşivleme nedeni', { exact: true }).fill('HISTORICAL_RECORD');
   await page.getByLabel('Bu poliçeyi arşivlemek istediğimi onaylıyorum', { exact: true }).check();
 }
 export async function verifyPolicyLifecycle(page, id, index, db, mark) {
-  await page.getByRole('link', { name: 'Sorumlu ve arşiv', exact: true }).click();
+  const otherActions = page.getByText('Diğer işlemler', { exact: true });
+  if (!(await page.getByRole('link', { name: 'Sorumlu, arşiv ve iptal', exact: true }).isVisible()))
+    await otherActions.click();
+  await page.getByRole('link', { name: 'Sorumlu, arşiv ve iptal', exact: true }).click();
   const original = await read(page, id);
   if (index) {
     mark('directory-denied');
     await page
-      .getByText(
-        'Atama dizini için etkin AGENCY atama yetkisi gerekir. Mevcut sorumlu değiştirilmedi.',
-        { exact: true },
-      )
+      .getByText('Poliçe sorumlusunu değiştirmek için atama yetkiniz olmalı.', { exact: true })
       .waitFor();
     assert.equal(
       await page.getByRole('button', { name: 'Sorumluyu değiştir', exact: true }).count(),
@@ -88,7 +88,7 @@ export async function verifyPolicyLifecycle(page, id, index, db, mark) {
     await page.getByRole('alert').waitFor();
     mark('archive-denied-readback');
     assert.equal((await read(page, id)).archivedAt, null);
-    assert.equal(await page.getByLabel('Arşiv gerekçe kodu', { exact: true }).count(), 0);
+    assert.equal(await page.getByLabel('Arşivleme nedeni', { exact: true }).count(), 0);
   } else {
     mark('assign-conflict-readback');
     const options = await page.evaluate(
@@ -355,16 +355,17 @@ export async function verifyPolicyLifecycle(page, id, index, db, mark) {
       0,
     );
     for (const [link, button, history] of [
-      ['Sigortalılar ve lehtarlar', 'Taraf ekle', 'Sigortalı · Aktif'],
-      ['Zeyiller', 'Zeyil ekle', 'ARCHIVE-HISTORY'],
-      ['Dış referanslar', 'Dış referans ekle', 'ARCHIVE-HISTORY-REF'],
+      ['Sigortalılar ve lehtarlar', 'Sigortalı veya lehtar ekle', 'Sigortalı · Aktif'],
+      ['Zeyiller (poliçe değişiklikleri)', 'Zeyil ekle', 'ARCHIVE-HISTORY'],
+      ['Harici kayıt numaraları', 'Harici kayıt numarası ekle', 'ARCHIVE-HISTORY-REF'],
     ]) {
       mark('archive-visible-history-' + button);
+      if (link === 'Harici kayıt numaraları') await otherActions.click();
       await page.getByRole('link', { name: link, exact: true }).click();
       if (history) await page.getByText(history, { exact: true }).waitFor();
       assert.equal(await page.getByRole('button', { name: button, exact: true }).count(), 0);
       assert.equal(
-        await page.getByRole('button', { name: 'Tarafı pasifleştir', exact: true }).count(),
+        await page.getByRole('button', { name: 'Rolü pasifleştir', exact: true }).count(),
         0,
       );
     }

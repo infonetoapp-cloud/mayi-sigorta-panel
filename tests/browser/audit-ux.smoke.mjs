@@ -217,26 +217,21 @@ try {
               ),
             );
           } else {
-            await button('+ Yeni Ekle').click();
-            const code = page.getByLabel('Kod (Semantik Değer - Değiştirilemez)', { exact: true });
-            await page
-              .locator('label')
-              .filter({ hasText: 'Kod (Semantik Değer - Değiştirilemez)' })
-              .click();
-            assert.equal(await code.evaluate((el) => document.activeElement === el), true);
+            await button('Yeni kayıt ekle').click();
+            const name = page.getByLabel('Kayıt adı', { exact: true });
+            const code = page.getByLabel('Kayıt kodu', { exact: true });
+            await page.locator('label').filter({ hasText: 'Kayıt adı' }).click();
+            assert.equal(await name.evaluate((el) => document.activeElement === el), true);
             await page.keyboard.press('Tab');
             assert.equal(
               await page
-                .getByLabel('İsim / Tanım', { exact: true })
+                .getByLabel('Kayıt kodu', { exact: true })
                 .evaluate((el) => document.activeElement === el),
               true,
             );
             await button('Kaydet').click();
             assert.equal(await code.getAttribute('aria-invalid'), 'true');
-            labels.push(
-              await code.getAttribute('id'),
-              await page.getByLabel('İsim / Tanım', { exact: true }).getAttribute('id'),
-            );
+            labels.push(await code.getAttribute('id'), await name.getAttribute('id'));
             await page.screenshot({
               path: join(directory, `${user.id}-${width}-catalog-labels.png`),
               fullPage: true,

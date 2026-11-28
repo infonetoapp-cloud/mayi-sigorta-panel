@@ -1,14 +1,26 @@
-import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { X } from 'lucide-react';
+import { Button } from './ui/button';
+import { useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 
 export function CustomerEditDialog({
   title,
   open = true,
   onDismiss,
+  compact = false,
+  closeLabel = 'Kapat',
+  searchPanel = false,
+  descriptionId,
+  initialFocus,
   children,
 }: {
   title: string;
   open?: boolean;
   onDismiss?: () => void;
+  compact?: boolean;
+  closeLabel?: string;
+  searchPanel?: boolean;
+  descriptionId?: string;
+  initialFocus?: RefObject<HTMLElement | null>;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -18,16 +30,34 @@ export function CustomerEditDialog({
   useLayoutEffect(() => {
     const dialog = ref.current;
     if (!open) return;
+    const opener = document.activeElement;
     dialog?.showModal?.();
-    return () => dialog?.close?.();
+    return () => {
+      const active = document.activeElement;
+      dialog?.close?.();
+      if (opener instanceof HTMLElement && (active === document.body || dialog?.contains(active))) {
+        requestAnimationFrame(() => {
+          if (opener.isConnected && !document.querySelector('.customer-edit-dialog[open]')) {
+            opener.focus({ preventScroll: true });
+          }
+        });
+      }
+    };
   }, [open]);
+
+  useLayoutEffect(() => {
+    if (open) initialFocus?.current?.focus({ preventScroll: true });
+  }, [open, initialFocus]);
 
   return (
     <dialog
       ref={ref}
       open={nativeDialog ? undefined : open}
       className="customer-edit-dialog"
+      data-compact={compact ? '' : undefined}
+      data-search-panel={searchPanel ? '' : undefined}
       aria-labelledby={titleId}
+      aria-describedby={descriptionId}
       closedby={onDismiss ? 'closerequest' : 'none'}
       onCancel={(event) => {
         event.preventDefault();
@@ -36,6 +66,11 @@ export function CustomerEditDialog({
     >
       <header>
         <h2 id={titleId}>{title}</h2>
+        {onDismiss && (
+          <Button variant="ghost" size="icon" onClick={onDismiss} aria-label={closeLabel}>
+            <X aria-hidden="true" />
+          </Button>
+        )}
       </header>
       <div className="customer-edit-dialog-content">{children}</div>
     </dialog>

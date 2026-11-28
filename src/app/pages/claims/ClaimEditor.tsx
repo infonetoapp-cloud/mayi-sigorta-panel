@@ -8,6 +8,7 @@ import {
   type ClaimRecord,
 } from '../../../shared/claims';
 import { Button } from '../../components/ui/button';
+import { RecordEditorLayout } from '../../components/layout/RecordEditorLayout';
 import {
   compareEdits,
   FieldConflictChoices,
@@ -52,6 +53,7 @@ export function ClaimEditor({
   const original = detail?.claim,
     id = useId(),
     titleRef = useRef<HTMLHeadingElement>(null),
+    fileDetails = useRef<HTMLDetailsElement>(null),
     errorRef = useRef<HTMLParagraphElement>(null),
     controller = useRef<AbortController | null>(null);
   const [version, setVersion] = useState(original?.version ?? policy?.version ?? 1),
@@ -136,22 +138,93 @@ export function ClaimEditor({
       currentClaim,
       choices,
     );
+  const fileFields = (
+    <div className="finance-fields">
+      <div className="claim-field">
+        <label htmlFor={id + 'date'}>Hasar tarihi *</label>
+        <input
+          id={id + 'date'}
+          name="lossDate"
+          type="date"
+          required
+          value={lossDate}
+          max={today < period.to ? today : period.to}
+          onInput={(e) => {
+            setLossDate(e.currentTarget.value);
+            setError('');
+          }}
+          onChange={(e) => {
+            setLossDate(e.target.value);
+            setError('');
+          }}
+        />
+      </div>
+      <div className="claim-field">
+        <label htmlFor={id + 'number'}>Şirket dosya no (isteğe bağlı)</label>
+        <input
+          id={id + 'number'}
+          name="fileNumber"
+          type="text"
+          maxLength={80}
+          value={fileNumber}
+          autoCorrect="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          onChange={(e) => {
+            setFileNumber(e.target.value);
+            setError('');
+          }}
+        />
+        <small>Numara henüz verilmediyse boş bırakın.</small>
+      </div>
+      <div className="claim-field">
+        <label htmlFor={id + 'expert'}>Eksper adı (isteğe bağlı)</label>
+        <input
+          id={id + 'expert'}
+          name="expertName"
+          maxLength={120}
+          value={expertName}
+          onChange={(e) => setExpertName(e.target.value)}
+        />
+      </div>
+      <div className="claim-field">
+        <label htmlFor={id + 'contact'}>Eksper iletişimi (isteğe bağlı)</label>
+        <input
+          id={id + 'contact'}
+          name="expertContact"
+          maxLength={160}
+          value={expertContact}
+          onChange={(e) => setExpertContact(e.target.value)}
+        />
+      </div>
+    </div>
+  );
   return (
-    <section className="finance-editor claim-editor">
-      <h2 ref={titleRef} tabIndex={-1}>
-        {title}
-      </h2>
-      <p>
-        <strong>{original?.customerName ?? policy?.customer.displayName}</strong> ·{' '}
-        {original?.policyNumber ?? policy?.policyNumber}
-        <br />
-        {original?.insurerName ?? policy?.insurer.name} ·{' '}
-        {original?.branchName ?? policy?.branch.name}
-      </p>
-      <p>
-        Poliçe dönemi: {policyDate(period.from)} – {policyDate(period.to)}
-      </p>
+    <RecordEditorLayout
+      id={id + 'heading'}
+      title={title}
+      titleRef={titleRef}
+      back={original ? 'Hasar dosyasına dön' : 'Hasar listesine dön'}
+      onBack={onClose}
+      locked={writer.unresolved || comparing}
+      context={
+        <>
+          <p>
+            <strong>{original?.customerName ?? policy?.customer.displayName}</strong> ·{' '}
+            {original?.fileNumber ?? original?.policyNumber ?? policy?.policyNumber}
+          </p>
+          <p>
+            {original?.insurerName ?? policy?.insurer.name} ·{' '}
+            {original?.branchName ?? policy?.branch.name}
+          </p>
+          <p>
+            Poliçe dönemi {policyDate(period.from)} – {policyDate(period.to)}
+          </p>
+        </>
+      }
+    >
       <form
+        className="claim-editor"
         aria-label={title}
         noValidate
         onSubmit={(e) => {
@@ -177,12 +250,13 @@ export function ClaimEditor({
                   fields,
                 },
           );
-          if (
-            !cmd.success ||
+          const invalidDate =
+            !lossDate ||
             lossDate > today ||
             ((!original || lossDate !== claimBase.lossDate) &&
-              (lossDate < period.from || lossDate > period.to))
-          ) {
+              (lossDate < period.from || lossDate > period.to));
+          if (!cmd.success || invalidDate) {
+            if (invalidDate && fileDetails.current) fileDetails.current.open = true;
             setError(
               original
                 ? 'Geçerli hasar tarihi ve güncelleme notu girin. Tarih poliçe döneminde olmalı; gelecekte olamaz.'
@@ -195,65 +269,7 @@ export function ClaimEditor({
       >
         <fieldset disabled={writer.locked || comparing}>
           <legend className="sr-only">{title}</legend>
-          <div className="finance-fields">
-            <div className="claim-field">
-              <label htmlFor={id + 'date'}>Hasar tarihi *</label>
-              <input
-                id={id + 'date'}
-                name="lossDate"
-                type="date"
-                required
-                value={lossDate}
-                max={today < period.to ? today : period.to}
-                onInput={(e) => {
-                  setLossDate(e.currentTarget.value);
-                  setError('');
-                }}
-                onChange={(e) => {
-                  setLossDate(e.target.value);
-                  setError('');
-                }}
-              />
-            </div>
-            <div className="claim-field">
-              <label htmlFor={id + 'number'}>Şirket dosya no (isteğe bağlı)</label>
-              <input
-                id={id + 'number'}
-                name="fileNumber"
-                type="text"
-                maxLength={80}
-                value={fileNumber}
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                onChange={(e) => {
-                  setFileNumber(e.target.value);
-                  setError('');
-                }}
-              />
-              <small>Numara henüz verilmediyse boş bırakın.</small>
-            </div>
-            <div className="claim-field">
-              <label htmlFor={id + 'expert'}>Eksper adı (isteğe bağlı)</label>
-              <input
-                id={id + 'expert'}
-                name="expertName"
-                maxLength={120}
-                value={expertName}
-                onChange={(e) => setExpertName(e.target.value)}
-              />
-            </div>
-            <div className="claim-field">
-              <label htmlFor={id + 'contact'}>Eksper iletişimi (isteğe bağlı)</label>
-              <input
-                id={id + 'contact'}
-                name="expertContact"
-                maxLength={160}
-                value={expertContact}
-                onChange={(e) => setExpertContact(e.target.value)}
-              />
-            </div>
-          </div>
+          {!original && fileFields}
           <fieldset className="claim-status-options">
             <legend>Dosya durumu</legend>
             {Object.entries(claimStatuses).map(([code, label]) => (
@@ -291,10 +307,21 @@ export function ClaimEditor({
               Örn. Eksper raporu bekleniyor. Kimlik numarası veya klinik sağlık bilgisi yazmayın.
             </small>
           </div>
-          <Button type="submit">
+          {original && (
+            <details ref={fileDetails} className="operation-more claim-extra-fields">
+              <summary>Dosya bilgilerini düzenle</summary>
+              {fileFields}
+            </details>
+          )}
+        </fieldset>
+        <div className="customer-form-actions record-editor-actions">
+          <Button variant="outline" disabled={writer.unresolved || comparing} onClick={onClose}>
+            Vazgeç
+          </Button>
+          <Button type="submit" disabled={writer.locked || comparing}>
             {original ? 'Güncellemeyi kaydet' : 'Hasar kaydını oluştur'}
           </Button>
-        </fieldset>
+        </div>
       </form>
       {(error || writer.error) && (
         <p ref={errorRef} tabIndex={-1} role="alert">
@@ -362,10 +389,7 @@ export function ClaimEditor({
             </Button>
           </div>
         )}
-        <Button variant="outline" disabled={writer.unresolved || comparing} onClick={onClose}>
-          Vazgeç
-        </Button>
       </div>
-    </section>
+    </RecordEditorLayout>
   );
 }

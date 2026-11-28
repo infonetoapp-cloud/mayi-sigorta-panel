@@ -1,4 +1,5 @@
 import { useEffect, useRef, type MouseEvent } from 'react';
+import { restoreWorkspaceOffset, scrollWorkspace, workspaceScrollTop } from './workspace-scroll';
 
 /** An inline detail moves focus away from its row without navigating to a new page. */
 export function usePanelReturn(selected: string | null, listUrl: string, ready: boolean) {
@@ -8,6 +9,7 @@ export function usePanelReturn(selected: string | null, listUrl: string, ready: 
     target: string;
     listUrl: string;
     scroll: number;
+    rowTop: number;
     left: number;
     top: number;
   }>(null);
@@ -17,11 +19,15 @@ export function usePanelReturn(selected: string | null, listUrl: string, ready: 
     origin.current = {
       target,
       listUrl,
-      scroll: scrollY,
+      scroll: workspaceScrollTop(),
+      rowTop: event.currentTarget.getBoundingClientRect().top,
       left: table.current?.scrollLeft ?? 0,
       top: table.current?.scrollTop ?? 0,
     };
   }
+  useEffect(() => {
+    if (selected) scrollWorkspace(0);
+  }, [selected]);
   useEffect(() => {
     const saved = origin.current;
     if (!saved) return;
@@ -37,13 +43,17 @@ export function usePanelReturn(selected: string | null, listUrl: string, ready: 
         region?.querySelectorAll<HTMLButtonElement>('button[data-panel-trigger]') ?? [],
       ).find((button) => button.dataset.panelTrigger === saved.target && !button.disabled);
       if (!target || !region) {
-        page.current?.querySelector<HTMLElement>('[data-page-title]')?.focus();
+        const trigger = Array.from(
+          page.current?.querySelectorAll<HTMLButtonElement>('button[data-panel-trigger]') ?? [],
+        ).find((button) => button.dataset.panelTrigger === saved.target && !button.disabled);
+        (trigger ?? page.current?.querySelector<HTMLElement>('[data-page-title]'))?.focus();
         return;
       }
       target.focus({ preventScroll: true });
       region.scrollLeft = saved.left;
       region.scrollTop = saved.top;
-      if (scrollY !== saved.scroll) scrollTo(0, saved.scroll);
+      scrollWorkspace(saved.scroll);
+      restoreWorkspaceOffset(target, saved.rowTop);
       const bounds = target.getBoundingClientRect();
       const container = region.getBoundingClientRect();
       if (
@@ -52,7 +62,7 @@ export function usePanelReturn(selected: string | null, listUrl: string, ready: 
         bounds.left < Math.max(0, container.left) ||
         bounds.right > Math.min(innerWidth, container.right)
       )
-        target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     });
     return () => cancelAnimationFrame(frame);
   }, [selected, listUrl, ready]);

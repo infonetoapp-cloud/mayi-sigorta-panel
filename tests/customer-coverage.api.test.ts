@@ -52,8 +52,8 @@ it('projects exact authorized coverage beyond a policy page with real display na
   });
   expect(r.headers.get('cache-control')).toContain('no-store');
 });
-async function summary(id: string, cookie = f.member) {
-  const r = await f.request(`/api/customers/${id}/coverage`, 'GET', cookie);
+async function summary(id: string, cookie = f.member, query = '') {
+  const r = await f.request(`/api/customers/${id}/coverage${query}`, 'GET', cookie);
   expect(r.status, await r.clone().text()).toBe(200);
   return ((await r.json()) as { data: CustomerCoverageSummary }).data;
 }
@@ -102,6 +102,20 @@ it('groups repeated types, shows only three labels and counts additional authori
   expect(s.types[0]).toEqual({ label: 'Kasko', count: 2 });
   expect(s.nearestExpiry?.endDate).toBe(f.day(10));
   expect(s.policies.map((p) => p.policyId)).toEqual(['type-0', 'type-1', 'type-2']);
+  const all = await summary('coverage-types', f.owner, '?types=all');
+  expect(all.types).toEqual([
+    { label: 'Kasko', count: 2 },
+    { label: 'DASK', count: 1 },
+    { label: 'Konut', count: 1 },
+    { label: 'Trafik', count: 1 },
+  ]);
+  expect(all).toMatchObject({ additionalTypeCount: 0, policies: s.policies });
+  const duplicate = await f.request(
+    '/api/customers/coverage-types/coverage?types=all&types=all',
+    'GET',
+    f.owner,
+  );
+  expect(duplicate.status).toBe(400);
 });
 it('keeps historical inactive catalog display names instead of IDs or selectable-only lookups', async () => {
   await f.db
@@ -152,7 +166,7 @@ it('keeps the complete named policy history paginated, independently of the comp
 it('does not disclose HEALTH counts, types or previews even to OWNER without the explicit grant', async () => {
   await f.policy('health-only', 'coverage-many', 'health');
   for (const cookie of [f.owner, f.member]) {
-    const s = await summary('coverage-many', cookie);
+    const s = await summary('coverage-many', cookie, '?types=all');
     expect(s.activePolicyCount).toBe(25);
     expect(JSON.stringify(s)).not.toContain('Sağlık');
   }

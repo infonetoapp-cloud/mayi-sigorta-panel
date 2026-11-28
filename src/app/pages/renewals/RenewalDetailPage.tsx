@@ -1,34 +1,96 @@
 import { RenewalReopenForm } from './RenewalReopenForm';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
+import { Building2, CalendarClock, CalendarDays } from 'lucide-react';
+import { BackLink } from '../../components/layout/BackLink';
 import { PageHeader } from '../../components/layout/PageContainer';
+import { useListReturn } from '../../components/layout/use-list-return';
 import { Button } from '../../components/ui/button';
+import { RecordStatus } from '../../components/ui/record-status';
 import { useCustomerResource, readCustomerResource } from '../customers/customer-resource';
 import { CustomerNumberGuard } from '../customers/CustomerNumberGuard';
+import { CustomerBranchSummary } from '../customers/CustomerActiveBranches';
+import { useCustomerCoverage } from '../customers/CustomerCoverage';
+import { CustomerCallFact } from '../customers/CustomerCallFact';
+import {
+  customerHistoryReturn,
+  customerPoliciesReturn,
+} from '../customers/customer-history-navigation';
 import { VehicleSummary } from '../customers/VehicleFields';
 import { policyMoney, storedPolicyDate } from '../policies/policy-display';
 import { RenewalQuotesSection, type QuoteRisk } from '../today-work/RenewalQuotesSection';
 import { RenewalInteractionsSection } from '../today-work/RenewalInteractionsSection';
-import type { InteractionRisk } from '../today-work/interaction-model';
-import { renewalStateLabels } from '../../../shared/renewal-browsing';
-import { renewalDetailFor } from './renewal-browse-schemas';
+import { interactionTime, type InteractionRisk } from '../today-work/interaction-model';
+import { RenewalStatus } from './RenewalStatus';
+import { deadlinePresentation } from './renewal-deadline';
+import { renewalConversationFor, renewalDetailFor } from './renewal-browse-schemas';
 import { RenewalActionWorkspace } from './RenewalActionWorkspace';
 import type { TaskOperationRisk } from '../today-work/TaskOperationsSection';
 import { RenewalPriceWorkspace } from '../sales/RenewalPriceWorkspace';
 import type { PriceRisk } from '../sales/SalesPricesSection';
+
+function initialRenewalSection(search: string) {
+  const section = new URLSearchParams(search).get('section');
+  return section === 'communication' || section === 'followup' || section === 'outcomes'
+    ? section
+    : 'quotes';
+}
+
 function Detail({ id }: { id: string }) {
   const route = useLocation(),
     root = '/api/renewals/' + encodeURIComponent(id);
-  const decoder = useMemo(() => renewalDetailFor(id), [id]);
-  const record = useCustomerResource(root, decoder);
-  const [section, setSection] = useState<'quotes' | 'communication' | 'outcomes'>('quotes'),
-    [actionsVisited, setActionsVisited] = useState(false),
+  const [selectedSection, setSection] = useState(() => initialRenewalSection(route.search)),
+    [actionsVisited, setActionsVisited] = useState(
+      selectedSection === 'followup' || selectedSection === 'outcomes',
+    ),
+    [communicationVisited, setCommunicationVisited] = useState(selectedSection === 'communication'),
     [operationMessage, setOperationMessage] = useState(''),
     [actionRisk, setActionRisk] = useState<TaskOperationRisk>({ dirty: false, unresolved: false }),
     [quoteRisk, setQuoteRisk] = useState<QuoteRisk>({ dirty: false, unresolved: false }),
     [priceRisk, setPriceRisk] = useState<PriceRisk>({ dirty: false, unresolved: false }),
     [legacyVisited, setLegacyVisited] = useState(false),
     [interaction, setInteraction] = useState<InteractionRisk>('clean');
+  const enteredThroughConversation = useRef(selectedSection === 'communication').current;
+  const decoder = useMemo(() => renewalDetailFor(id), [id]);
+  const conversationDecoder = useMemo(() => renewalConversationFor(id), [id]);
+  const detail = useCustomerResource(enteredThroughConversation ? null : root, decoder);
+  const conversation = useCustomerResource(
+    communicationVisited ? root + '/conversation' : null,
+    conversationDecoder,
+  );
+  const record = enteredThroughConversation ? conversation : detail;
+  const item = enteredThroughConversation ? conversation.data?.renewal : detail.data;
+  const section =
+    item && !item.isOpen && (selectedSection === 'followup' || selectedSection === 'outcomes')
+      ? 'quotes'
+      : selectedSection;
+  const separateCoverage = useCustomerCoverage(
+    enteredThroughConversation ? null : (item?.customer.id ?? null),
+    'all',
+  );
+  const coverage =
+    enteredThroughConversation || section === 'communication'
+      ? {
+          data: conversation.data?.branches,
+          loading: conversation.loading,
+          error: conversation.error,
+        }
+      : separateCoverage;
+  const followupTask = conversation.data?.followup;
+  function reloadRecord() {
+    record.reload();
+    if (!enteredThroughConversation) conversation.revalidate();
+  }
+  const sourceParams = new URLSearchParams(route.search);
+  sourceParams.set('section', section);
+  const sourceUrl = route.pathname + '?' + sourceParams;
+  const sourcePosition: unknown = route.state?.renewalDetailsPositionKey;
+  const { page, tableRegion, advanced, listPositionKey, rememberPosition } = useListReturn(
+    !!item && !coverage.loading,
+    sourceUrl,
+    undefined,
+    typeof sourcePosition === 'string' ? sourcePosition : undefined,
+  );
   const risk = useRef({ quote: quoteRisk, prices: priceRisk, interaction, action: actionRisk });
   risk.current = { quote: quoteRisk, prices: priceRisk, interaction, action: actionRisk };
   const onPriceRisk = useCallback(
@@ -63,32 +125,43 @@ function Detail({ id }: { id: string }) {
       typeof back === 'string' && (back === '/renewals' || back.startsWith('/renewals?'))
         ? back
         : '/renewals';
-  const item = record.data;
+  const deadline = item?.isOpen ? deadlinePresentation(item.policy.endDate) : undefined;
+  const profileReturn = customerPoliciesReturn(route.state, item?.customer.id);
+  const historyReturn = customerHistoryReturn(route.state, item?.customer.id);
+  const customerReturn = profileReturn ?? historyReturn;
   const listKey: unknown = route.state?.listPositionKey;
   const listState =
     returnTo === back && typeof listKey === 'string' ? { listPositionKey: listKey } : undefined;
   return (
-    <div className="customer-modern crm-workspace employee-workspace renewal-browsing">
+    <div
+      ref={page}
+      className="customer-modern crm-workspace employee-workspace renewal-browsing renewal-detail"
+    >
       <CustomerNumberGuard
-        label="Yenileme işlemi"
+        protectSearch
+        label={priceRisk.dirty || priceRisk.unresolved ? 'Teklif kaydı' : 'Yenileme işlemi'}
         dirty={dirty}
         unresolved={unresolved}
-        listReturn={listState && { to: returnTo, ...listState }}
+        returnTarget={customerReturn ?? (listState && { to: returnTo, state: listState })}
       />
       {operationMessage && (
         <p role="status" className="renewal-record-card">
           {operationMessage}
         </p>
       )}
-      <Link className="customer-back-link" to={returnTo} state={listState}>
-        ← Yenilemelere dön
-      </Link>
+      <BackLink to={customerReturn?.to ?? returnTo} state={customerReturn?.state ?? listState}>
+        {profileReturn
+          ? 'Müşterinin poliçelerine dön'
+          : historyReturn
+            ? 'Müşteri geçmişine dön'
+            : 'Yenilemelere dön'}
+      </BackLink>
       {record.loading && <p role="status">Yenileme yükleniyor…</p>}
       {record.error && (
         <div>
           <p role="alert">{record.error.message}</p>
           {record.error.status >= 500 && (
-            <Button variant="outline" onClick={record.reload}>
+            <Button variant="outline" onClick={reloadRecord}>
               Yenilemeyi yeniden yükle
             </Button>
           )}
@@ -98,71 +171,127 @@ function Detail({ id }: { id: string }) {
         <>
           <PageHeader
             title={item.customer.displayName}
-            description={item.policy.branchName + ' yenilemesi'}
-            action={
-              <Button variant="outline" disabled={dirty || unresolved} onClick={record.reload}>
-                Bilgileri yenile
-              </Button>
+            description={item.policy.branchName + ' yenilemesi · ' + item.policy.number}
+            status={
+              deadline ? (
+                <RecordStatus tone={deadline.tone} data-emphasis="strong">
+                  {deadline.text}
+                </RecordStatus>
+              ) : (
+                <RenewalStatus state={item.state} />
+              )
             }
           />
           <div className="renewal-record-card">
-            <div className="customer-form-actions">
-              <Button asChild variant="outline">
-                <Link to={'/customers/' + encodeURIComponent(item.customer.id)}>Müşteri kartı</Link>
-              </Button>
-              <Button asChild variant="outline">
-                <Link to={'/policies/' + encodeURIComponent(item.policy.id)}>Mevcut poliçe</Link>
-              </Button>
-            </div>
-            <dl className="customer-info-grid">
+            <dl className="customer-info-grid renewal-record-facts renewal-key-facts">
               <div>
-                <dt>Yenileme durumu</dt>
-                <dd>{renewalStateLabels[item.state]}</dd>
+                <dt>
+                  <CalendarDays size={16} aria-hidden="true" /> Poliçe vadesi
+                </dt>
+                <dd>
+                  <time dateTime={item.policy.endDate}>
+                    {storedPolicyDate(item.policy.endDate)}
+                  </time>
+                </dd>
               </div>
+              {item.isOpen && section === 'communication' && (
+                <div>
+                  <dt>
+                    <CalendarClock size={16} aria-hidden="true" /> Sonraki takip
+                  </dt>
+                  <dd>
+                    {followupTask?.dueAt ? (
+                      <time dateTime={followupTask.dueAt}>
+                        {interactionTime(followupTask.dueAt)}
+                      </time>
+                    ) : conversation.loading ? (
+                      'Yükleniyor…'
+                    ) : conversation.error || conversation.data?.followupUnavailable ? (
+                      'Takip bilgisi alınamadı'
+                    ) : (
+                      'Açık takip yok'
+                    )}
+                  </dd>
+                </div>
+              )}
               <div>
-                <dt>Sigorta şirketi</dt>
+                <dt>
+                  <Building2 size={16} aria-hidden="true" /> Sigorta şirketi
+                </dt>
                 <dd>{item.policy.insurerName}</dd>
               </div>
-              <div>
-                <dt>Şirket müşteri no</dt>
-                <dd>{item.insurerCustomerNumber ?? 'Belirtilmedi'}</dd>
-              </div>
-              <div>
-                <dt>Poliçe no</dt>
-                <dd>{item.policy.number}</dd>
-              </div>
-              <div>
-                <dt>Başlangıç</dt>
-                <dd>{storedPolicyDate(item.policy.startDate)}</dd>
-              </div>
-              <div>
-                <dt>Bitiş</dt>
-                <dd>{storedPolicyDate(item.policy.endDate)}</dd>
-              </div>
-              <div>
-                <dt>Önceki prim</dt>
-                <dd>{policyMoney(item.policy.grossPremiumMinor, item.policy.currency)}</dd>
-              </div>
-              <div>
-                <dt>Referans kişi</dt>
-                <dd>{item.referenceName ?? 'Belirtilmedi'}</dd>
-              </div>
-              <div>
-                <dt>Telefon</dt>
-                <dd>{item.phone ?? 'Belirtilmedi'}</dd>
-              </div>
-              <div>
-                <dt>E-posta</dt>
-                <dd>{item.email ?? 'Belirtilmedi'}</dd>
-              </div>
+              <CustomerCallFact phone={item.phone} primaryContact={followupTask?.primaryContact} />
             </dl>
+            <CustomerBranchSummary coverage={coverage} />
+            <details className="renewal-record-more" ref={advanced}>
+              <summary>Poliçe ve müşteri bilgileri</summary>
+              <dl className="customer-info-grid renewal-record-facts">
+                <div>
+                  <dt>Şirket müşteri no</dt>
+                  <dd>{item.insurerCustomerNumber ?? 'Belirtilmedi'}</dd>
+                </div>
+                <div>
+                  <dt>Başlangıç</dt>
+                  <dd>{storedPolicyDate(item.policy.startDate)}</dd>
+                </div>
+                <div>
+                  <dt>Önceki prim</dt>
+                  <dd>{policyMoney(item.policy.grossPremiumMinor, item.policy.currency)}</dd>
+                </div>
+                <div>
+                  <dt>Referans kişi</dt>
+                  <dd>{item.referenceName ?? 'Belirtilmedi'}</dd>
+                </div>
+                <div>
+                  <dt>E-posta</dt>
+                  <dd>{item.email ?? 'Belirtilmedi'}</dd>
+                </div>
+              </dl>
+              {item.vehicle && (
+                <section aria-label="Yenilenecek poliçenin aracı">
+                  <h2>Mevcut poliçenin araç bilgileri</h2>
+                  <VehicleSummary details={item.vehicle.details} />
+                </section>
+              )}
+              <div className="customer-form-actions" ref={tableRegion}>
+                <Button asChild variant="outline">
+                  <Link
+                    to={'/customers/' + encodeURIComponent(item.customer.id)}
+                    state={{
+                      renewalOrigin: {
+                        customerId: item.customer.id,
+                        to: sourceUrl,
+                        state: { ...route.state, renewalDetailsPositionKey: listPositionKey },
+                      },
+                    }}
+                    data-list-return-target={id + ':customer-card'}
+                    onClick={rememberPosition}
+                  >
+                    Müşteri kartı
+                  </Link>
+                </Button>
+                <Button asChild variant="outline">
+                  <Link
+                    to={'/policies/' + encodeURIComponent(item.policy.id)}
+                    state={{
+                      renewalOrigin: {
+                        policyId: item.policy.id,
+                        to: sourceUrl,
+                        state: { ...route.state, renewalDetailsPositionKey: listPositionKey },
+                      },
+                    }}
+                    data-list-return-target={id + ':policy'}
+                    onClick={rememberPosition}
+                  >
+                    Mevcut poliçe
+                  </Link>
+                </Button>
+                <Button variant="outline" disabled={dirty || unresolved} onClick={reloadRecord}>
+                  Bilgileri yenile
+                </Button>
+              </div>
+            </details>
           </div>
-          {item.vehicle && (
-            <section className="renewal-record-card" aria-label="Yenilenecek poliçenin aracı">
-              <h2>Mevcut poliçenin araç bilgileri</h2>
-              <VehicleSummary details={item.vehicle.details} />
-            </section>
-          )}
           {!item.isOpen && (
             <p>Bu yenileme işlem için kapalıdır. Kayıtlı bilgileri inceleyebilirsiniz.</p>
           )}
@@ -184,35 +313,54 @@ function Detail({ id }: { id: string }) {
           ) : (
             <>
               <div className="renewal-section-switch" role="group" aria-label="Yenileme bölümü">
-                {item.isOpen && (
-                  <Button
-                    aria-pressed={section === 'outcomes'}
-                    onClick={() => {
-                      setActionsVisited(true);
-                      setSection('outcomes');
-                    }}
-                  >
-                    Poliçelendirme / takip
-                  </Button>
-                )}
                 <Button
-                  variant="outline"
-                  aria-pressed={section === 'quotes'}
-                  onClick={() => setSection('quotes')}
-                >
-                  Şirket teklifleri
-                </Button>
-                <Button
-                  variant="outline"
+                  variant="ghost"
                   aria-pressed={section === 'communication'}
-                  onClick={() => setSection('communication')}
+                  onClick={() => {
+                    if (communicationVisited && section !== 'communication')
+                      conversation.revalidate();
+                    setCommunicationVisited(true);
+                    setSection('communication');
+                  }}
                 >
                   Görüşmeler
                 </Button>
+                <Button
+                  variant="ghost"
+                  aria-pressed={section === 'quotes'}
+                  onClick={() => setSection('quotes')}
+                >
+                  Teklifler
+                </Button>
+                {item.isOpen && (
+                  <>
+                    <Button
+                      variant="ghost"
+                      aria-pressed={section === 'followup'}
+                      onClick={() => {
+                        setActionsVisited(true);
+                        setSection('followup');
+                      }}
+                    >
+                      Takip
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      aria-pressed={section === 'outcomes'}
+                      onClick={() => {
+                        setActionsVisited(true);
+                        setSection('outcomes');
+                      }}
+                    >
+                      Yenileme sonucu
+                    </Button>
+                  </>
+                )}
               </div>
               {['LOST', 'VOIDED'].includes(item.state) && (
                 <RenewalReopenForm
                   renewalId={id}
+                  recordName={`${item.customer.displayName} · ${item.policy.number}`}
                   onRisk={onActionRisk}
                   canOperate={() =>
                     !risk.current.quote.dirty &&
@@ -224,7 +372,7 @@ function Detail({ id }: { id: string }) {
                   onApplied={(message) => {
                     onActionRisk({ dirty: false, unresolved: false });
                     setOperationMessage(message);
-                    record.reload();
+                    reloadRecord();
                   }}
                 />
               )}
@@ -250,13 +398,14 @@ function Detail({ id }: { id: string }) {
                     if (e.currentTarget.open) setLegacyVisited(true);
                   }}
                 >
-                  <summary>Kayıtlı teklif belgeleri ve önceki işlemler</summary>
+                  <summary>Teklif belgeleri ve önceki işlemler</summary>
                   <p>
                     Önceden oluşturulan tekliflerin paylaşım ve poliçe bağlantıları burada korunur.
                   </p>
                   {legacyVisited && (
                     <RenewalQuotesSection
                       renewalId={id}
+                      recordName={`${item.customer.displayName} · ${item.policy.number}`}
                       active={section === 'quotes'}
                       renewalVersion={item.version}
                       renewalOpen={item.isOpen}
@@ -289,17 +438,29 @@ function Detail({ id }: { id: string }) {
                     actionRisk.unresolved
                   }
                 >
-                  <RenewalInteractionsSection
-                    renewalId={id}
-                    readOnly={!item.isOpen}
-                    onRiskChange={onInteraction}
-                  />
+                  {communicationVisited && conversation.loading && (
+                    <p role="status">Görüşme kayıtları yükleniyor…</p>
+                  )}
+                  {communicationVisited && !conversation.loading && (
+                    <RenewalInteractionsSection
+                      renewalId={id}
+                      recordName={`${item.customer.displayName} · ${item.policy.number}`}
+                      readOnly={!item.isOpen}
+                      initialHistory={conversation.data?.history ?? null}
+                      followupTask={
+                        followupTask && !followupTask.needsReassignment ? followupTask : undefined
+                      }
+                      onFollowupSaved={conversation.revalidate}
+                      onRiskChange={onInteraction}
+                    />
+                  )}
                 </fieldset>
               </div>
               {actionsVisited && item.isOpen && (
-                <div hidden={section !== 'outcomes'}>
+                <div hidden={section !== 'outcomes' && section !== 'followup'}>
                   <RenewalActionWorkspace
                     renewalId={id}
+                    showFollowup={section === 'followup'}
                     onRisk={onActionRisk}
                     canOperate={() =>
                       item.isOpen &&
@@ -311,8 +472,9 @@ function Detail({ id }: { id: string }) {
                     }
                     onApplied={(message) => {
                       setOperationMessage(message);
-                      setSection('quotes');
-                      record.reload();
+                      if (section !== 'followup') setSection('quotes');
+                      record.revalidate();
+                      if (!enteredThroughConversation) conversation.revalidate();
                     }}
                   />
                 </div>

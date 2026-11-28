@@ -76,9 +76,10 @@ describe('Mimari Sınır ve Güvenlik İzolasyon Testleri (Boundary & Security T
       const content = readFileSync(file, 'utf-8');
       const isFormatted = await prettier.check(content, {
         ...prettierRc,
+        endOfLine: 'auto',
         filepath: file,
       });
-      expect(isFormatted).toBe(true);
+      expect(isFormatted, relative(rootDir, file)).toBe(true);
     }
   });
 

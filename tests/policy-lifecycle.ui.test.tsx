@@ -154,7 +154,7 @@ async function assign() {
 }
 function archive() {
   fireEvent.click(screen.getByRole('button', { name: 'Poliçeyi arşivle' }));
-  fireEvent.change(screen.getByLabelText('Arşiv gerekçe kodu'), {
+  fireEvent.change(screen.getByLabelText('Arşivleme nedeni'), {
     target: { value: 'HISTORICAL_RECORD' },
   });
   fireEvent.click(screen.getByLabelText('Bu poliçeyi arşivlemek istediğimi onaylıyorum'));
@@ -196,7 +196,8 @@ it('hides the assignment directory completely when AGENCY assignment permission 
     url.endsWith('/assignment-options') ? response(null, 403) : undefined,
   );
   render(<PolicyManagementSection policy={policy} onUpdated={updated} />);
-  await screen.findByRole('alert');
+  const permissionNotice = await screen.findByText(/atama yetkiniz olmalı/);
+  expect(permissionNotice.getAttribute('role')).toBe('status');
   expect(screen.queryByText('Sorumlu Bir')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Sorumluyu değiştir' })).toBeNull();
   expect(document.body.textContent).not.toContain('unsafe SQL');
@@ -257,7 +258,7 @@ it('keeps independent assignment and archive drafts while one has an uncertain r
   fireEvent.click(screen.getByRole('button', { name: 'Atamayı kaydet' }));
   await waitFor(() => expect(release).toBeTypeOf('function'));
   await act(async () => release(response(null, 503)));
-  expect((screen.getByLabelText('Arşiv gerekçe kodu') as HTMLInputElement).value).toBe(
+  expect((screen.getByLabelText('Arşivleme nedeni') as HTMLInputElement).value).toBe(
     'HISTORICAL_RECORD',
   );
   expect(screen.getByRole('button', { name: 'Arşivlemeyi onayla' }).hasAttribute('disabled')).toBe(
@@ -344,7 +345,7 @@ it('handles OPEN_DEPENDENCIES with explicit refreshed comparison and a new confi
   await screen.findByText(/Açık yenileme veya takip görevi bulundu/);
   fireEvent.click(screen.getByRole('button', { name: 'Güncel poliçeyi karşılaştır' }));
   await screen.findByText('Karşılaştırılan poliçe sürümü: 10');
-  expect((screen.getByLabelText('Arşiv gerekçe kodu') as HTMLInputElement).value).toBe(
+  expect((screen.getByLabelText('Arşivleme nedeni') as HTMLInputElement).value).toBe(
     'HISTORICAL_RECORD',
   );
   await waitFor(() =>
@@ -393,7 +394,7 @@ it('requires a compatible explicit reason code and final checkbox', async () => 
   const { updated, fetcher } = fixture();
   render(<PolicyManagementSection policy={policy} onUpdated={updated} />);
   fireEvent.click(screen.getByRole('button', { name: 'Poliçeyi arşivle' }));
-  fireEvent.change(screen.getByLabelText('Arşiv gerekçe kodu'), {
+  fireEvent.change(screen.getByLabelText('Arşivleme nedeni'), {
     target: { value: 'lower case' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Arşivlemeyi onayla' }));

@@ -18,7 +18,7 @@ import {
 } from './auth/identity';
 import { registerLocalAuthRoutes, auditAuthDenial } from './auth/routes';
 import { REAUTH_PAGE, REAUTH_SCRIPT } from './auth/reauth-page';
-import { SessionVerificationError } from './auth/errors';
+import { isSessionRejection, SessionVerificationError } from './auth/errors';
 import { sessionBoundDatabase } from './auth/session-database';
 import { registerPersonnelRoutes } from './auth/personnel';
 import type { PasswordHasher } from './auth/password';
@@ -55,7 +55,7 @@ export interface Env {
   DOCUMENT_UPLOAD_RUNTIME?: DurableObjectNamespace<DocumentUploadDurableObject>;
   ASSETS?: Fetcher;
   DB: D1Database;
-  OPS_BACKUP_STATUS?: Fetcher;
+  OPS_BACKUP_STATUS?: import('./backup-monitor/status-reader').BackupStatusBinding;
   DOCS_QUARANTINE?: R2Bucket;
   DOCUMENT_QUEUE_CUSTODY?: R2Bucket;
   DOCUMENT_JOB_QUEUE?: Queue<DocumentJobQueueMessage>;
@@ -188,8 +188,11 @@ export function createApp(
       await next();
     } catch (error) {
       if (
-        path === OPS_READINESS_PATH &&
-        (!(error instanceof SessionVerificationError) || error.code === 'CONFIGURATION_ERROR')
+        (path === OPS_READINESS_PATH ||
+          path === `${API_PREFIX}/tasks/next` ||
+          isNamespacePath(path, '/api/finance') ||
+          isNamespacePath(path, '/api/claims')) &&
+        !isSessionRejection(error)
       ) {
         return c.json({ success: false, error: { code: 'SERVICE_UNAVAILABLE' } }, 503);
       }

@@ -1,19 +1,25 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link, useParams } from 'react-router';
-import type { ApiResponse, InsuranceBranchDto, TodayTaskDto } from '../../../shared/types';
-import {
-  salesResultSchema,
-  type SalesCaseDto,
-  type SalesCommandResult,
-} from '../../../shared/sales';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { CalendarClock } from 'lucide-react';
+import { Link, useLocation, useParams } from 'react-router';
+import { BackLink } from '../../components/layout/BackLink';
+import type { InsuranceBranchDto, TodayTaskDto } from '../../../shared/types';
+import { type SalesCaseDto, type SalesCommandResult } from '../../../shared/sales';
 import { Button } from '../../components/ui/button';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/ui/card';
 import { PageHeader } from '../../components/layout/PageContainer';
+import { RecordEditorLayout } from '../../components/layout/RecordEditorLayout';
 import { CustomerNumberGuard } from '../customers/CustomerNumberGuard';
+import { customerHistoryReturn } from '../customers/customer-history-navigation';
 import { readCustomerResource, useCustomerResource } from '../customers/customer-resource';
-import { getCsrfToken, invalidateCsrfToken } from '../../csrf';
-import { canonicalOccurrence } from '../today-work/interaction-model';
-import { ReturnToWork } from '../today-work/work-navigation';
+import { SalesWriteError, verifySalesCommand, type SalesAttempt } from './sales-write';
+import {
+  canonicalOccurrence,
+  interactionTime,
+  localOccurrence,
+} from '../today-work/interaction-model';
+import { ReturnToWork, useWorkReturnTarget } from '../today-work/work-navigation';
+import { useListReturn } from '../../components/layout/use-list-return';
+import { RenewalStatus } from '../renewals/RenewalStatus';
 import { SalesPricesSection, type PriceRisk } from './SalesPricesSection';
 import { SalesLossSection } from './SalesLossSection';
 import { SalesIssueSection } from './SalesIssueSection';
@@ -21,13 +27,37 @@ import { SalesCaseCorrectionSection } from './SalesCaseCorrectionSection';
 import { SalesWonCorrectionSection } from './SalesWonCorrectionSection';
 type Page = { items: SalesCaseDto[]; hasMore: boolean; nextCursor: string | null };
 type Task = { taskId: string; taskVersion: number; dueAt: string; assigneeMembershipId: string };
-type Attempt = { url: string; body: string; key: string; result?: SalesCommandResult };
+const caseSections = [
+  ['prices', 'Fiyat geçmişi'],
+  ['followup', 'Takip'],
+  ['policy', 'Poliçelendirme'],
+  ['operations', 'Diğer işlemler'],
+] as const;
+type CaseSection = (typeof caseSections)[number][0];
+const caseStatuses = {
+  OPEN: { label: 'Açık çalışma', tone: 'neutral' },
+  WON: { label: 'Poliçelendirildi', tone: 'success' },
+  LOST: { label: 'Sonuç alınamadı', tone: 'waiting' },
+  VOIDED: { label: 'Geçersiz çalışma', tone: 'danger' },
+};
 const cycleLabel = (value: string) =>
   new Intl.DateTimeFormat('tr-TR', { timeZone: 'Europe/Istanbul', dateStyle: 'medium' }).format(
     new Date(value + 'T12:00:00Z'),
   );
+function SalesCaseStatus({ result }: { result: SalesCaseDto['result'] }) {
+  if (result === null) return null;
+  if (result === 'OPEN' || result === 'WON' || result === 'LOST' || result === 'VOIDED') {
+    const { label, tone } = caseStatuses[result];
+    return (
+      <span className="record-status" data-tone={tone}>
+        {label}
+      </span>
+    );
+  }
+  return <RenewalStatus state={result} />;
+}
 function useWrite(onVerified: (r: SalesCommandResult) => Promise<void>) {
-  const [pending, setPending] = useState<Attempt | null>(null),
+  const [pending, setPending] = useState<SalesAttempt | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [code, setCode] = useState('');
@@ -41,81 +71,27 @@ function useWrite(onVerified: (r: SalesCommandResult) => Promise<void>) {
       live.current = false;
     };
   }, []);
-  async function send(a: Attempt) {
+  async function send(a: SalesAttempt) {
     if (saving.current) return;
     saving.current = true;
     setBusy(true);
     setError('');
     setCode('');
     try {
-      let accepted = a;
-      if (!a.result) {
-        const csrf = await getCsrfToken();
-        const response = await fetch(a.url, {
-          method: 'POST',
-          headers: {
-            'content-type': 'application/json',
-            'x-csrf-token': csrf,
-            'idempotency-key': a.key,
-          },
-          body: a.body,
-        });
-        if (!live.current) return;
-        const data = (await response.json()) as ApiResponse<unknown>;
-        if (!response.ok || !data.success) {
-          if (response.status === 401) {
-            invalidateCsrfToken();
-            document.dispatchEvent(new Event('mayi-session-ended'));
-          }
-          if (response.status === 403) invalidateCsrfToken();
-          const failure = !data.success
-            ? data.error
-            : { code: 'UNKNOWN', message: 'Kayıt doğrulanamadı.' };
-          setCode(failure.code);
-          if (
-            [400, 413, 415].includes(response.status) ||
-            (response.status === 409 && failure.code !== 'IDEMPOTENCY_CONFLICT')
-          )
-            setPending(null);
-          throw Error(failure.message);
-        }
-        accepted = { ...a, result: salesResultSchema.parse(data.data) };
-        const command = JSON.parse(a.body) as {
-          context?: string;
-          expectedPrimaryTaskId?: string;
-          expectedPrimaryTaskVersion?: number;
-          followup?: { dueAt: string };
-          dueAt?: string;
-          expectedCaseVersion?: number;
-          expectedTaskVersion?: number;
-          expectedTaskId?: string;
-        };
-        if (
-          command.context === 'RENEWAL'
-            ? accepted.result!.caseVersion !== 1 ||
-              accepted.result!.taskId !== command.expectedPrimaryTaskId ||
-              accepted.result!.taskVersion !== command.expectedPrimaryTaskVersion
-            : accepted.result!.dueAt !== (command.followup?.dueAt ?? command.dueAt) ||
-              accepted.result!.caseVersion !== (command.expectedCaseVersion ?? 0) + 1 ||
-              accepted.result!.taskVersion !== (command.expectedTaskVersion ?? 0) + 1 ||
-              (command.expectedTaskId && accepted.result!.taskId !== command.expectedTaskId)
-        )
-          throw Error('İşlem yanıtı gönderilen takiple eşleşmedi.');
-        setPending(accepted);
-      }
-      const r = accepted.result!;
-      const proof = await readCustomerResource<SalesCommandResult>(
-        `/api/sales-cases/${encodeURIComponent(r.caseId)}/operations/${encodeURIComponent(r.operationId)}`,
-      );
-      if (
-        JSON.stringify(salesResultSchema.parse(proof)) !==
-        JSON.stringify(salesResultSchema.parse(r))
-      )
-        throw Error('Kayıtlı işlem yanıtı eşleşmedi.');
+      const r = await verifySalesCommand(a, (accepted) => {
+        if (live.current) setPending(accepted);
+      });
+      if (!live.current) return;
       await latest.current(r);
       if (live.current) setPending(null);
     } catch (e) {
-      if (live.current) setError(e instanceof Error ? e.message : 'Kayıt doğrulanamadı.');
+      if (live.current) {
+        if (e instanceof SalesWriteError) {
+          setCode(e.code);
+          if (e.definitive) setPending(null);
+        }
+        setError(e instanceof Error ? e.message : 'Kayıt doğrulanamadı.');
+      }
     } finally {
       saving.current = false;
       if (live.current) setBusy(false);
@@ -164,6 +140,7 @@ export function RenewalSalesCaseAction({
   canOperate,
   onRisk,
   onOpened,
+  primary = false,
 }: {
   task: Pick<
     TodayTaskDto,
@@ -172,11 +149,16 @@ export function RenewalSalesCaseAction({
   canOperate: () => boolean;
   onRisk: (risk: { dirty: boolean; unresolved: boolean }) => void;
   onOpened?: (caseId: string) => void;
+  primary?: boolean;
 }) {
   const [checking, setChecking] = useState(false),
     [readError, setReadError] = useState(''),
     [saved, setSaved] = useState<string | null>(null);
   const reading = useRef(false);
+  const openButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (primary) openButton.current?.focus();
+  }, [primary]);
   const state = useWrite(async (r) => {
     const fresh = await readCustomerResource<SalesCaseDto>(
       `/api/sales-cases/${encodeURIComponent(r.caseId)}`,
@@ -248,7 +230,8 @@ export function RenewalSalesCaseAction({
       ) : (
         <Button
           type="button"
-          variant="outline"
+          ref={openButton}
+          variant={primary ? 'default' : 'outline'}
           disabled={checking || state.locked || !canOperate()}
           onClick={() => void open()}
         >
@@ -260,8 +243,10 @@ export function RenewalSalesCaseAction({
 }
 export function SalesCasesSection({
   customer,
+  profileSummaryReady = true,
 }: {
   customer: { id: string; displayName: string; archivedAt: string | null };
+  profileSummaryReady?: boolean;
 }) {
   const [cursor, setCursor] = useState<string | null>(null),
     [opened, setOpened] = useState(false),
@@ -271,8 +256,17 @@ export function SalesCasesSection({
     [confirmed, setConfirmed] = useState(false),
     [validation, setValidation] = useState(''),
     [saved, setSaved] = useState<string | null>(null);
+  const editorId = useId();
+  const editorHeading = useRef<HTMLHeadingElement>(null);
+  const newTrigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (opened) editorHeading.current?.focus();
+  }, [opened]);
   const list = useCustomerResource<Page>(
     `/api/sales-cases?customerId=${encodeURIComponent(customer.id)}&limit=20${branch ? '&branchId=' + encodeURIComponent(branch) : ''}${cursor ? '&cursor=' + encodeURIComponent(cursor) : ''}`,
+  );
+  const { tableRegion, rememberPosition, listPositionKey } = useListReturn(
+    !!list.data && profileSummaryReady,
   );
   const catalogs = useCustomerResource<readonly InsuranceBranchDto[]>(
     opened ? '/api/catalogs/branches' : null,
@@ -296,7 +290,14 @@ export function SalesCasesSection({
     setDue('');
     setConfirmed(false);
     list.reload();
+    requestAnimationFrame(() => newTrigger.current?.focus({ preventScroll: true }));
   });
+  function closeCreation() {
+    if (state.locked) return;
+    setOpened(false);
+    setValidation('');
+    requestAnimationFrame(() => newTrigger.current?.focus({ preventScroll: true }));
+  }
   const needsConfirm =
     state.code === 'SIMILAR_OPEN_CASES' ||
     (Array.isArray(list.data?.items) && list.data.items.some((s) => s.branchId === branch));
@@ -329,15 +330,24 @@ export function SalesCasesSection({
           unresolved={state.locked}
           label="Teklif çalışması"
         />
-        <p>Poliçe kaydı olmadan teklif görüşmesini ve sonraki aramayı takip edin.</p>
+        {!opened && <p>Teklif tutarlarını ve sonraki aramayı kaydedin.</p>}
         {saved && (
           <p role="status">
-            Çalışma ve takip kaydedildi. <Link to={`/sales-cases/${saved}`}>Çalışmayı aç</Link>
+            Çalışma ve takip kaydedildi.{' '}
+            <Link
+              to={`/sales-cases/${encodeURIComponent(saved)}`}
+              state={{ salesOriginCustomerId: customer.id, listPositionKey }}
+              data-list-return-target={saved}
+              onClick={rememberPosition}
+            >
+              Çalışmayı aç
+            </Link>
           </p>
         )}
         <WriteNotice state={state} />
         {!opened && !customer.archivedAt && (
           <Button
+            ref={newTrigger}
             onClick={() => {
               setOpened(true);
               setSaved(null);
@@ -347,96 +357,106 @@ export function SalesCasesSection({
           </Button>
         )}
         {opened && (
-          <form
-            className="customer-edit-form sales-case-form"
-            aria-label="Yeni teklif çalışması"
-            method="post"
-            action={`/api/customers/${customer.id}/sales-cases`}
-            onSubmit={submit}
+          <RecordEditorLayout
+            id={editorId}
+            title="Yeni teklif çalışması"
+            titleRef={editorHeading}
+            back="Teklif çalışmalarına dön"
+            onBack={closeCreation}
+            locked={state.locked}
+            context={<p>{customer.displayName}</p>}
           >
-            {validation && <p role="alert">{validation}</p>}
-            {catalogs.error && (
-              <p role="alert">
-                Branşlar yüklenemedi. <Button onClick={catalogs.reload}>Yeniden dene</Button>
-              </p>
-            )}
-            <fieldset disabled={state.locked}>
-              <legend>Çalışma ve takip bilgileri</legend>
-              <div className="customer-form-grid">
-                <div>
-                  <label htmlFor="sales-branch">Branş (zorunlu)</label>
-                  <select
-                    id="sales-branch"
-                    name="branchId"
-                    required
-                    value={branch}
-                    onChange={(e) => {
-                      setBranch(e.target.value);
-                      setCursor(null);
-                      setConfirmed(false);
-                    }}
-                  >
-                    <option value="">Seçin</option>
-                    {(Array.isArray(catalogs.data) ? catalogs.data : [])
-                      .filter((b) => b.status === 'ACTIVE')
-                      .map((b) => (
-                        <option key={b.id} value={b.id}>
-                          {b.name}
-                        </option>
-                      ))}
-                  </select>
-                </div>
-                <div>
-                  <label htmlFor="sales-cycle">Mevcut dönem sonu (biliniyorsa)</label>
-                  <input
-                    id="sales-cycle"
-                    name="cycleDate"
-                    type="date"
-                    value={cycle}
-                    onChange={(e) => setCycle(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <label htmlFor="sales-due">Takip zamanı · İstanbul (zorunlu)</label>
-                  <input
-                    id="sales-due"
-                    name="dueAt"
-                    type="datetime-local"
-                    required
-                    value={due}
-                    onChange={(e) => {
-                      setDue(e.target.value);
-                      setValidation('');
-                    }}
-                  />
-                </div>
-              </div>
-              {due &&
-                canonicalOccurrence(due) &&
-                canonicalOccurrence(due)! < new Date().toISOString() && (
-                  <p>Geçmiş bir takip zamanı seçtiniz; kayıt geciken işlerde görünecek.</p>
-                )}
-              {needsConfirm && (
-                <label className="company-primary-choice">
-                  <input
-                    type="checkbox"
-                    name="confirmSimilar"
-                    checked={confirmed}
-                    onChange={(e) => setConfirmed(e.target.checked)}
-                  />
-                  Açık çalışmaları inceledim; bu ayrı bir ihtiyaç.
-                </label>
+            <form
+              className="customer-edit-form sales-case-form"
+              aria-label="Yeni teklif çalışması"
+              method="post"
+              action={`/api/customers/${customer.id}/sales-cases`}
+              onSubmit={submit}
+            >
+              {validation && <p role="alert">{validation}</p>}
+              {catalogs.error && (
+                <p role="alert">
+                  Branşlar yüklenemedi. <Button onClick={catalogs.reload}>Yeniden dene</Button>
+                </p>
               )}
-            </fieldset>
-            <div className="customer-form-actions">
-              <Button type="submit" disabled={state.locked}>
-                Çalışmayı ve takibi kaydet
-              </Button>
-              <Button variant="outline" disabled={state.locked} onClick={() => setOpened(false)}>
-                Vazgeç
-              </Button>
-            </div>
-          </form>
+              <fieldset disabled={state.locked}>
+                <legend>Çalışma ve takip bilgileri</legend>
+                <div className="customer-form-grid">
+                  <div>
+                    <label htmlFor="sales-branch">Branş (zorunlu)</label>
+                    <select
+                      id="sales-branch"
+                      name="branchId"
+                      required
+                      value={branch}
+                      onChange={(e) => {
+                        setBranch(e.target.value);
+                        setCursor(null);
+                        setConfirmed(false);
+                      }}
+                    >
+                      <option value="">Seçin</option>
+                      {(Array.isArray(catalogs.data) ? catalogs.data : [])
+                        .filter((b) => b.status === 'ACTIVE')
+                        .map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.name}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="sales-cycle">Mevcut dönem sonu (biliniyorsa)</label>
+                    <input
+                      id="sales-cycle"
+                      name="cycleDate"
+                      type="date"
+                      value={cycle}
+                      onChange={(e) => setCycle(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="sales-due">Takip zamanı · İstanbul (zorunlu)</label>
+                    <input
+                      id="sales-due"
+                      name="dueAt"
+                      type="datetime-local"
+                      required
+                      value={due}
+                      onChange={(e) => {
+                        setDue(e.target.value);
+                        setValidation('');
+                      }}
+                    />
+                  </div>
+                </div>
+                {due &&
+                  canonicalOccurrence(due) &&
+                  canonicalOccurrence(due)! < new Date().toISOString() && (
+                    <p>Geçmiş bir takip zamanı seçtiniz; kayıt geciken işlerde görünecek.</p>
+                  )}
+                {needsConfirm && (
+                  <label className="company-primary-choice">
+                    <input
+                      type="checkbox"
+                      name="confirmSimilar"
+                      checked={confirmed}
+                      onChange={(e) => setConfirmed(e.target.checked)}
+                    />
+                    Açık çalışmaları inceledim; bu ayrı bir ihtiyaç.
+                  </label>
+                )}
+              </fieldset>
+              <div className="customer-form-actions record-editor-actions">
+                <Button type="submit" disabled={state.locked}>
+                  Çalışmayı ve takibi kaydet
+                </Button>
+                <Button variant="outline" disabled={state.locked} onClick={closeCreation}>
+                  Vazgeç
+                </Button>
+              </div>
+            </form>
+          </RecordEditorLayout>
         )}
         {list.loading && <p role="status">Çalışmalar yükleniyor…</p>}
         {list.error && (
@@ -448,23 +468,26 @@ export function SalesCasesSection({
           </p>
         )}
         {Array.isArray(list.data?.items) && (
-          <div className="sales-case-list">
+          <div className="sales-case-list" ref={tableRegion}>
             {list.data.items.length === 0 ? (
               <p>Açık teklif çalışması yok.</p>
             ) : (
               list.data.items.map((c) => (
-                <article className="policy-lifecycle-summary" key={c.id}>
+                <article className="sales-case-row" key={c.id}>
                   <strong>
-                    <Link to={`/sales-cases/${encodeURIComponent(c.id)}`}>
+                    <Link
+                      className="customer-name"
+                      to={`/sales-cases/${encodeURIComponent(c.id)}`}
+                      state={{ salesOriginCustomerId: customer.id, listPositionKey }}
+                      data-list-return-target={c.id}
+                      onClick={rememberPosition}
+                    >
                       {c.branchName} ·{' '}
                       {c.context === 'RENEWAL' ? 'Yenileme çalışması' : 'Teklif çalışması'}
                     </Link>
                   </strong>
-                  <p>
-                    {c.cycleDate
-                      ? `Dönem sonu: ${cycleLabel(c.cycleDate)}`
-                      : 'Dönem sonu belirtilmedi'}
-                  </p>
+                  <SalesCaseStatus result={c.result} />
+                  {c.cycleDate && <small>Dönem sonu {cycleLabel(c.cycleDate)}</small>}
                 </article>
               ))
             )}
@@ -493,6 +516,8 @@ export function SalesCasesSection({
   );
 }
 function SalesCase({ id }: { id: string }) {
+  const route = useLocation();
+  const workReturn = useWorkReturnTarget();
   const summary = useCustomerResource<SalesCaseDto>(`/api/sales-cases/${encodeURIComponent(id)}`),
     task = useCustomerResource<Task>(
       summary.data?.context === 'NEW_BUSINESS' && summary.data.result === 'OPEN'
@@ -505,6 +530,10 @@ function SalesCase({ id }: { id: string }) {
     [notes, setNotes] = useState(''),
     [message, setMessage] = useState(''),
     [validation, setValidation] = useState('');
+  const [section, setSection] = useState<CaseSection>(
+    route.state?.salesReturnSection === 'followup' ? 'followup' : 'prices',
+  );
+  const followupEditorId = useId();
   const [priceRisk, setPriceRisk] = useState<PriceRisk>({ dirty: false, unresolved: false });
   const [lossRisk, setLossRisk] = useState<PriceRisk>({ dirty: false, unresolved: false });
   const [issueRisk, setIssueRisk] = useState<PriceRisk>({ dirty: false, unresolved: false });
@@ -517,6 +546,30 @@ function SalesCase({ id }: { id: string }) {
   const [issuedPolicyId, setIssuedPolicyId] = useState<string | null>(null);
   const issueActive = issueRisk.dirty || issueRisk.unresolved;
   const correctionActive = correctionRisk.dirty || correctionRisk.unresolved;
+  const customerId = summary.data?.customerId;
+  const historyReturn = customerHistoryReturn(route.state, customerId);
+  const fromCustomer = customerId && route.state?.salesOriginCustomerId === customerId;
+  const customerTarget = customerId && `/customers/${encodeURIComponent(customerId)}?section=sales`;
+  const listKey: unknown = fromCustomer ? route.state?.listPositionKey : undefined;
+  const listReturn =
+    customerTarget && typeof listKey === 'string'
+      ? { to: customerTarget, state: { listPositionKey: listKey } }
+      : undefined;
+  const record = summary.data;
+  const newBusinessOpen = record?.context === 'NEW_BUSINESS' && record.result === 'OPEN';
+  useEffect(() => {
+    if (record && !newBusinessOpen && (section === 'followup' || section === 'policy')) {
+      setSection('prices');
+    }
+  }, [record, newBusinessOpen, section]);
+  const recordName = record ? `${record.customerName} · ${record.branchName}` : '';
+  const period = record?.cycleDate ? ` · Dönem sonu ${cycleLabel(record.cycleDate)}` : '';
+  const followupTrigger = useRef<HTMLButtonElement>(null);
+  const followupHeading = useRef<HTMLHeadingElement>(null);
+  const restoreFollowupFocus = useRef(false);
+  useEffect(() => {
+    if (opened) followupHeading.current?.focus();
+  }, [opened]);
   const onLossRisk = useCallback(
     (risk: PriceRisk) =>
       setLossRisk((old) =>
@@ -533,16 +586,43 @@ function SalesCase({ id }: { id: string }) {
   );
   const state = useWrite(async (r) => {
     if (r.caseId !== id) throw Error('Yanıt çalışma ile eşleşmedi.');
-    const fresh = await readCustomerResource<Task>(`/api/sales-cases/${id}/task`);
-    if (fresh.taskId !== r.taskId || fresh.taskVersion < r.taskVersion)
+    const { signal } = new AbortController();
+    const [freshTask, freshCase] = await Promise.all([
+      task.prepareUpdate(signal),
+      summary.prepareUpdate(signal),
+    ]);
+    if (freshTask.data.taskId !== r.taskId || freshTask.data.taskVersion < r.taskVersion)
       throw Error('Takip zamanı doğrulanamadı.');
-    task.reload();
-    summary.reload();
+    if (freshCase.data.id !== r.caseId || freshCase.data.version < r.caseVersion)
+      throw Error('Teklif çalışmasının güncel kaydı doğrulanamadı.');
+    freshTask.apply();
+    freshCase.apply();
     setOpened(false);
     setDue('');
     setNotes('');
     setMessage('Takip zamanı güncellendi.');
+    restoreFollowupFocus.current = true;
   });
+  useEffect(() => {
+    const trigger = followupTrigger.current;
+    if (
+      !opened &&
+      !state.locked &&
+      section === 'followup' &&
+      restoreFollowupFocus.current &&
+      trigger &&
+      !trigger.disabled
+    ) {
+      trigger.focus({ preventScroll: true });
+      restoreFollowupFocus.current = false;
+    }
+  }, [opened, state.locked, section, task.data]);
+  function closeFollowup() {
+    if (state.locked) return;
+    restoreFollowupFocus.current = true;
+    setOpened(false);
+    setValidation('');
+  }
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const when = canonicalOccurrence(due);
@@ -561,7 +641,7 @@ function SalesCase({ id }: { id: string }) {
     });
   }
   return (
-    <div className="customer-modern sales-modern">
+    <div className="customer-modern sales-modern sales-record-page">
       <CustomerNumberGuard
         protectSearch
         dirty={
@@ -578,10 +658,29 @@ function SalesCase({ id }: { id: string }) {
           issueRisk.unresolved ||
           correctionRisk.unresolved
         }
-        label="Takip planı"
+        label={priceRisk.dirty || priceRisk.unresolved ? 'Teklif kaydı' : 'Takip planı'}
+        returnTarget={historyReturn ?? workReturn ?? listReturn}
       />
-      <ReturnToWork fallback />
-      <PageHeader title="Teklif çalışması" description="Müşteri görüşmesi ve takip planı" />
+      {historyReturn ? (
+        <BackLink to={historyReturn.to} state={historyReturn.state}>
+          Müşteri geçmişine dön
+        </BackLink>
+      ) : workReturn || !customerTarget || (!fromCustomer && !summary.data?.renewalId) ? (
+        <ReturnToWork fallback />
+      ) : fromCustomer ? (
+        <BackLink to={customerTarget} state={listReturn?.state}>
+          Teklif çalışmalarına dön
+        </BackLink>
+      ) : (
+        <BackLink to={`/renewals/${encodeURIComponent(summary.data!.renewalId!)}`}>
+          Yenilemeye dön
+        </BackLink>
+      )}
+      <PageHeader
+        title={summary.data?.customerName ?? 'Teklif çalışması'}
+        description={record ? `Teklif çalışması · ${record.branchName}${period}` : undefined}
+        status={record && <SalesCaseStatus result={record.result} />}
+      />
       {voidVerified && <p role="status">Çalışma geçersiz kılındı ve bağlı takip kapatıldı.</p>}
       {reopenedTaskId && (
         <p role="status">
@@ -599,272 +698,326 @@ function SalesCase({ id }: { id: string }) {
       {summary.error && <p role="alert">{summary.error.message}</p>}
       {summary.data && (
         <>
-          <Card>
-            <CardHeader>
-              <CardTitle>{summary.data.customerName}</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <dl className="customer-info-grid">
-                <div>
-                  <dt>Branş</dt>
-                  <dd>{summary.data.branchName}</dd>
-                </div>
-                <div>
-                  <dt>Dönem sonu</dt>
-                  <dd>
-                    {summary.data.cycleDate ? cycleLabel(summary.data.cycleDate) : 'Belirtilmedi'}
-                  </dd>
-                </div>
-              </dl>
-              {summary.data.result === 'WON' && <p>Poliçelendirildi</p>}
-              {summary.data.result === 'VOIDED' && <p>Geçersiz çalışma</p>}
-              <Button asChild variant="outline">
-                <Link to={`/customers/${summary.data.customerId}?section=sales`}>
-                  Müşterinin teklif çalışmalarını aç
-                </Link>
-              </Button>
-              {summary.data.predecessorCaseId && (
-                <Button asChild variant="outline">
-                  <Link to={`/sales-cases/${encodeURIComponent(summary.data.predecessorCaseId)}`}>
-                    Önceki dönem çalışmasını aç
-                  </Link>
+          <div
+            className="workspace-tabs sales-record-tabs"
+            role="group"
+            aria-label="Teklif çalışması bölümü"
+          >
+            {caseSections.map(([key, label]) =>
+              (key === 'followup' || key === 'policy') && !newBusinessOpen ? null : (
+                <Button
+                  key={key}
+                  variant="ghost"
+                  aria-pressed={section === key}
+                  onClick={() => setSection(key)}
+                >
+                  {label}
                 </Button>
-              )}
-            </CardContent>
-          </Card>
-          {summary.data.context === 'NEW_BUSINESS' &&
-            summary.data.result === 'OPEN' &&
-            task.data && (
-              <SalesIssueSection
-                caseId={id}
-                expectedTaskId={task.data.taskId}
-                canOperate={() =>
-                  !opened &&
-                  !state.locked &&
-                  !priceRisk.dirty &&
-                  !priceRisk.unresolved &&
-                  !lossRisk.dirty &&
-                  !lossRisk.unresolved &&
-                  !correctionActive
-                }
-                onRisk={setIssueRisk}
-                onChanged={(result) => {
-                  setIssueRisk({ dirty: false, unresolved: false });
-                  setReopenedTaskId(null);
-                  setReopenedTaskId(null);
-                  setIssuedPolicyId(result.policyId);
-                  task.reload();
-                  summary.reload();
-                }}
-              />
+              ),
             )}
-          <SalesPricesSection
-            caseId={id}
-            caseVersion={summary.data.version}
-            onRisk={onPriceRisk}
-            canOperate={() =>
-              !opened &&
-              !state.locked &&
-              !lossRisk.dirty &&
-              !lossRisk.unresolved &&
-              !issueActive &&
-              !correctionActive
-            }
-            onChanged={summary.reload}
-          />
-          {summary.data.context === 'RENEWAL' && summary.data.renewalId ? (
-            <Card>
-              <CardHeader>
-                <CardTitle>Yenileme çalışması</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p>
-                  Teklifler, görüşmeler, takip ve poliçelendirme aynı yenileme kaydından yürütülür.
-                </p>
-                <Button asChild>
-                  <Link to={`/renewals/${encodeURIComponent(summary.data.renewalId)}`}>
-                    Yenilemeye git
-                  </Link>
-                </Button>
-              </CardContent>
-            </Card>
-          ) : summary.data.result === 'OPEN' ? (
-            <Card>
-              <CardHeader>
-                <CardTitle>Takip planı</CardTitle>
-              </CardHeader>
-              <CardContent>
-                {message && <p role="status">{message}</p>}
-                <WriteNotice state={state} />
-                {state.code === 'CONFLICT' && (
-                  <Button
-                    variant="outline"
-                    disabled={state.locked}
-                    onClick={() => {
-                      summary.reload();
-                      task.reload();
-                    }}
-                  >
-                    Taslağı koru, güncel takibi kontrol et
-                  </Button>
-                )}
-                {task.loading && <p role="status">Takip bilgileri yükleniyor…</p>}
-                {task.error && (
-                  <p>Bu çalışmanın kişisel takip işine erişiminiz yok veya takip kapanmış.</p>
-                )}
-                {task.data && (
-                  <>
-                    <p>
-                      Takip zamanı:{' '}
-                      <strong>
-                        {new Intl.DateTimeFormat('tr-TR', {
-                          timeZone: 'Europe/Istanbul',
-                          dateStyle: 'long',
-                          timeStyle: 'short',
-                        }).format(new Date(task.data.dueAt))}
-                      </strong>
-                    </p>
-                    {!opened && (
-                      <div className="customer-form-actions">
-                        <Button
-                          disabled={
-                            state.locked ||
-                            priceRisk.dirty ||
-                            priceRisk.unresolved ||
-                            lossRisk.dirty ||
-                            lossRisk.unresolved ||
-                            issueActive ||
-                            correctionActive
-                          }
-                          onClick={() => setOpened(true)}
-                        >
-                          Takip zamanını değiştir
-                        </Button>
-                        <Button asChild variant="outline">
-                          <Link to={`/tasks/${encodeURIComponent(task.data.taskId)}`}>
-                            Takip ayrıntıları
-                          </Link>
-                        </Button>
-                      </div>
-                    )}
-                    {opened && (
-                      <form
-                        className="customer-edit-form sales-case-form"
-                        aria-label="Takip zamanını değiştir"
-                        method="post"
-                        action={`/api/sales-cases/${id}/followup`}
-                        onSubmit={submit}
-                      >
-                        {validation && <p role="alert">{validation}</p>}
-                        <fieldset disabled={state.locked}>
-                          <legend>Yeni takip planı</legend>
-                          <label htmlFor="case-due">Takip zamanı · İstanbul (zorunlu)</label>
-                          <input
-                            id="case-due"
-                            name="dueAt"
-                            type="datetime-local"
-                            required
-                            value={due}
-                            onChange={(e) => {
-                              setDue(e.target.value);
-                              setValidation('');
-                            }}
-                          />
-                          <label htmlFor="case-reason">Takip nedeni</label>
-                          <select
-                            id="case-reason"
-                            name="reason"
-                            value={reason}
-                            onChange={(e) => setReason(e.target.value)}
-                          >
-                            <option value="CALL_AGAIN">Tekrar aranacak</option>
-                            <option value="CUSTOMER_RESPONSE_PENDING">
-                              Müşterinin yanıtı bekleniyor
-                            </option>
-                            <option value="DOCUMENTS_PENDING">Evrak bekleniyor</option>
-                            <option value="PRICE_REVISION_PENDING">Fiyat güncellenecek</option>
-                          </select>
-                          <label htmlFor="case-notes">Kısa not (isteğe bağlı)</label>
-                          <textarea
-                            id="case-notes"
-                            name="notes"
-                            rows={3}
-                            maxLength={500}
-                            value={notes}
-                            onChange={(e) => setNotes(e.target.value)}
-                          />
-                        </fieldset>
-                        <div className="customer-form-actions">
-                          <Button type="submit" disabled={state.locked}>
-                            Takip planını kaydet
-                          </Button>
-                          <Button
-                            variant="outline"
-                            disabled={state.locked}
-                            onClick={() => setOpened(false)}
-                          >
-                            Vazgeç
-                          </Button>
-                        </div>
-                      </form>
-                    )}
-                  </>
-                )}
-              </CardContent>
-            </Card>
-          ) : null}
-          {summary.data.context === 'NEW_BUSINESS' && (
-            <SalesLossSection
+          </div>
+          <div className="sales-record-section" hidden={section !== 'prices'}>
+            <SalesPricesSection
               caseId={id}
-              result={summary.data.result ?? 'OPEN'}
+              recordName={recordName}
+              caseVersion={summary.data.version}
+              onRisk={onPriceRisk}
+              guardNavigation={false}
+              quickEntry
               canOperate={() =>
                 !opened &&
                 !state.locked &&
-                !priceRisk.dirty &&
-                !priceRisk.unresolved &&
+                !lossRisk.dirty &&
+                !lossRisk.unresolved &&
                 !issueActive &&
                 !correctionActive
               }
-              onRisk={onLossRisk}
-              onChanged={() => {
-                summary.reload();
-                task.reload();
-                setReopenedTaskId(null);
-                setMessage('Sonuç kaydedildi.');
-              }}
+              onChanged={summary.revalidate}
             />
-          )}
-          {summary.data.context === 'NEW_BUSINESS' &&
-            summary.data.result === 'OPEN' &&
-            task.data && (
-              <SalesCaseCorrectionSection
-                operation="void"
+          </div>
+          <div className="sales-record-section" hidden={section !== 'operations'}>
+            {((!historyReturn && !fromCustomer && customerTarget) ||
+              summary.data.predecessorCaseId ||
+              summary.data.renewalId) && (
+              <div className="customer-form-actions sales-record-links">
+                {!historyReturn && !fromCustomer && customerTarget && (
+                  <Button asChild variant="outline">
+                    <Link to={customerTarget}>Müşterinin teklif çalışmalarını aç</Link>
+                  </Button>
+                )}
+                {summary.data.renewalId && (
+                  <Button asChild variant="outline">
+                    <Link to={`/renewals/${encodeURIComponent(summary.data.renewalId)}`}>
+                      Yenileme detayını aç
+                    </Link>
+                  </Button>
+                )}
+                {summary.data.predecessorCaseId && (
+                  <Button asChild variant="outline">
+                    <Link to={`/sales-cases/${encodeURIComponent(summary.data.predecessorCaseId)}`}>
+                      Önceki dönem çalışmasını aç
+                    </Link>
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
+          <div className="sales-record-section" hidden={section !== 'policy'}>
+            {summary.data.context === 'NEW_BUSINESS' &&
+              summary.data.result === 'OPEN' &&
+              task.data && (
+                <SalesIssueSection
+                  caseId={id}
+                  expectedTaskId={task.data.taskId}
+                  canOperate={() =>
+                    !opened &&
+                    !state.locked &&
+                    !priceRisk.dirty &&
+                    !priceRisk.unresolved &&
+                    !lossRisk.dirty &&
+                    !lossRisk.unresolved &&
+                    !correctionActive
+                  }
+                  onRisk={setIssueRisk}
+                  onChanged={(result) => {
+                    setIssueRisk({ dirty: false, unresolved: false });
+                    setReopenedTaskId(null);
+                    setIssuedPolicyId(result.policyId);
+                    setSection('operations');
+                    task.reload();
+                    summary.reload();
+                  }}
+                />
+              )}
+          </div>
+          <div className="sales-record-section" hidden={section !== 'followup'}>
+            {summary.data.context === 'NEW_BUSINESS' && summary.data.result === 'OPEN' && (
+              <Card className="sales-followup-card">
+                <CardHeader>
+                  <CardTitle>Teklif takibi</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  {message && <p role="status">{message}</p>}
+                  <WriteNotice state={state} />
+                  {state.code === 'CONFLICT' && (
+                    <Button
+                      variant="outline"
+                      disabled={state.locked}
+                      onClick={() => {
+                        summary.reload();
+                        task.reload();
+                      }}
+                    >
+                      Taslağı koru, güncel takibi kontrol et
+                    </Button>
+                  )}
+                  {task.loading && <p role="status">Takip bilgileri yükleniyor…</p>}
+                  {task.error && (
+                    <p>Bu çalışmanın kişisel takip işine erişiminiz yok veya takip kapanmış.</p>
+                  )}
+                  {task.data && (
+                    <>
+                      {!opened && (
+                        <div className="sales-followup-summary">
+                          <p>
+                            <span>
+                              <CalendarClock size={17} aria-hidden="true" /> Sonraki takip
+                            </span>
+                            <strong>{interactionTime(task.data.dueAt)}</strong>
+                          </p>
+                          <div className="customer-form-actions">
+                            <Button
+                              ref={followupTrigger}
+                              disabled={
+                                state.locked ||
+                                priceRisk.dirty ||
+                                priceRisk.unresolved ||
+                                lossRisk.dirty ||
+                                lossRisk.unresolved ||
+                                issueActive ||
+                                correctionActive
+                              }
+                              onClick={() => {
+                                setDue(localOccurrence(task.data!.dueAt).slice(0, 16));
+                                setNotes('');
+                                setValidation('');
+                                setOpened(true);
+                              }}
+                            >
+                              Takip zamanını değiştir
+                            </Button>
+                            <Button asChild variant="outline">
+                              <Link
+                                to={`/tasks/${encodeURIComponent(task.data.taskId)}`}
+                                state={{
+                                  salesOriginCaseId: id,
+                                  salesOriginState: {
+                                    ...route.state,
+                                    salesReturnSection: 'followup',
+                                  },
+                                }}
+                              >
+                                Takip ayrıntıları
+                              </Link>
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                      {opened && (
+                        <RecordEditorLayout
+                          id={followupEditorId}
+                          title="Teklif takip zamanını değiştir"
+                          titleRef={followupHeading}
+                          back="Teklif takibine dön"
+                          onBack={closeFollowup}
+                          locked={state.locked}
+                          context={<p>{recordName}</p>}
+                        >
+                          <form
+                            className="customer-edit-form sales-case-form"
+                            aria-label="Takip zamanını değiştir"
+                            method="post"
+                            action={`/api/sales-cases/${id}/followup`}
+                            onSubmit={submit}
+                          >
+                            {validation && <p role="alert">{validation}</p>}
+                            <fieldset disabled={state.locked}>
+                              <legend>Yeni takip planı</legend>
+                              <label htmlFor="case-due">Takip zamanı · İstanbul (zorunlu)</label>
+                              <input
+                                id="case-due"
+                                name="dueAt"
+                                type="datetime-local"
+                                required
+                                value={due}
+                                onChange={(e) => {
+                                  setDue(e.target.value);
+                                  setValidation('');
+                                }}
+                              />
+                              <label htmlFor="case-reason">Takip nedeni</label>
+                              <select
+                                id="case-reason"
+                                name="reason"
+                                value={reason}
+                                onChange={(e) => setReason(e.target.value)}
+                              >
+                                <option value="CALL_AGAIN">Tekrar aranacak</option>
+                                <option value="CUSTOMER_RESPONSE_PENDING">
+                                  Müşterinin yanıtı bekleniyor
+                                </option>
+                                <option value="DOCUMENTS_PENDING">Evrak bekleniyor</option>
+                                <option value="PRICE_REVISION_PENDING">Fiyat güncellenecek</option>
+                              </select>
+                              <label htmlFor="case-notes">Kısa not (isteğe bağlı)</label>
+                              <textarea
+                                id="case-notes"
+                                name="notes"
+                                rows={3}
+                                maxLength={500}
+                                value={notes}
+                                onChange={(e) => setNotes(e.target.value)}
+                              />
+                            </fieldset>
+                            <div className="customer-form-actions record-editor-actions">
+                              <Button type="submit" disabled={state.locked}>
+                                Takip planını kaydet
+                              </Button>
+                              <Button
+                                variant="outline"
+                                disabled={state.locked}
+                                onClick={closeFollowup}
+                              >
+                                Vazgeç
+                              </Button>
+                            </div>
+                          </form>
+                        </RecordEditorLayout>
+                      )}
+                    </>
+                  )}
+                </CardContent>
+              </Card>
+            )}
+          </div>
+          <div className="sales-record-section" hidden={section !== 'operations'}>
+            {summary.data.context === 'NEW_BUSINESS' && (
+              <SalesLossSection
                 caseId={id}
-                taskId={task.data.taskId}
+                recordName={recordName}
+                result={summary.data.result ?? 'OPEN'}
                 canOperate={() =>
                   !opened &&
                   !state.locked &&
                   !priceRisk.dirty &&
                   !priceRisk.unresolved &&
-                  !lossRisk.dirty &&
-                  !lossRisk.unresolved &&
-                  !issueActive
+                  !issueActive &&
+                  !correctionActive
                 }
-                onRisk={setCorrectionRisk}
+                onRisk={onLossRisk}
                 onChanged={() => {
-                  setCorrectionRisk({ dirty: false, unresolved: false });
-                  setReopenedTaskId(null);
-                  setVoidVerified(true);
-                  task.reload();
                   summary.reload();
+                  task.reload();
+                  setReopenedTaskId(null);
+                  setMessage('Sonuç kaydedildi.');
                 }}
               />
             )}
-          {summary.data.context === 'NEW_BUSINESS' &&
-            summary.data.result === 'WON' &&
-            !reopenedTaskId && (
-              <SalesWonCorrectionSection
+            {summary.data.context === 'NEW_BUSINESS' &&
+              summary.data.result === 'OPEN' &&
+              task.data && (
+                <SalesCaseCorrectionSection
+                  operation="void"
+                  caseId={id}
+                  recordName={recordName}
+                  taskId={task.data.taskId}
+                  canOperate={() =>
+                    !opened &&
+                    !state.locked &&
+                    !priceRisk.dirty &&
+                    !priceRisk.unresolved &&
+                    !lossRisk.dirty &&
+                    !lossRisk.unresolved &&
+                    !issueActive
+                  }
+                  onRisk={setCorrectionRisk}
+                  onChanged={() => {
+                    setCorrectionRisk({ dirty: false, unresolved: false });
+                    setReopenedTaskId(null);
+                    setVoidVerified(true);
+                    task.reload();
+                    summary.reload();
+                  }}
+                />
+              )}
+            {summary.data.context === 'NEW_BUSINESS' &&
+              summary.data.result === 'WON' &&
+              !reopenedTaskId && (
+                <SalesWonCorrectionSection
+                  caseId={id}
+                  canOperate={() =>
+                    !opened &&
+                    !state.locked &&
+                    !priceRisk.dirty &&
+                    !priceRisk.unresolved &&
+                    !lossRisk.dirty &&
+                    !lossRisk.unresolved &&
+                    !issueActive
+                  }
+                  onRisk={setCorrectionRisk}
+                  onChanged={(taskId) => {
+                    setCorrectionRisk({ dirty: false, unresolved: false });
+                    setIssuedPolicyId(null);
+                    setReopenedTaskId(taskId);
+                    summary.reload();
+                  }}
+                />
+              )}
+            {summary.data.context === 'NEW_BUSINESS' && summary.data.result === 'LOST' && (
+              <SalesCaseCorrectionSection
+                operation="reopen"
                 caseId={id}
+                recordName={recordName}
                 canOperate={() =>
                   !opened &&
                   !state.locked &&
@@ -877,33 +1030,12 @@ function SalesCase({ id }: { id: string }) {
                 onRisk={setCorrectionRisk}
                 onChanged={(taskId) => {
                   setCorrectionRisk({ dirty: false, unresolved: false });
-                  setIssuedPolicyId(null);
                   setReopenedTaskId(taskId);
                   summary.reload();
                 }}
               />
             )}
-          {summary.data.context === 'NEW_BUSINESS' && summary.data.result === 'LOST' && (
-            <SalesCaseCorrectionSection
-              operation="reopen"
-              caseId={id}
-              canOperate={() =>
-                !opened &&
-                !state.locked &&
-                !priceRisk.dirty &&
-                !priceRisk.unresolved &&
-                !lossRisk.dirty &&
-                !lossRisk.unresolved &&
-                !issueActive
-              }
-              onRisk={setCorrectionRisk}
-              onChanged={(taskId) => {
-                setCorrectionRisk({ dirty: false, unresolved: false });
-                setReopenedTaskId(taskId);
-                summary.reload();
-              }}
-            />
-          )}
+          </div>
         </>
       )}
     </div>

@@ -344,7 +344,7 @@ it('gives a legacy company missing its tax number a named repair form', () => {
     />,
   );
   fireEvent.click(screen.getByRole('button', { name: 'Vergi numarası ekle' }));
-  expect(screen.getByRole('form', { name: 'Vergi numarası (VKN)' })).toBeTruthy();
+  expect(screen.getByRole('form', { name: 'Vergi kimlik numarası (VKN)' })).toBeTruthy();
   const input = screen.getByRole('textbox', { name: 'Vergi numarası (10 hane)' });
   expect(input.getAttribute('inputmode')).toBe('numeric');
   expect(input.hasAttribute('required')).toBe(true);

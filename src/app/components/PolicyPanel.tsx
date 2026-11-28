@@ -15,6 +15,9 @@ import type {
 } from '../../shared/types';
 import { getCsrfToken, invalidateCsrfToken, parseAppError, type AppErrorInfo } from '../App';
 import { DocumentSection } from './DocumentSection';
+import { Button } from './ui/button';
+import { RecordStatus } from './ui/record-status';
+import { policyMoney, policyStatusLabel, storedPolicyDate } from '../pages/policies/policy-display';
 
 interface PolicyPanelProps {
   readonly initialCustomer?: { readonly id: string; readonly displayName: string } | null;
@@ -914,9 +917,7 @@ export const PolicyPanel: React.FC<PolicyPanelProps> = ({
             Poliçe numarası tek başına benzersiz değildir; her kayıt bir sözleşme dönemidir.
           </small>
         </div>
-        <button
-          type="button"
-          style={primary}
+        <Button
           onClick={() => {
             setShowCreate(true);
             setFormCustomerId(initialCustomer?.id ?? customers[0]?.id ?? '');
@@ -924,7 +925,7 @@ export const PolicyPanel: React.FC<PolicyPanelProps> = ({
           }}
         >
           + Yeni Poliçe
-        </button>
+        </Button>
       </div>
       {showCreate && policyForm(false)}
       {actionError && (
@@ -954,6 +955,7 @@ export const PolicyPanel: React.FC<PolicyPanelProps> = ({
         </div>
       )}
       <form
+        className="policy-legacy-filter"
         style={card}
         onSubmit={(event) => {
           event.preventDefault();
@@ -965,7 +967,7 @@ export const PolicyPanel: React.FC<PolicyPanelProps> = ({
           void loadList(null, search, policySearchMode);
         }}
       >
-        <label style={field}>
+        <label>
           Poliçe numarası ara
           <input
             aria-label="Poliçe numarası ara"
@@ -975,7 +977,7 @@ export const PolicyPanel: React.FC<PolicyPanelProps> = ({
             onChange={(event) => setPolicySearch(event.target.value)}
           />
         </label>
-        <label style={field}>
+        <label>
           Arama türü
           <select
             aria-label="Poliçe arama türü"
@@ -987,9 +989,9 @@ export const PolicyPanel: React.FC<PolicyPanelProps> = ({
             <option value="prefix">Önek</option>
           </select>
         </label>
-        <button type="submit" style={secondary} disabled={listLoading}>
+        <Button type="submit" variant="outline" disabled={listLoading}>
           Poliçelerde Ara
-        </button>
+        </Button>
       </form>
       <div
         className="policy-legacy-table"
@@ -1004,33 +1006,45 @@ export const PolicyPanel: React.FC<PolicyPanelProps> = ({
           'Kayıtlı poliçe bulunamadı.'
         ) : (
           <>
-            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <table role="table">
               <thead>
                 <tr>
                   <th>Poliçe No</th>
                   <th>Dönem</th>
                   <th>Prim</th>
                   <th>Durum</th>
-                  <th />
+                  <th>İşlem</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {policies.map((item) => (
-                  <tr key={item.id}>
-                    <td>{item.policyNumber}</td>
-                    <td>
-                      {item.startDate} – {item.endDate}
+                  <tr key={item.id} role="row">
+                    <td role="cell" data-label="Poliçe no">
+                      <strong>{item.policyNumber}</strong>
                     </td>
-                    <td>{money(item.grossPremiumMinor, item.currency)}</td>
-                    <td>{item.archivedAt ? 'Arşivlendi' : item.status}</td>
-                    <td>
-                      <button
-                        type="button"
-                        style={secondary}
-                        onClick={() => void loadDetail(item.id)}
+                    <td role="cell" data-label="Dönem">
+                      {storedPolicyDate(item.startDate)} – {storedPolicyDate(item.endDate)}
+                    </td>
+                    <td role="cell" data-label="Prim">
+                      {policyMoney(item.grossPremiumMinor, item.currency)}
+                    </td>
+                    <td role="cell" data-label="Durum">
+                      <RecordStatus
+                        tone={
+                          item.archivedAt
+                            ? 'neutral'
+                            : item.status === 'ACTIVE'
+                              ? 'success'
+                              : 'danger'
+                        }
                       >
+                        {item.archivedAt ? 'Arşivlendi' : policyStatusLabel[item.status]}
+                      </RecordStatus>
+                    </td>
+                    <td role="cell" data-label="İşlem">
+                      <Button variant="outline" onClick={() => void loadDetail(item.id)}>
                         Detayı Aç
-                      </button>
+                      </Button>
                     </td>
                   </tr>
                 ))}

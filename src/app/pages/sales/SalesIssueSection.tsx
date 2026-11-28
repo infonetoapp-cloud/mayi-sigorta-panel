@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import {
   issuePolicyContextSchema,
@@ -10,6 +10,7 @@ import {
 } from '../../../shared/sales-issued-policy';
 import type { ApiResponse } from '../../../shared/types';
 import { Button } from '../../components/ui/button';
+import { RecordEditorLayout } from '../../components/layout/RecordEditorLayout';
 import { getCsrfToken, invalidateCsrfToken } from '../../csrf';
 import { CustomerReadError, readCustomerResource } from '../customers/customer-resource';
 import { WonCreatePolicyForm, type CreateReview } from '../today-work/WonCreatePolicyForm';
@@ -45,6 +46,7 @@ export function SalesIssueSection({
   onChanged: (result: IssuePolicyResult) => void;
 }) {
   const root = `/api/sales-cases/${encodeURIComponent(caseId)}`;
+  const editorId = useId();
   const [context, setContext] = useState<IssuePolicyContext | null>(null);
   const [mode, setMode] = useState<Mode | null>(null);
   const [pending, setPending] = useState<Attempt | null>(null);
@@ -59,7 +61,18 @@ export function SalesIssueSection({
     working = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null),
     alert = useRef<HTMLParagraphElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const unresolved = busy || formBusy || !!pending;
+  function closeEditor() {
+    if (unresolved) return;
+    setContext(null);
+    setMode(null);
+    setError('');
+    setMasked(false);
+    setRefreshRequired(false);
+    setRevision(0);
+    requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
+  }
 
   useEffect(() => {
     active.current = true;
@@ -69,7 +82,7 @@ export function SalesIssueSection({
   }, []);
   useEffect(() => onRisk({ dirty: !!context, unresolved }), [context, unresolved, onRisk]);
   useEffect(() => {
-    if (context && !mode) heading.current?.focus();
+    if (context) heading.current?.focus();
   }, [context, mode]);
   useEffect(() => {
     if (error) alert.current?.focus();
@@ -242,15 +255,32 @@ export function SalesIssueSection({
   return (
     <section className="today-outcome-form" aria-label="Yeni iş poliçelendirme">
       {!context && (
-        <Button type="button" disabled={unresolved || !canOperate()} onClick={() => void load()}>
+        <Button
+          ref={trigger}
+          variant="outline"
+          type="button"
+          disabled={unresolved || !canOperate()}
+          onClick={() => void load()}
+        >
           Poliçelendir
         </Button>
       )}
       {context && (
-        <>
-          <h3 ref={heading} tabIndex={-1}>
-            Poliçelendir
-          </h3>
+        <RecordEditorLayout
+          id={editorId}
+          title={
+            mode === 'CREATE_POLICY'
+              ? 'Tekliften poliçe oluştur'
+              : mode === 'LINK_POLICY'
+                ? 'Teklife mevcut poliçeyi bağla'
+                : 'Poliçelendir'
+          }
+          titleRef={heading}
+          back="Poliçelendirmeye dön"
+          onBack={closeEditor}
+          locked={unresolved}
+          context={<p>{masked ? 'Kayıt ayrıntıları gizlendi.' : context.customerName}</p>}
+        >
           {!masked && !mode && (
             <div className="customer-form-actions">
               {context.canCreate && (
@@ -289,6 +319,7 @@ export function SalesIssueSection({
               context={context}
               disabled={busy || !!pending || refreshRequired}
               revision={revision}
+              onCancel={closeEditor}
               onSubmit={(review) =>
                 submit(review, {
                   kind: 'LINK_POLICY',
@@ -304,23 +335,12 @@ export function SalesIssueSection({
               Güncel bilgileri yükle
             </Button>
           )}
-          {!pending && (
-            <Button
-              variant="outline"
-              disabled={unresolved}
-              onClick={() => {
-                setContext(null);
-                setMode(null);
-                setError('');
-                setMasked(false);
-                setRefreshRequired(false);
-                setRevision(0);
-              }}
-            >
+          {!pending && (mode !== 'LINK_POLICY' || masked) && (
+            <Button variant="outline" disabled={unresolved} onClick={closeEditor}>
               Poliçelendirmeden vazgeç
             </Button>
           )}
-        </>
+        </RecordEditorLayout>
       )}
       {pending && (
         <Button variant="outline" disabled={busy || masked} onClick={() => void send(pending)}>

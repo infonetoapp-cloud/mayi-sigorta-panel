@@ -1,17 +1,10 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import {
-  copyFileSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
+import { expectHistoricalMigrationBlob } from './support/migration-evidence';
 
 const migration = '0018_document_backup_terminal_failure.sql';
 const root = process.cwd();
@@ -166,25 +159,14 @@ describe('0018 local forward-only backup terminal guard', () => {
     }
   }, 180000);
   it('does not edit any accepted 0000–0017 SQL or metadata snapshot', () => {
+    const checkpoint = '81c21f2dcedaedf360b7c8597e60630742576e8d';
     for (const name of files.filter((name) => name !== migration)) {
-      const committed = spawnSync(
-        'git',
-        ['show', `81c21f2dcedaedf360b7c8597e60630742576e8d:db/migrations/${name}`],
-        { cwd: root },
-      );
-      expect(committed.status).toBe(0);
-      expect(readFileSync(resolve('db/migrations', name))).toEqual(committed.stdout);
+      expectHistoricalMigrationBlob(`db/migrations/${name}`, checkpoint);
     }
     for (const name of readdirSync('db/migrations/meta').filter((name) =>
       /^00(?:0[0-9]|1[0-7])_snapshot\.json$/u.test(name),
     )) {
-      const committed = spawnSync(
-        'git',
-        ['show', `81c21f2dcedaedf360b7c8597e60630742576e8d:db/migrations/meta/${name}`],
-        { cwd: root },
-      );
-      expect(committed.status).toBe(0);
-      expect(readFileSync(resolve('db/migrations/meta', name))).toEqual(committed.stdout);
+      expectHistoricalMigrationBlob(`db/migrations/meta/${name}`, checkpoint);
     }
   });
 });

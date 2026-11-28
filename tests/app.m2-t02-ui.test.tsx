@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { App, invalidateCsrfToken } from '../src/app/App';
 import type { CustomerDetailDto } from '../src/shared/types';
 
@@ -234,7 +234,7 @@ describe('M2-T02 UI Kabul Testleri (Customer Identity, Assignment & External Ref
     fireEvent.click(screen.getByRole('button', { name: /Kimlik Bilgisini Güncelle/i }));
     const draftInput = screen.getByLabelText('TCKN numarası') as HTMLInputElement;
     fireEvent.change(draftInput, { target: { value: '98765432154' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Kapat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
     fireEvent.click(screen.getByRole('button', { name: /Kimlik Bilgisini Güncelle/i }));
     expect((screen.getByLabelText('TCKN numarası') as HTMLInputElement).value).toBe('');
   });
@@ -319,7 +319,7 @@ describe('M2-T02 UI Kabul Testleri (Customer Identity, Assignment & External Ref
     const identityInput = await screen.findByLabelText('TCKN numarası');
     fireEvent.change(identityInput, { target: { value: '98765432154' } });
 
-    const saveIdentityBtn = screen.getByRole('button', { name: /Kimliği Kaydet|Kaydet/i });
+    const saveIdentityBtn = screen.getByRole('button', { name: 'Kimliği Kaydet' });
     fireEvent.click(saveIdentityBtn);
 
     await waitFor(() => {
@@ -480,10 +480,11 @@ describe('M2-T02 UI Kabul Testleri (Customer Identity, Assignment & External Ref
     });
     fireEvent.click(sensitiveSearchToggle);
 
-    const sensitiveInput = screen.getByPlaceholderText(/TCKN veya VKN ile tam eşleşme ara/i);
+    const sensitiveInput = screen.getByLabelText('Kimlik numarası', { exact: true });
+    const identityForm = within(screen.getByRole('form', { name: 'Kimlik numarası araması' }));
     fireEvent.change(sensitiveInput, { target: { value: '12345678901' } });
 
-    const searchSubmitBtn = screen.getByRole('button', { name: 'Hassas Ara' });
+    const searchSubmitBtn = identityForm.getByRole('button', { name: 'Ara' });
     fireEvent.click(searchSubmitBtn);
 
     await screen.findByText('Bulunan Müşteri');
@@ -497,7 +498,7 @@ describe('M2-T02 UI Kabul Testleri (Customer Identity, Assignment & External Ref
     });
 
     // Temizle butonuna basılınca sonuçlar ve input temizlenmelidir
-    const clearBtn = screen.getByRole('button', { name: /Aramayı Temizle|Sonuçları Temizle/i });
+    const clearBtn = identityForm.getByRole('button', { name: 'Temizle' });
     fireEvent.click(clearBtn);
 
     expect(screen.queryByText('Bulunan Müşteri')).toBeNull();
@@ -791,14 +792,12 @@ describe('M2-T02 UI Kabul Testleri (Customer Identity, Assignment & External Ref
     await screen.findByText('123******01');
 
     // Harici referans oluştur
-    const nsInput = await screen.findByPlaceholderText(
-      /Kaynak Sistem \(Örn: POLIS_360\)|Kaynak Sistem/i,
-    );
-    const keyInput = screen.getByPlaceholderText(/Harici Anahtar \(Örn: M-12345\)|Harici Anahtar/i);
+    const nsInput = await screen.findByLabelText('Kaynak adı');
+    const keyInput = screen.getByLabelText('Müşteri numarası');
     fireEvent.change(nsInput, { target: { value: 'POLIS_360' } });
     fireEvent.change(keyInput, { target: { value: 'EXT-9988' } });
 
-    const addRefBtn = screen.getByRole('button', { name: /Referans Ekle|Kaydet/i });
+    const addRefBtn = screen.getByRole('button', { name: 'Numarayı kaydet' });
     fireEvent.click(addRefBtn);
 
     await screen.findByText('POLIS_360');

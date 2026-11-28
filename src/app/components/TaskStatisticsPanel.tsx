@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { UserRound } from 'lucide-react';
 import { CustomerReadError, readCustomerResource } from '../pages/customers/customer-resource';
 import type { TaskStatisticsCounts, TaskStatisticsData } from '../../shared/task-statistics';
 import { Button } from './ui/button';
@@ -25,9 +26,11 @@ function Counts({ counts }: { readonly counts: TaskStatisticsCounts }) {
 function Statistics({
   refreshKey,
   summaryOnly = false,
+  standalone = false,
 }: {
   readonly refreshKey: number;
   readonly summaryOnly?: boolean;
+  readonly standalone?: boolean;
 }) {
   const [view, setView] = useState<'self' | 'team'>('self');
   const [data, setData] = useState<TaskStatisticsData | null>(null);
@@ -102,11 +105,7 @@ function Statistics({
   const visible = data?.view === view ? data : null;
   return (
     <section aria-label="Görev istatistikleri" className="workload-summary">
-      <h3>Görevlerin durumu</h3>
-      <p>
-        Sisteme kaydettiğiniz görevlerin geciken, bugün yapılacak ve yaklaşan işlerini gösterir. Son
-        30 günde tamamladığınız görevler ayrıca sayılır. Müşteri veya teklif sayısı değildir.
-      </p>
+      {!standalone && <h3>İş yükü özeti</h3>}
       <div className="workload-actions">
         {canSeeTeam && (
           <div className="workload-scope" role="group" aria-label="İstatistik kapsamı">
@@ -135,7 +134,7 @@ function Statistics({
       {visible && (
         <>
           <p className="workload-timestamp">
-            Europe/Istanbul · İş günü: {visible.todayLocalDate} · Hesaplama:{' '}
+            Son güncelleme · İstanbul{' '}
             {new Intl.DateTimeFormat('tr-TR', {
               timeZone: 'Europe/Istanbul',
               dateStyle: 'medium',
@@ -183,6 +182,7 @@ function Statistics({
                   className="workload-employee"
                 >
                   <h5>
+                    <UserRound aria-hidden="true" size={17} />
                     {employee.displayName ?? 'Çalışan adı mevcut değil'} ·{' '}
                     {employee.status === 'SUSPENDED'
                       ? 'Askıda'
@@ -231,11 +231,14 @@ function Statistics({
 export function TaskStatisticsPanel({
   refreshKey,
   embedded = false,
+  standalone = false,
 }: {
   readonly refreshKey: number;
   readonly embedded?: boolean;
+  readonly standalone?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  if (standalone) return <Statistics refreshKey={refreshKey} standalone />;
   if (embedded) return <Statistics refreshKey={refreshKey} summaryOnly />;
   return (
     <div>

@@ -17,6 +17,7 @@ interface WorkspaceData {
     note?: string | null;
     actor_membership_id?: string | null;
     author_name?: string | null;
+    company_contact_name?: string | null;
   }>;
   lastContactAt: string | null;
   lastAttemptAt: string | null;
@@ -662,6 +663,7 @@ export function RenewalWorkspacePanel({
               >
                 {workspace.interactions.map((interaction) => {
                   const timestamp = interactionTimestamp(interaction.occurred_at);
+                  const contactName = interaction.company_contact_name?.trim();
                   return (
                     <li key={interaction.id} style={{ overflowWrap: 'anywhere' }}>
                       <div style={{ fontWeight: 600 }}>
@@ -674,7 +676,12 @@ export function RenewalWorkspacePanel({
                           <span>Tarih bilgisi bulunmuyor</span>
                         )}
                       </div>
-                      {/* Only the server-authorized historical author label is shown. */}
+                      {contactName && (
+                        <p className="interaction-entry-contact">
+                          <span>İrtibat</span>
+                          <strong>{contactName}</strong>
+                        </p>
+                      )}
                       <p style={{ color: '#475569', margin: '0.25rem 0' }}>
                         Kaydeden: {interaction.author_name?.trim() || 'Çalışan adı mevcut değil'}
                       </p>

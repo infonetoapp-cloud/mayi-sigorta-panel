@@ -2354,6 +2354,39 @@ interface PortfolioReadChecks {
   ) => ReturnType<typeof loadAndValidateMembershipPermissions>;
 }
 
+function portfolioReadChecks(): PortfolioReadChecks {
+  return { session: once(), lifecycle: once(), grants: once() };
+}
+
+type RenewalReadAction =
+  | 'customer.read'
+  | 'policy.read'
+  | 'policy.health.read'
+  | 'renewal.read'
+  | 'interaction.read'
+  | 'task.read';
+
+export type RenewalReadAuthorization = (
+  action: RenewalReadAction,
+  resource: EvaluationResource,
+) => Promise<AuthorizationResult>;
+
+/** One conversation read, bound to its authenticated context and agency. Each action
+ * still evaluates its own resource scope and dependencies. Never use for commands. */
+export function createRenewalReadAuthorization(
+  db: D1Database,
+  input: AuthenticatedUserContext,
+): RenewalReadAuthorization {
+  const validated = validateAuthenticatedUserContext(input);
+  const checks = portfolioReadChecks();
+  return async (action, resource) => {
+    if (!validated.valid) return deny('INVALID_CONTEXT');
+    const context = validated.ctx;
+    if (resource.agencyId !== context.memberships[0]?.agencyId) return deny('AGENCY_MISMATCH');
+    return evaluate(db, { context, action, resource }, undefined, checks);
+  };
+}
+
 /**
  * Each portfolio read shares its live checks only across the fixed collection actions
  * below. Record reads, secure grants, mutations and later requests use fresh checks.
@@ -2364,17 +2397,15 @@ export async function evaluatePortfolioRead(
   agencyId: string,
   kind: 'policy' | 'coverage',
   includeCustomerLabel = false,
+  renewalRead?: RenewalReadAuthorization,
 ) {
   const validated = validateAuthenticatedUserContext(input);
   if (!validated.valid) return { primary: deny('INVALID_CONTEXT'), related: null, health: null };
   const context = validated.ctx;
   const resource = { agencyId, isCollection: true };
-  const checks: PortfolioReadChecks = {
-    session: once(),
-    lifecycle: once(),
-    grants: once(),
-  };
+  const checks = portfolioReadChecks();
   const read = (action: 'policy.read' | 'policy.health.read' | 'customer.read') =>
+    renewalRead?.(action, resource) ??
     evaluate(db, { context, action, resource }, undefined, checks);
   const primary = await read(kind === 'policy' ? 'policy.read' : 'customer.read');
   if (primary.decision !== 'ALLOW') return { primary, related: null, health: null };
@@ -2388,6 +2419,25 @@ export async function evaluatePortfolioRead(
   const health = await read('policy.health.read');
   const related = includeCustomerLabel ? await read('customer.read') : null;
   return { primary, related, health };
+}
+
+/** Shares live checks within one renewal request, before the scoped SQL read. */
+export async function evaluateRenewalBrowseRead(
+  db: D1Database,
+  input: AuthenticatedUserContext,
+  agencyId: string,
+  renewalRead = createRenewalReadAuthorization(db, input),
+) {
+  const resource = { agencyId, isCollection: true };
+  const actions = ['customer.read', 'policy.read', 'renewal.read'] as const;
+  const scopes: Array<[(typeof actions)[number], EffectiveScope]> = [];
+  for (const action of actions) {
+    const result = await renewalRead(action, resource);
+    if (result.decision !== 'ALLOW' || !result.effectiveScope) return null;
+    scopes.push([action, result.effectiveScope]);
+  }
+  const health = await renewalRead('policy.health.read', resource);
+  return { scopes, health };
 }
 
 async function evaluate(

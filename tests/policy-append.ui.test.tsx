@@ -59,17 +59,19 @@ async function fill(kind: 'amendments' | 'external-references') {
   await waitFor(() =>
     expect(
       screen
-        .getByRole('button', { name: kind === 'amendments' ? 'Zeyil ekle' : 'Dış referans ekle' })
+        .getByRole('button', {
+          name: kind === 'amendments' ? 'Zeyil ekle' : 'Harici kayıt numarası ekle',
+        })
         .hasAttribute('disabled'),
     ).toBe(false),
   );
   fireEvent.click(
     screen.getByRole('button', {
-      name: kind === 'amendments' ? 'Zeyil ekle' : 'Dış referans ekle',
+      name: kind === 'amendments' ? 'Zeyil ekle' : 'Harici kayıt numarası ekle',
     }),
   );
   if (kind === 'amendments') {
-    fireEvent.change(screen.getByLabelText('Dış zeyil referansı'), {
+    fireEvent.change(screen.getByLabelText('Zeyil numarası'), {
       target: { value: 'NEW-ZEYL' },
     });
     fireEvent.change(screen.getByLabelText('Geçerlilik tarihi'), {
@@ -77,11 +79,14 @@ async function fill(kind: 'amendments' | 'external-references') {
     });
     fireEvent.change(screen.getByLabelText('Açıklama'), { target: { value: 'Yeni açıklama' } });
   } else {
-    fireEvent.change(screen.getByLabelText('Kaynak ad alanı'), { target: { value: 'synthetic' } });
-    fireEvent.change(screen.getByLabelText('Dış anahtar'), { target: { value: 'NEW-REF' } });
+    fireEvent.change(screen.getByLabelText('Kaynak adı'), { target: { value: 'synthetic' } });
+    fireEvent.change(screen.getByLabelText('O sistemdeki kayıt numarası'), {
+      target: { value: 'NEW-REF' },
+    });
   }
 }
-const save = (kind: string) => (kind === 'amendments' ? 'Zeyili kaydet' : 'Referansı kaydet');
+const save = (kind: string) =>
+  kind === 'amendments' ? 'Zeyili kaydet' : 'Kayıt numarasını kaydet';
 it.each(['-12500,50', '-12.500,50'])(
   'canonicalizes signed Turkish amendment input %s without changing the base policy',
   async (value) => {
@@ -89,7 +94,7 @@ it.each(['-12500,50', '-12.500,50'])(
     render(<PolicyAppendSection kind="amendments" policy={policy} onUpdated={updated} />);
     await fill('amendments');
     fireEvent.change(screen.getByLabelText('Prim farkı'), { target: { value } });
-    fireEvent.change(screen.getByLabelText('ISO para birimi'), { target: { value: 'TRY' } });
+    fireEvent.change(screen.getByLabelText('Para birimi (ör. TRY)'), { target: { value: 'TRY' } });
     fireEvent.click(screen.getByRole('button', { name: 'Zeyili kaydet' }));
     await screen.findByText(success('amendments'));
     expect(
@@ -104,7 +109,7 @@ it.each(['12.34', '-0.50', '0', '90071992547409.91', '-90071992547409.91'])(
     render(<PolicyAppendSection kind="amendments" policy={policy} onUpdated={updated} />);
     await fill('amendments');
     fireEvent.change(screen.getByLabelText('Prim farkı'), { target: { value } });
-    fireEvent.change(screen.getByLabelText('ISO para birimi'), { target: { value: 'TRY' } });
+    fireEvent.change(screen.getByLabelText('Para birimi (ör. TRY)'), { target: { value: 'TRY' } });
     fireEvent.click(screen.getByRole('button', { name: save('amendments') }));
     await screen.findByText(success('amendments'));
     expect(
@@ -126,12 +131,12 @@ it.each([
   render(<PolicyAppendSection kind="amendments" policy={policy} onUpdated={updated} />);
   await fill('amendments');
   fireEvent.change(screen.getByLabelText('Prim farkı'), { target: { value } });
-  fireEvent.change(screen.getByLabelText('ISO para birimi'), { target: { value: currency } });
+  fireEvent.change(screen.getByLabelText('Para birimi (ör. TRY)'), { target: { value: currency } });
   fireEvent.click(screen.getByRole('button', { name: save('amendments') }));
   expect(fetcher.mock.calls.some(([, i]) => i?.method)).toBe(false);
   expect(
     screen.getByLabelText('Prim farkı').getAttribute('aria-invalid') === 'true' ||
-      screen.getByLabelText('ISO para birimi').getAttribute('aria-invalid') === 'true',
+      screen.getByLabelText('Para birimi (ör. TRY)').getAttribute('aria-invalid') === 'true',
   ).toBe(true);
 });
 it.each(['amendments', 'external-references'] as const)(
@@ -204,7 +209,7 @@ it.each(['amendments', 'external-references'] as const)(
     expect(
       (
         screen.getByLabelText(
-          kind === 'amendments' ? 'Dış zeyil referansı' : 'Dış anahtar',
+          kind === 'amendments' ? 'Zeyil numarası' : 'O sistemdeki kayıt numarası',
         ) as HTMLInputElement
       ).value,
     ).toBe(kind === 'amendments' ? 'NEW-ZEYL' : 'NEW-REF');
@@ -231,7 +236,7 @@ it('does not resend an external reference already found in the refreshed compari
   fireEvent.click(await screen.findByRole('button', { name: 'Güncel kayıtları karşılaştır' }));
   await screen.findByText('Karşılaştırılan poliçe sürümü: 5');
   fireEvent.click(screen.getByRole('button', { name: 'Karşılaştırdım, kaydet' }));
-  await screen.findByText(/İkinci kayıt gönderilmedi/);
+  await screen.findByText(/Bu kaynak ve kayıt numarası listede zaten var/);
   expect(fetcher.mock.calls.filter(([, i]) => i?.method)).toHaveLength(1);
 });
 it.each(['amendments', 'external-references'] as const)(
@@ -263,7 +268,7 @@ it.each(['amendments', 'external-references'] as const)(
     await screen.findByText(kind === 'amendments' ? 'OLD-ZEYL' : 'OLD-REF');
     expect(
       screen.queryByRole('button', {
-        name: kind === 'amendments' ? 'Zeyil ekle' : 'Dış referans ekle',
+        name: kind === 'amendments' ? 'Zeyil ekle' : 'Harici kayıt numarası ekle',
       }),
     ).toBeNull();
   },
@@ -279,7 +284,7 @@ it.each([401, 403, 404])('hides protected state on a live write denial %i', asyn
     await fill('amendments');
     fireEvent.click(screen.getByRole('button', { name: save('amendments') }));
     await screen.findByRole('alert');
-    expect(screen.queryByLabelText('Dış zeyil referansı')).toBeNull();
+    expect(screen.queryByLabelText('Zeyil numarası')).toBeNull();
     expect(screen.queryByText('OLD-ZEYL')).toBeNull();
     expect(document.body.textContent).not.toContain('unsafe SQL');
     expect(ended).toHaveBeenCalledTimes(status === 401 ? 1 : 0);
@@ -347,7 +352,7 @@ it.each(['csrf401', 'write', 'readback401'])(
   },
 );
 const success = (kind: string) =>
-  kind === 'amendments' ? 'Zeyil eklendi.' : 'Dış referans eklendi.';
+  kind === 'amendments' ? 'Zeyil eklendi.' : 'Harici kayıt numarası eklendi.';
 it.each(['amendments', 'external-references'] as const)(
   'keeps %s history and appends only canonical fields at the opened parent version',
   async (kind) => {

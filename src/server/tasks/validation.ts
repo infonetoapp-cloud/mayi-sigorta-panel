@@ -34,10 +34,19 @@ export const renewalTaskAssignSchema = z
   })
   .strict();
 
-export const renewalTaskCompleteSchema = z
+export const renewalTaskCompleteOnlySchema = z
   .object({
     expectedRenewalVersion: versionSchema,
     expectedTaskVersion: versionSchema,
+  })
+  .strict();
+
+export const renewalTaskRescheduleSchema = renewalTaskCompleteOnlySchema.extend({
+  dueAt: canonicalUtcDateTimeSchema,
+});
+
+export const renewalTaskCompleteSchema = renewalTaskCompleteOnlySchema
+  .extend({
     replacementDueAt: canonicalUtcDateTimeSchema,
     followupReason: z
       .enum([
@@ -49,6 +58,14 @@ export const renewalTaskCompleteSchema = z
       .optional(),
   })
   .strict();
+export const renewalTaskPlanSchema = renewalTaskCompleteSchema.extend({
+  planOnly: z.literal(true),
+});
+export const renewalTaskFinishSchema = z.union([
+  renewalTaskCompleteOnlySchema,
+  renewalTaskCompleteSchema,
+  renewalTaskPlanSchema,
+]);
 
 export type TodayTasksQuery = z.infer<typeof todayTasksQuerySchema>;
 export type RenewalTaskAssignInput = z.infer<typeof renewalTaskAssignSchema>;

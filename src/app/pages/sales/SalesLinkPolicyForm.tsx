@@ -26,11 +26,13 @@ export function SalesLinkPolicyForm({
   disabled,
   revision,
   onSubmit,
+  onCancel,
 }: {
   context: IssuePolicyContext;
   disabled: boolean;
   revision: number;
   onSubmit: (review: LinkReview) => void;
+  onCancel: () => void;
 }) {
   const id = useId();
   const [search, setSearch] = useState('');
@@ -85,7 +87,7 @@ export function SalesLinkPolicyForm({
 
   return (
     <form
-      className="issue-policy-form"
+      className="issue-policy-form sales-link-policy-form"
       aria-label="Mevcut poliçeyi bağla"
       onSubmit={(e) => {
         e.preventDefault();
@@ -111,57 +113,89 @@ export function SalesLinkPolicyForm({
       }}
     >
       <fieldset disabled={disabled}>
-        <legend>Bağlanacak poliçe</legend>
-        <label htmlFor={id + '-search'}>Poliçe numarasıyla ara</label>
-        <input
-          id={id + '-search'}
-          value={search}
-          maxLength={100}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-        <div className="customer-form-actions">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              setQuery(search.trim());
-              setCursor(null);
-              setPolicyId('');
-              setSelection('');
-              setConfirmed(false);
-            }}
-          >
-            Poliçeleri ara
-          </Button>
-          {cursor && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                setCursor(null);
-                setPolicyId('');
+        <legend className="sr-only">Bağlanacak poliçe</legend>
+        <div className="issue-fields">
+          <div>
+            <label htmlFor={id + '-search'}>Poliçe numarasıyla ara</label>
+            <div className="sales-link-policy-search">
+              <input
+                id={id + '-search'}
+                value={search}
+                maxLength={100}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setQuery(search.trim());
+                  setCursor(null);
+                  setPolicyId('');
+                  setSelection('');
+                  setConfirmed(false);
+                }}
+              >
+                Poliçeleri ara
+              </Button>
+            </div>
+          </div>
+          <div>
+            <label htmlFor={id + '-policy'}>Mevcut poliçe *</label>
+            <select
+              id={id + '-policy'}
+              required
+              value={policyId}
+              onChange={(e) => {
+                setPolicyId(e.target.value);
                 setSelection('');
+                setDifference('');
                 setConfirmed(false);
+                setError('');
               }}
             >
-              İlk sayfa
-            </Button>
-          )}
-          {policies.data?.nextCursor && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                setCursor(policies.data?.nextCursor ?? null);
-                setPolicyId('');
-                setSelection('');
-                setConfirmed(false);
-              }}
-            >
-              Diğer poliçeler
-            </Button>
-          )}
+              <option value="" disabled>
+                Poliçe seçin
+              </option>
+              {eligible.map((p) => (
+                <option value={p.id} key={p.id}>
+                  {p.policyNumber} · {policyDate(p.endDate)}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
+        {(cursor || policies.data?.nextCursor) && (
+          <div className="customer-form-actions">
+            {cursor && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setCursor(null);
+                  setPolicyId('');
+                  setSelection('');
+                  setConfirmed(false);
+                }}
+              >
+                İlk sayfa
+              </Button>
+            )}
+            {policies.data?.nextCursor && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setCursor(policies.data?.nextCursor ?? null);
+                  setPolicyId('');
+                  setSelection('');
+                  setConfirmed(false);
+                }}
+              >
+                Diğer poliçeler
+              </Button>
+            )}
+          </div>
+        )}
         {policies.loading && <p role="status">Poliçeler yükleniyor…</p>}
         {policies.error && (
           <Button type="button" variant="outline" onClick={policies.reload}>
@@ -171,28 +205,6 @@ export function SalesLinkPolicyForm({
         {policies.data && !eligible.length && (
           <p>Bu sayfada müşterinin aynı branşta aktif poliçesi bulunamadı.</p>
         )}
-        <label htmlFor={id + '-policy'}>Mevcut poliçe *</label>
-        <select
-          id={id + '-policy'}
-          required
-          value={policyId}
-          onChange={(e) => {
-            setPolicyId(e.target.value);
-            setSelection('');
-            setDifference('');
-            setConfirmed(false);
-            setError('');
-          }}
-        >
-          <option value="" disabled>
-            Poliçe seçin
-          </option>
-          {eligible.map((p) => (
-            <option value={p.id} key={p.id}>
-              {p.policyNumber} · {policyDate(p.endDate)}
-            </option>
-          ))}
-        </select>
         {policy && (
           <>
             <p className="issue-help">
@@ -274,9 +286,6 @@ export function SalesLinkPolicyForm({
               />
               Poliçeyi kontrol ettim, takibi kapat
             </label>
-            <Button type="submit" disabled={!confirmed}>
-              Poliçeyi bağla
-            </Button>
           </>
         )}
       </fieldset>
@@ -285,6 +294,14 @@ export function SalesLinkPolicyForm({
           {error}
         </p>
       )}
+      <div className="customer-form-actions record-editor-actions">
+        <Button type="submit" disabled={disabled || !confirmed || !policy}>
+          Poliçeyi bağla
+        </Button>
+        <Button variant="outline" type="button" disabled={disabled} onClick={onCancel}>
+          Vazgeç
+        </Button>
+      </div>
     </form>
   );
 }

@@ -1,5 +1,6 @@
+import { findAnadoluInsurer } from '../lib/insurer-preference';
 import { useEffect, useState } from 'react';
-import type { ApiResponse, SelectableCatalogsDto, InsurerDto } from '../../shared/types';
+import type { ApiResponse, SelectableCatalogsDto } from '../../shared/types';
 import { completionMoney } from './RenewalPolicySelector';
 import { parseMoneyInput } from '../lib/monetary';
 
@@ -48,20 +49,6 @@ function decimal(minor: number): string {
 function parsePremium(text: string): number | null {
   const value = parseMoneyInput(text);
   return value ? Number(value.minor) : null;
-}
-const normalize = (value: string) =>
-  value
-    .normalize('NFKD')
-    .replace(/\p{M}/gu, '')
-    .toUpperCase()
-    .replace(/[^A-Z0-9]/g, '');
-function preferredInsurer(insurers: readonly InsurerDto[]): InsurerDto | undefined {
-  const byCode = insurers.filter((item) =>
-    ['ANADOLU', 'ANADOLUSIGORTA'].includes(normalize(item.code)),
-  );
-  if (byCode.length === 1) return byCode[0];
-  const byName = insurers.filter((item) => normalize(item.name) === 'ANADOLUSIGORTA');
-  return byName.length === 1 ? byName[0] : undefined;
 }
 async function read<T>(response: Response): Promise<T> {
   if (!response.ok) throw new Error('CATALOG_UNAVAILABLE');
@@ -210,7 +197,7 @@ export function RenewalQuoteForm({
           (product) => product.insurerId === insurer.id && product.agencyId === insurer.agencyId,
         ),
     ) ?? [];
-  const preferred = preferredInsurer(insurers);
+  const preferred = findAnadoluInsurer(insurers);
   const orderedInsurers = preferred
     ? [preferred, ...insurers.filter((insurer) => insurer.id !== preferred.id)]
     : insurers;

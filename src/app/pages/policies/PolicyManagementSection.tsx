@@ -84,13 +84,9 @@ function Assignment({ policy, onUpdated }: Props) {
         <CardTitle>Poliçe sorumlusu</CardTitle>
       </CardHeader>
       <CardContent>
-        <p className="customer-legacy-hint">
-          Bu atama yalnız poliçenin sorumlusudur; kişisel günlük görev, yenileme takip görevi veya
-          şirket yetkilisi ataması değildir.
-        </p>
         <PolicyReadNotice
           loading={!action.snapshot && initial.loading}
-          error={initial.error}
+          error={initial.error?.status === 403 ? undefined : initial.error}
           reload={initial.reload}
         />
         <Notices action={action} />
@@ -202,9 +198,7 @@ function Assignment({ policy, onUpdated }: Props) {
           </>
         )}
         {initial.error?.status === 403 && (
-          <p>
-            Atama dizini için etkin AGENCY atama yetkisi gerekir. Mevcut sorumlu değiştirilmedi.
-          </p>
+          <p role="status">Poliçe sorumlusunu değiştirmek için atama yetkiniz olmalı.</p>
         )}
       </CardContent>
     </Card>
@@ -229,17 +223,19 @@ function Archive({ policy, onUpdated }: Props) {
       </CardHeader>
       <CardContent>
         <p>
-          Arşivleme sözleşme iptali, geçersiz kılma veya yenileme tamamlama değildir. Özgün durum,
-          dönem ve prim korunur. Açık yenileme/takip işi varsa sunucu işlemi engeller; bu ekran
-          hiçbir görevi kapatmaz.
+          Arşivlenen poliçe geçmişte görünür ve yalnızca okunabilir. Arşivlemeden önce açık yenileme
+          ve takip işlerinin tamamlanması gerekir.
         </p>
         <Notices action={action} />
         {action.dependencies && (
           <p className="customer-legacy-hint">
-            Açık işleri yetkili çalışma alanında inceleyin.{' '}
-            <Link to="/today-work">Bugünkü İşler'e git</Link>. Yetkiniz yoksa sorumlu kişiden
-            inceleme isteyin; kontrol atlanamaz.
+            Açık işleri takip kuyruğunda inceleyin. Yetkiniz yoksa sorumlu kişiden inceleme isteyin.
           </p>
+        )}
+        {action.dependencies && (
+          <Button variant="outline" asChild>
+            <Link to="/today-work">Takip kuyruğunu aç</Link>
+          </Button>
         )}
         {action.archived ? (
           <p>Poliçe arşivlenmiş ve salt okunurdur. Tarihsel sözleşme bilgileri korunur.</p>
@@ -283,7 +279,7 @@ function Archive({ policy, onUpdated }: Props) {
             </h3>
             <Contract policy={action.comparison?.policy ?? action.opened} />
             <fieldset disabled={action.locked}>
-              <label htmlFor="policy-archive-reason">Arşiv gerekçe kodu</label>
+              <label htmlFor="policy-archive-reason">Arşivleme nedeni</label>
               <Input
                 id="policy-archive-reason"
                 value={reason}

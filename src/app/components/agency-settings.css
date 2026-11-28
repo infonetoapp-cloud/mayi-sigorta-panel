@@ -1,0 +1,83 @@
+.agency-settings-card,
+.agency-settings-message {
+  max-inline-size: 43rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+.agency-settings-card {
+  padding: clamp(0.85rem, 3vw, 1.5rem);
+}
+.agency-settings-card h2 {
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-section);
+  font-weight: 680;
+}
+.agency-settings-card form,
+.agency-settings-field {
+  display: grid;
+  align-items: start;
+}
+.agency-settings-card form {
+  gap: var(--space-4);
+}
+.agency-settings-field {
+  min-inline-size: 0;
+  gap: var(--space-1);
+}
+.agency-settings-field label {
+  color: var(--label-foreground);
+  font-weight: 600;
+}
+.agency-settings-field select {
+  min-block-size: var(--control-size);
+  inline-size: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+  background: var(--card);
+  font: inherit;
+}
+.agency-settings-field p {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: var(--text-small);
+}
+.agency-settings-renewal {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  align-items: start;
+  gap: var(--space-3);
+  min-inline-size: 0;
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-subtle);
+}
+.agency-settings-renewal legend {
+  padding-inline: var(--space-2);
+  font-weight: 650;
+}
+.agency-settings-message {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+  padding: var(--space-3);
+}
+.agency-settings-card .agency-settings-message[role='status'] {
+  color: var(--success);
+  background: var(--success-surface);
+}
+.agency-settings-message[role='alert'] {
+  color: var(--danger);
+  background: var(--danger-surface);
+}
+.agency-settings-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--border);
+}

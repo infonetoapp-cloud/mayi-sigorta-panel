@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type { ApiResponse, SelectableCatalogsDto } from '../../../shared/types';
 import { Button } from '../../components/ui/button';
 import { RecordDetails } from '../../components/workspace/RecordDetails';
+import { RecordEditorLayout } from '../../components/layout/RecordEditorLayout';
 import { QuoteComparisonTable } from './QuoteComparisonTable';
 import { Input } from '../../components/ui/input';
 import { parseAppError } from '../../App';
@@ -29,6 +30,7 @@ interface Props {
   renewalId: string;
   renewalVersion: number;
   renewalOpen: boolean;
+  recordName?: string;
   canOperate: () => boolean;
   compareRenewal: (signal: AbortSignal) => Promise<number | null>;
   onRisk: (risk: QuoteRisk) => void;
@@ -131,6 +133,7 @@ function historyShape(h: QuoteHistory) {
   }
 }
 function QuoteWorkspace(props: Props) {
+  const editorId = useId();
   const root = `/api/renewals/${encodeURIComponent(props.renewalId)}/quotes`;
   const [cursor, setCursor] = useState<string | null>(null);
   const [opened, setOpened] = useState(false),
@@ -154,6 +157,8 @@ function QuoteWorkspace(props: Props) {
     controllers = useRef(new Set<AbortController>()),
     formHeading = useRef<HTMLHeadingElement>(null),
     historyHeading = useRef<HTMLHeadingElement>(null);
+  const sectionRef = useRef<HTMLElement>(null);
+  const returnAction = useRef<string | null>(null);
   const risk: QuoteRisk = {
     dirty: !!form || sentRisk.dirty,
     unresolved: !!pending || !!saved || (busy && !!form) || sentRisk.unresolved,
@@ -171,6 +176,14 @@ function QuoteWorkspace(props: Props) {
   useEffect(() => {
     if (form) formHeading.current?.focus();
   }, [form?.kind, form?.quoteId]);
+  useEffect(() => {
+    if (form || busy || !props.active || !returnAction.current) return;
+    const action = Array.from(
+      sectionRef.current?.querySelectorAll<HTMLButtonElement>('[data-quote-action]') ?? [],
+    ).find((button) => button.dataset.quoteAction === returnAction.current && !button.disabled);
+    returnAction.current = null;
+    (action ?? historyHeading.current)?.focus();
+  }, [form, busy, props.active]);
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
       if (risk.dirty || risk.unresolved) {
@@ -348,7 +361,7 @@ function QuoteWorkspace(props: Props) {
       if (e === epoch.current && g === readGeneration.current) setBusy(false);
     }
   }
-  function open(kind: Kind, q?: QuoteRecord) {
+  function open(kind: Kind, q?: QuoteRecord, trigger?: HTMLButtonElement) {
     if (
       !data ||
       !catalogs ||
@@ -365,6 +378,7 @@ function QuoteWorkspace(props: Props) {
     const current = q?.versions.find((v) => v.id === q.current_version_id);
     const original = q?.versions.find((v) => v.version_number === 1);
     if (kind === 'version' && (!q || q.status === 'ACCEPTED' || !current || !original)) return;
+    returnAction.current = trigger?.dataset.quoteAction ?? null;
     setSuccess('');
     setError('');
     setForm({
@@ -586,21 +600,35 @@ function QuoteWorkspace(props: Props) {
       void load();
     }
   }, [props.active, opened]);
+  function closeEditor() {
+    if (locked) return;
+    setForm(null);
+    setError('');
+    setSuccess('');
+  }
   return (
-    <section className="renewal-interactions quote-section" aria-label="Teklifler">
+    <section ref={sectionRef} className="renewal-interactions quote-section" aria-label="Teklifler">
       <h3 ref={historyHeading} tabIndex={-1}>
         Teklifler
       </h3>
-      <p className="today-state-help">
-        Çalışanın elle kaydettiği şirket tekliflerini karşılaştırın veya yeni bir teklif ekleyin.
-      </p>
-      <p className="quote-history-help">
-        Sigorta şirketlerinden otomatik fiyat alınmaz. Her satır ayrı bir şirket teklifidir. Fiyat
-        güncellendiğinde önceki fiyat korunur.
-      </p>
+      {!form && (
+        <p className="today-state-help">
+          Çalışanın elle kaydettiği şirket tekliflerini karşılaştırın veya yeni bir teklif ekleyin.
+        </p>
+      )}
+      {!form && (
+        <p className="quote-history-help">
+          Sigorta şirketlerinden otomatik fiyat alınmaz. Her satır ayrı bir şirket teklifidir. Fiyat
+          güncellendiğinde önceki fiyat korunur.
+        </p>
+      )}
       <div className="quote-section-actions">
         {data && !form && props.renewalOpen && (
-          <Button disabled={locked || !catalogs} onClick={() => open('create')}>
+          <Button
+            data-quote-action="create"
+            disabled={locked || !catalogs}
+            onClick={(event) => open('create', undefined, event.currentTarget)}
+          >
             Yeni teklif
           </Button>
         )}
@@ -686,19 +714,6 @@ function QuoteWorkspace(props: Props) {
                 ' Şirket/ürün kimliği sabittir; farklı alternatif için ayrı yeni teklif oluşturun.'}
             </p>
           </RecordDetails>
-          {!locked && (
-            <Button
-              variant="outline"
-              onClick={() => {
-                setForm(null);
-                setError('');
-                setSuccess('');
-                historyHeading.current?.focus();
-              }}
-            >
-              Teklif taslağını açıkça bırak
-            </Button>
-          )}
           {form.needsCompare && !locked && (
             <Button variant="outline" onClick={() => void load(undefined, true)}>
               Güncel teklif durumunu karşılaştır
@@ -710,95 +725,89 @@ function QuoteWorkspace(props: Props) {
       {data && (
         <>
           {form && catalogs && (
-            <form
-              className="interaction-form quote-form"
-              aria-label={form.kind === 'create' ? 'Yeni teklif formu' : 'Teklif revizyon formu'}
-              noValidate
-              onSubmit={submit}
+            <RecordEditorLayout
+              id={editorId}
+              title={form.kind === 'create' ? 'Yeni teklif belgesi' : 'Yeni teklif sürümü'}
+              titleRef={formHeading}
+              back="Teklif belgelerine dön"
+              onBack={closeEditor}
+              locked={locked}
+              context={<p>{props.recordName ?? 'Yenileme teklifi'}</p>}
             >
-              <h4 ref={formHeading} tabIndex={-1}>
-                {form.kind === 'create' ? 'Yeni teklif' : 'Fiyatı güncelle'}
-              </h4>
-              <p>
-                Sunucu varsayımları yalnız öneridir. Kapsam/prim/geçerlilik/koşulları inceleyin;
-                formdaki değişiklikler henüz kaydedilmemiş taslaktır. Branş mevcut yenilemenin
-                branşıyla sınırlıdır.
-              </p>
-              <fieldset disabled={locked || form.needsCompare || !form.eligible}>
-                {selectField(
-                  'insurerId',
-                  'Teklif sigorta şirketi',
-                  catalogs.insurers.filter((i) => i.status === 'ACTIVE'),
-                )}
-                {selectField(
-                  'branchId',
-                  'Teklif branşı',
-                  catalogs.branches.filter((b) => b.id === form.branchId && b.status === 'ACTIVE'),
-                )}
-                {selectField(
-                  'productId',
-                  'Teklif ürünü',
-                  catalogs.products.filter(
-                    (p) =>
-                      p.status === 'ACTIVE' &&
-                      p.insurerId === form.draft.insurerId &&
-                      p.branchId === form.draft.branchId,
-                  ),
-                )}
-                {selectField(
-                  'paymentMethodId',
-                  'Teklif ödeme yöntemi',
-                  catalogs.paymentMethods.filter((m) => m.status === 'ACTIVE'),
-                )}
-                {textField('startDate', 'Teklif kapsam başlangıcı', 'date')}
-                {textField('endDate', 'Teklif kapsam bitişi', 'date')}
-                {textField('validUntil', 'Teklif geçerlilik sonu (İstanbul)', 'datetime-local')}
-                {textField('premium', 'Teklif brüt primi (ana birim)')}
-                <p>{MONEY_INPUT_HELP}</p>
-                {textField('currency', 'Teklif para birimi (ISO)')}
-                {textField('installmentCount', 'Teklif taksit sayısı (yoksa boş)')}
-                <label htmlFor="quote-terms">Teklif koşulları</label>
-                <textarea
-                  id="quote-terms"
-                  maxLength={1000}
-                  value={form.draft.termsSummary}
-                  onChange={(e) => changed('termsSummary', e.target.value)}
-                />
-                <label className="interaction-confirm">
-                  <input
-                    type="checkbox"
-                    checked={form.confirmed}
-                    onChange={(e) =>
-                      setForm((old) => (old ? { ...old, confirmed: e.target.checked } : old))
-                    }
+              <form
+                className="interaction-form quote-form"
+                aria-label={form.kind === 'create' ? 'Yeni teklif formu' : 'Teklif revizyon formu'}
+                noValidate
+                onSubmit={submit}
+              >
+                <p>Teklif belgesindeki kapsam, prim ve geçerlilik bilgilerini girin.</p>
+                <fieldset disabled={locked || form.needsCompare || !form.eligible}>
+                  {selectField(
+                    'insurerId',
+                    'Teklif sigorta şirketi',
+                    catalogs.insurers.filter((i) => i.status === 'ACTIVE'),
+                  )}
+                  {selectField(
+                    'branchId',
+                    'Teklif branşı',
+                    catalogs.branches.filter(
+                      (b) => b.id === form.branchId && b.status === 'ACTIVE',
+                    ),
+                  )}
+                  {selectField(
+                    'productId',
+                    'Teklif ürünü',
+                    catalogs.products.filter(
+                      (p) =>
+                        p.status === 'ACTIVE' &&
+                        p.insurerId === form.draft.insurerId &&
+                        p.branchId === form.draft.branchId,
+                    ),
+                  )}
+                  {selectField(
+                    'paymentMethodId',
+                    'Teklif ödeme yöntemi',
+                    catalogs.paymentMethods.filter((m) => m.status === 'ACTIVE'),
+                  )}
+                  {textField('startDate', 'Teklif kapsam başlangıcı', 'date')}
+                  {textField('endDate', 'Teklif kapsam bitişi', 'date')}
+                  {textField('validUntil', 'Teklif geçerlilik sonu (İstanbul)', 'datetime-local')}
+                  {textField('premium', 'Teklif brüt primi (ana birim)')}
+                  <p>{MONEY_INPUT_HELP}</p>
+                  {textField('currency', 'Teklif para birimi (ISO)')}
+                  {textField('installmentCount', 'Teklif taksit sayısı (yoksa boş)')}
+                  <label htmlFor="quote-terms">Teklif koşulları</label>
+                  <textarea
+                    id="quote-terms"
+                    maxLength={1000}
+                    value={form.draft.termsSummary}
+                    onChange={(e) => changed('termsSummary', e.target.value)}
                   />
-                  {form.kind === 'create'
-                    ? 'Yeni teklif kaydını oluşturmayı onaylıyorum'
-                    : 'Mevcut sürümü değiştirmeden yeni sürüm oluşturmayı onaylıyorum'}
-                </label>
-              </fieldset>
-              <div className="crm-action-footer">
-                <Button disabled={locked || form.needsCompare || !form.eligible} type="submit">
-                  {form.kind === 'create' ? 'Teklifi oluştur' : 'Revizyonu kaydet'}
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className="workspace-context-return"
-                  onClick={() => {
-                    const context = formHeading.current
-                      ?.closest('.today-overview')
-                      ?.querySelector<HTMLElement>('.today-summary');
-                    context?.scrollIntoView({ block: 'start' });
-                    context?.focus({ preventScroll: true });
-                  }}
-                >
-                  Müşteri ve poliçe özetine dön
-                </Button>
-              </div>
-            </form>
+                  <label className="interaction-confirm">
+                    <input
+                      type="checkbox"
+                      checked={form.confirmed}
+                      onChange={(e) =>
+                        setForm((old) => (old ? { ...old, confirmed: e.target.checked } : old))
+                      }
+                    />
+                    {form.kind === 'create'
+                      ? 'Yeni teklif kaydını oluşturmayı onaylıyorum'
+                      : 'Mevcut sürümü değiştirmeden yeni sürüm oluşturmayı onaylıyorum'}
+                  </label>
+                </fieldset>
+                <div className="crm-action-footer record-editor-actions">
+                  <Button disabled={locked || form.needsCompare || !form.eligible} type="submit">
+                    {form.kind === 'create' ? 'Teklifi oluştur' : 'Revizyonu kaydet'}
+                  </Button>
+                  <Button type="button" variant="outline" onClick={closeEditor} disabled={locked}>
+                    Vazgeç
+                  </Button>
+                </div>
+              </form>
+            </RecordEditorLayout>
           )}
-          <div className="quote-history">
+          <div className="quote-history" hidden={!!form}>
             {!!data.quotes.length && (
               <QuoteComparisonTable
                 data={data}
@@ -806,7 +815,7 @@ function QuoteWorkspace(props: Props) {
                 names={names}
                 disabled={locked || !catalogs}
                 canRevise={!form && props.renewalOpen}
-                onRevise={(quote) => open('version', quote)}
+                onRevise={(quote, trigger) => open('version', quote, trigger)}
               />
             )}
 

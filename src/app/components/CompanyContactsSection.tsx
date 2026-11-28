@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Pencil, Plus, UserRound } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { z } from 'zod';
 import type { ApiResponse, CompanyContactDto, CustomerDetailDto } from '../../shared/types';
 import { getCsrfToken, invalidateCsrfToken } from '../csrf';
@@ -6,6 +7,7 @@ import { parseAppError } from '../App';
 import { readCustomerResource } from '../pages/customers/customer-resource';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
+import { restoreWorkspaceOffset } from './layout/workspace-scroll';
 import { CustomerEditDialog } from './CustomerEditDialog';
 
 const empty = { firstName: '', lastName: '', role: '', email: '', phone: '' };
@@ -20,10 +22,10 @@ interface Attempt {
   kind: Kind;
 }
 const messages: Record<Kind, string> = {
-  create: 'Yetkili eklendi.',
-  edit: 'Yetkili bilgileri güncellendi.',
-  primary: 'Birincil yetkili değiştirildi.',
-  deactivate: 'Yetkili pasifleştirildi.',
+  create: 'İrtibat kişisi eklendi.',
+  edit: 'İrtibat bilgileri güncellendi.',
+  primary: 'Ana irtibat kişisi değiştirildi.',
+  deactivate: 'İrtibat kişisi pasifleştirildi.',
 };
 
 /** Source-owned API snapshots, not a second business-rule/permission engine.
@@ -57,6 +59,21 @@ export function CompanyContactsSection({
     readSequence = useRef(0),
     saving = useRef(false);
   const completed = useRef<Kind | null>(null);
+  const sectionId = useId();
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const lifecycleReturn = useRef<{ headingId: string; top: number } | null>(null);
+  useEffect(() => {
+    const position = lifecycleReturn.current;
+    if (mode || !success || !position) return;
+    const frame = requestAnimationFrame(() => {
+      lifecycleReturn.current = null;
+      const heading = document.getElementById(position.headingId);
+      if (!heading) return;
+      heading.focus({ preventScroll: true });
+      restoreWorkspaceOffset(heading, position.top);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [mode, success]);
   useEffect(
     () => () => {
       generation.current++;
@@ -67,12 +84,22 @@ export function CompanyContactsSection({
   const current = refreshed?.source === customer ? refreshed.data : customer;
   const archived = customer.archivedAt != null || current.archivedAt != null;
   const locked = busy || !!pending || awaitingRead || needsRefresh || blocked || archived;
+  const canClose = !busy && !pending && !awaitingRead;
   const target =
     mode && mode.kind !== 'create'
       ? current.contacts?.find((contact) => contact.id === mode.target.id)
       : undefined;
   const targetMissing = !!mode && mode.kind !== 'create' && (!target || (compared && !comparison));
   const url = `/api/customers/${encodeURIComponent(customer.id)}`;
+  const confirming = mode?.kind === 'primary' || mode?.kind === 'deactivate';
+  const currentPrimary = current.contacts?.find(
+    (contact) => contact.isPrimary && contact.status === 'ACTIVE',
+  );
+  const editingChanges =
+    mode?.kind === 'edit' &&
+    Object.entries(draft).some(
+      ([key, value]) => value.trim() !== (mode.target[key as keyof Draft] ?? ''),
+    );
 
   async function refresh() {
     const view = generation.current,
@@ -117,8 +144,8 @@ export function CompanyContactsSection({
       setNeedsRefresh(true);
       setError(
         completed.current
-          ? 'İşlem kaydedildi, ancak güncel yetkililer yüklenemedi. Yalnız okuma yeniden denenecek; tekrar kayıt gönderilmeyecek.'
-          : 'Güncel yetkililer yüklenemedi veya erişim izniniz değişti. Taslağınız korundu.',
+          ? 'İşlem kaydedildi, ancak güncel irtibat listesi yüklenemedi. Yalnız okuma yeniden denenecek; tekrar kayıt gönderilmeyecek.'
+          : 'Güncel irtibat listesi yüklenemedi veya erişim izniniz değişti. Taslağınız korundu.',
       );
     } finally {
       if (view === generation.current && request === readSequence.current) setBusy(false);
@@ -170,7 +197,7 @@ export function CompanyContactsSection({
           setNeedsRefresh(true);
           setCompared(false);
           setError(
-            'Kayıt veya müşteri durumu değişti. Taslağınız korundu; güncel yetkilileri yükleyip karşılaştırın.',
+            'Kayıt veya müşteri durumu değişti. Taslağınız korundu; güncel irtibat listesini yükleyip karşılaştırın.',
           );
         } else {
           setError(info.message);
@@ -200,6 +227,13 @@ export function CompanyContactsSection({
   }
   function open(next: Mode) {
     if (locked) return;
+    lifecycleReturn.current = null;
+    if (next.kind === 'primary' || next.kind === 'deactivate') {
+      const headingId = sectionId + '-' + next.target.id;
+      const heading = document.getElementById(headingId);
+      if (heading)
+        lifecycleReturn.current = { headingId, top: heading.getBoundingClientRect().top };
+    }
     setMode(next);
     setError('');
     setSuccess('');
@@ -219,6 +253,12 @@ export function CompanyContactsSection({
         : empty,
     );
   }
+  function close() {
+    lifecycleReturn.current = null;
+    setMode(null);
+    setDraft(empty);
+    setFieldErrors({});
+  }
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!mode || locked || targetMissing) return;
@@ -229,9 +269,9 @@ export function CompanyContactsSection({
     if (mode.kind === 'create' || mode.kind === 'edit') {
       const invalid: Partial<Draft> = {};
       if (!values.firstName || values.firstName.length > 100)
-        invalid.firstName = 'Yetkili adı zorunludur; en fazla 100 karakter olabilir.';
+        invalid.firstName = 'Ad zorunludur; en fazla 100 karakter olabilir.';
       if (!values.lastName || values.lastName.length > 100)
-        invalid.lastName = 'Yetkili soyadı zorunludur; en fazla 100 karakter olabilir.';
+        invalid.lastName = 'Soyad zorunludur; en fazla 100 karakter olabilir.';
       if (values.role.length > 100) invalid.role = 'Görev / unvan en fazla 100 karakter olabilir.';
       if (values.email && !z.email().safeParse(values.email).success)
         invalid.email = 'Geçerli bir e-posta girin.';
@@ -261,7 +301,7 @@ export function CompanyContactsSection({
       }
     } else {
       if (target?.status !== 'ACTIVE') {
-        setError('Bu işlem yalnız aktif yetkililer için kullanılabilir.');
+        setError('Bu işlem yalnız aktif irtibat kişileri için kullanılabilir.');
         return;
       }
       payload = { expectedVersion: compared ? comparison!.version : mode.target.version };
@@ -280,13 +320,14 @@ export function CompanyContactsSection({
   }
   if (customer.type !== 'COMPANY') return null;
   const field = (name: keyof Draft, label: string, maximum?: number, type = 'text') => (
-    <div>
+    <div className="company-contact-field">
       <label htmlFor={`company-contact-${name}`}>{label}</label>
       <Input
         id={`company-contact-${name}`}
         type={type}
         value={draft[name]}
         maxLength={maximum}
+        aria-required={name === 'firstName' || name === 'lastName' || undefined}
         aria-invalid={!!fieldErrors[name]}
         aria-describedby={fieldErrors[name] ? `company-error-${name}` : undefined}
         onChange={(event) => setDraft((previous) => ({ ...previous, [name]: event.target.value }))}
@@ -305,7 +346,7 @@ export function CompanyContactsSection({
       {busy && <p role="status">İşlem sürüyor…</p>}
       {needsRefresh && (
         <Button variant="outline" disabled={busy || !!pending} onClick={() => void refresh()}>
-          Güncel yetkilileri yükle
+          Güncel irtibat listesini yükle
         </Button>
       )}
       {pending && (
@@ -321,45 +362,48 @@ export function CompanyContactsSection({
   );
   const editorTitle =
     mode?.kind === 'create'
-      ? 'Yeni şirket yetkilisi'
+      ? 'Yeni irtibat kişisi'
       : mode?.kind === 'edit'
-        ? 'Yetkili bilgilerini düzenle'
+        ? 'İrtibat kişisini düzenle'
         : mode?.kind === 'primary'
-          ? 'Birincil yetkili onayı'
-          : 'Yetkili pasifleştirme onayı';
+          ? 'Ana irtibatı değiştir'
+          : 'İrtibat kişisini pasifleştir';
   return (
-    <section className="company-contacts" aria-label="Şirket yetkilisi yönetimi">
+    <section className="company-contacts" aria-label="İrtibat kişileri">
       <div className="company-contacts-heading">
-        <h2>Şirket yetkilileri</h2>
+        <h2>İrtibat kişileri</h2>
         {!archived && !unavailable && (
-          <Button
-            variant="outline"
-            disabled={locked && !mode}
-            onClick={() => open({ kind: 'create' })}
-          >
-            Yetkili ekle
+          <Button disabled={locked && !mode} onClick={() => open({ kind: 'create' })}>
+            <Plus aria-hidden="true" /> Kişi ekle
           </Button>
         )}
       </div>
-      {archived && <p>Arşivlenmiş müşterinin yetkili geçmişi salt okunurdur.</p>}
-      {!mode && feedback}
+      {archived && <p>Arşivlenmiş müşteride irtibat bilgileri salt okunur.</p>}
       {mode && (
-        <CustomerEditDialog title={editorTitle}>
+        <CustomerEditDialog
+          title={editorTitle}
+          compact={confirming}
+          descriptionId={confirming ? sectionId + '-confirmation' : undefined}
+          initialFocus={confirming ? cancelButton : undefined}
+        >
           {feedback}
           <form
-            className="customer-edit-dialog-form"
+            className="customer-edit-dialog-form company-contact-form"
             onSubmit={submit}
             noValidate
-            aria-label="Şirket yetkilisi işlemi"
+            aria-label="Şirket irtibat işlemi"
           >
             {mode.kind === 'create' || mode.kind === 'edit' ? (
               <fieldset disabled={locked || targetMissing}>
-                <div className="customer-form-grid">
-                  {field('firstName', 'Yetkili adı', 100)}
-                  {field('lastName', 'Yetkili soyadı', 100)}
+                <legend className="sr-only">İrtibat bilgileri</legend>
+                <div className="company-contact-fields">
+                  <div className="company-contact-name">
+                    {field('firstName', 'Ad', 100)}
+                    {field('lastName', 'Soyad', 100)}
+                  </div>
                   {field('role', 'Görev / unvan', 100)}
-                  {field('email', 'Yetkili e-postası', undefined, 'email')}
-                  {field('phone', 'Yetkili telefonu', 50, 'tel')}
+                  {field('phone', 'Telefon', 50, 'tel')}
+                  {field('email', 'E-posta', undefined, 'email')}
                 </div>
                 {mode.kind === 'create' && (
                   <label className="company-primary-choice">
@@ -368,16 +412,22 @@ export function CompanyContactsSection({
                       checked={primary}
                       onChange={(event) => setPrimary(event.target.checked)}
                     />
-                    Birincil yetkili olarak ata
+                    Ana irtibat kişisi yap
                   </label>
                 )}
               </fieldset>
             ) : (
-              <p>
-                {mode.target.firstName} {mode.target.lastName}
+              <p id={sectionId + '-confirmation'} className="company-contact-confirmation">
+                <strong>
+                  {mode.target.firstName} {mode.target.lastName}
+                </strong>
                 {mode.kind === 'primary'
-                  ? ' birincil yetkili yapılacak; önceki birincil seçimi kaldırılacak.'
-                  : ' pasifleştirilecek. Geçmiş bilgiler silinmez; birincil ise birincil seçimi kaldırılır.'}
+                  ? currentPrimary && currentPrimary.id !== mode.target.id
+                    ? `, ${currentPrimary.firstName} ${currentPrimary.lastName} yerine ana irtibat kişisi olacak.`
+                    : ' ana irtibat kişisi olacak.'
+                  : mode.target.isPrimary
+                    ? ' pasife alınacak ve ana irtibat seçimi kaldırılacak. Geçmiş kayıtlar korunur.'
+                    : ' pasife alınacak. Geçmiş kayıtlar korunur.'}
               </p>
             )}
             {compared && mode.kind !== 'create' && comparison && (
@@ -397,11 +447,12 @@ export function CompanyContactsSection({
               </div>
             )}
             {targetMissing && (
-              <p role="alert">Seçilen yetkili artık kullanılamıyor. Yeni bir işlem seçin.</p>
+              <p role="alert">Seçilen kişi artık kullanılamıyor. Yeni bir işlem seçin.</p>
             )}
             <div className="customer-edit-actions">
               <Button
                 type="submit"
+                variant={mode.kind === 'deactivate' ? 'danger' : 'default'}
                 disabled={
                   locked ||
                   targetMissing ||
@@ -410,95 +461,103 @@ export function CompanyContactsSection({
                 }
               >
                 {mode.kind === 'create'
-                  ? 'Yetkiliyi kaydet'
+                  ? 'Kişiyi kaydet'
                   : mode.kind === 'edit'
                     ? compared
                       ? 'Karşılaştırdım, değişiklikleri kaydet'
                       : 'Değişiklikleri kaydet'
                     : mode.kind === 'primary'
-                      ? 'Birincil yapmayı onayla'
+                      ? 'Ana irtibatı değiştir'
                       : 'Pasifleştirmeyi onayla'}
               </Button>
-              <Button
-                variant="outline"
-                disabled={busy || !!pending || awaitingRead}
-                onClick={() => {
-                  setMode(null);
-                  setDraft(empty);
-                  setFieldErrors({});
-                }}
-              >
+              <Button ref={cancelButton} variant="outline" disabled={!canClose} onClick={close}>
                 Vazgeç
               </Button>
             </div>
+            {mode.kind === 'edit' &&
+              target?.status === 'ACTIVE' &&
+              !locked &&
+              !targetMissing &&
+              !editingChanges && (
+                <div
+                  className="company-contact-options"
+                  aria-label="İrtibat işlemleri"
+                  role="group"
+                >
+                  {!target.isPrimary && (
+                    <Button variant="outline" onClick={() => open({ kind: 'primary', target })}>
+                      Ana irtibat yap
+                    </Button>
+                  )}
+                  <Button variant="danger" onClick={() => open({ kind: 'deactivate', target })}>
+                    Pasifleştir
+                  </Button>
+                </div>
+              )}
           </form>
         </CustomerEditDialog>
       )}
       {!unavailable && (
         <div className="company-contacts-list">
-          {!current.contacts?.length && <p>Henüz şirket yetkilisi yok.</p>}
+          {!current.contacts?.length && <p>Henüz irtibat kişisi eklenmedi.</p>}
           {current.contacts?.map((contact) => (
             <section
               key={contact.id}
               aria-label={`${contact.firstName} ${contact.lastName}`}
               className="company-contact-row"
             >
-              <div>
-                <h4>
-                  {contact.firstName} {contact.lastName}
-                </h4>
-                <p>{contact.role || 'Görev / unvan belirtilmedi'}</p>
-                <p>
-                  {contact.email || 'E-posta belirtilmedi'} ·{' '}
-                  {contact.phone || 'Telefon belirtilmedi'}
-                </p>
-                <div className="company-contact-badges">
-                  <span className="customer-badge">
-                    {contact.status === 'ACTIVE' ? 'Aktif' : 'Pasif'}
-                  </span>
-                  {contact.isPrimary && (
-                    <span className="customer-badge customer-badge-active">Birincil yetkili</span>
+              <span className="company-contact-icon" aria-hidden="true">
+                <UserRound size={18} />
+              </span>
+              <div className="company-contact-copy">
+                <div className="company-contact-nameplate">
+                  <h3
+                    id={sectionId + '-' + contact.id}
+                    tabIndex={-1}
+                    aria-describedby={
+                      contact.status === 'INACTIVE' || contact.isPrimary
+                        ? sectionId + '-' + contact.id + '-status'
+                        : undefined
+                    }
+                  >
+                    {contact.firstName} {contact.lastName}
+                  </h3>
+                  {(contact.status === 'INACTIVE' || contact.isPrimary) && (
+                    <span
+                      id={sectionId + '-' + contact.id + '-status'}
+                      className="record-status"
+                      data-tone={contact.status === 'INACTIVE' ? 'neutral' : 'info'}
+                    >
+                      {contact.status === 'INACTIVE' ? 'Pasif' : 'Ana irtibat'}
+                    </span>
                   )}
                 </div>
+                {contact.role && <p>{contact.role}</p>}
+                {(contact.phone || contact.email) && (
+                  <ul className="company-contact-channels" aria-label="Telefon ve e-posta">
+                    {contact.phone && <li>{contact.phone}</li>}
+                    {contact.email && <li>{contact.email}</li>}
+                  </ul>
+                )}
               </div>
               {!archived && (
                 <div className="company-contact-actions">
                   <Button
                     variant="outline"
                     size="sm"
+                    aria-label="İrtibat kişisini düzenle"
                     disabled={locked && !mode}
                     onClick={() => open({ kind: 'edit', target: contact })}
                   >
-                    Yetkiliyi düzenle
+                    <Pencil aria-hidden="true" /> Düzenle
                   </Button>
-                  {contact.status === 'ACTIVE' && (
-                    <>
-                      {!contact.isPrimary && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={locked && !mode}
-                          onClick={() => open({ kind: 'primary', target: contact })}
-                        >
-                          Birincil yap
-                        </Button>
-                      )}
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={locked && !mode}
-                        onClick={() => open({ kind: 'deactivate', target: contact })}
-                      >
-                        Pasifleştir
-                      </Button>
-                    </>
-                  )}
                 </div>
               )}
             </section>
           ))}
         </div>
       )}
+      {!mode && feedback}
     </section>
   );
 }

@@ -183,6 +183,10 @@
 .crm-operation-selector [role='toolbar'] {
   display: flex;
   gap: 0.3rem;
+  padding: var(--space-1);
+  border: 1px solid var(--tab-border);
+  border-radius: var(--radius);
+  background: var(--tabs-surface);
 }
 .crm-operation-selector [role='toolbar'] > button {
   display: flex;
@@ -201,9 +205,10 @@
   cursor: pointer;
 }
 .crm-operation-selector [role='toolbar'] > button[aria-pressed='true'] {
-  background: #edf4ff;
-  color: #184f94;
-  border-color: #cbdcf6;
+  background: var(--card);
+  color: var(--selected-text);
+  border-color: var(--tab-border);
+  box-shadow: var(--tab-shadow);
   font-weight: 650;
 }
 .crm-operation-selector [role='toolbar'] > button:hover {

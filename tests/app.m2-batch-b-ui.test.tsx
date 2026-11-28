@@ -625,8 +625,11 @@ describe('M2 Batch-B policy/customer lifecycle UI', () => {
     });
     render(<CustomerArchiveSection customer={customer} onCustomerReload={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: /Müşteriyi Arşivle/i }));
-    expect(screen.getByText(/silme işlemi değildir/i)).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Arşiv Nedeni'), {
+    expect(screen.getByText(/Geçmiş kayıtlar korunur/i)).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: /Arşivlemeyi Onayla/i }).hasAttribute('disabled'),
+    ).toBe(true);
+    fireEvent.change(screen.getByLabelText('Arşiv nedeni'), {
       target: { value: 'PORTFOLIO_CLOSED' },
     });
     fireEvent.click(screen.getByRole('button', { name: /Arşivlemeyi Onayla/i }));

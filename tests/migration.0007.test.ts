@@ -1,18 +1,10 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import {
-  copyFileSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { createHash } from 'node:crypto';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync, execSync } from 'node:child_process';
+import { historicalMigrationHash } from './support/migration-evidence';
 const root = resolve(__dirname, '..'),
   wrangler = resolve(root, 'node_modules/wrangler/bin/wrangler.js');
 const hashes: Record<string, string> = {
@@ -27,13 +19,10 @@ const hashes: Record<string, string> = {
   '0006_parched_proteus.sql': 'd6cd62cbb4b3fc9980e415f1de32431e65830f89a7415d2e64ba393209fafdf7',
 };
 describe('M2-T04 migration 0007', () => {
-  it('preserves hashes 0000-0006', () => {
-    for (const [f, h] of Object.entries(hashes))
-      expect(
-        createHash('sha256')
-          .update(readFileSync(resolve(root, 'db/migrations', f)))
-          .digest('hex'),
-      ).toBe(h);
+  it('preserves the canonical SHA-256 of historical 0000-0006 migrations', () => {
+    for (const [file, expected] of Object.entries(hashes)) {
+      expect(historicalMigrationHash(resolve(root, 'db/migrations', file)), file).toBe(expected);
+    }
   });
   it('upgrades 0006 to 0007, preserves prior seeds, clean-applies and reruns no-op', () => {
     for (const mode of ['upgrade', 'clean'] as const) {

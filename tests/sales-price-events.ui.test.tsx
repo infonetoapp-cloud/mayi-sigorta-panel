@@ -207,11 +207,12 @@ it('rejects a mismatched event receipt and never exposes an unoffered acceptance
 
 it('locks sibling price actions and propagates the event draft to navigation protection', async () => {
   const s = setup({ integrated: true });
-  fireEvent.click(await screen.findByRole('button', { name: 'Paylaşım / onay' }));
+  fireEvent.click(await screen.findByText('Diğer işlemler'));
+  fireEvent.click(screen.getByRole('button', { name: 'Durum kaydı' }));
   await edit();
   await waitFor(() => expect(s.risk).toHaveBeenLastCalledWith({ dirty: true, unresolved: false }));
-  for (const name of ['Şirket fiyatı ekle', 'Fiyatı güncelle', 'Fiyatları yenile'])
-    expect(screen.getByRole('button', { name }).hasAttribute('disabled')).toBe(true);
+  for (const name of ['Fiyat gir', 'Fiyatı güncelle', 'Fiyatları yenile'])
+    expect(screen.queryByRole('button', { name })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
   await waitFor(() => expect(s.risk).toHaveBeenLastCalledWith({ dirty: false, unresolved: false }));
 });

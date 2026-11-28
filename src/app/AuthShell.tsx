@@ -1,4 +1,5 @@
 import { useId, useState, useEffect } from 'react';
+import { ArrowRight, ShieldCheck } from 'lucide-react';
 import { invalidateCsrfToken } from './csrf';
 import { BrowserRouter } from 'react-router';
 import { AuthenticatedApp } from './AuthenticatedApp';
@@ -49,13 +50,15 @@ export function ReauthForm({
   const Heading = inline ? 'h3' : 'h2';
   const content = (
     <section
-      className={inline ? undefined : 'auth-card'}
+      className={inline ? 'auth-reauth-inline' : 'auth-card auth-reauth-card'}
       role={inline ? undefined : 'dialog'}
       aria-modal={inline ? undefined : true}
       aria-labelledby={headingId}
     >
-      <Heading id={headingId}>Devam etmek için şifrenizi tekrar girin</Heading>
-      <p>Kendi kalıcı şifrenizle bu işlemi doğrulayın.</p>
+      <Heading id={headingId} className="auth-reauth-title">
+        <ShieldCheck aria-hidden="true" size={22} /> Şifrenizi doğrulayın
+      </Heading>
+      <p>Devam etmek için kendi şifrenizi girin.</p>
       <form
         action="/api/auth/reauth"
         method="post"
@@ -131,13 +134,20 @@ function PasswordForm({
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
   return (
-    <section className="auth-card">
+    <section className={activation ? 'activation-password' : 'auth-card'}>
+      {activation && (
+        <img
+          className="auth-brand"
+          src="/brand/mayi-logo-header.png"
+          alt="Mayı Sigorta"
+          width={420}
+          height={175}
+        />
+      )}
       <h1>{activation ? 'Yeni şifrenizi belirleyin' : 'Şifremi değiştir'}</h1>
-      <p>
-        15–128 karakter kullanın. Boşluk, emoji ve parola yöneticileri desteklenir. Kolay tahmin
-        edilen şifrelerden kaçının.
-      </p>
+      {activation && <p>Geçici şifrenizle giriş yaptınız.</p>}
       <form
+        className={activation ? 'auth-card' : undefined}
         onSubmit={async (e) => {
           e.preventDefault();
           setError('');
@@ -171,6 +181,7 @@ function PasswordForm({
           }
         }}
       >
+        <p>15–128 karakter kullanın. Boşluk, emoji ve parola yöneticileri desteklenir.</p>
         {!activation && (
           <label>
             Mevcut şifre
@@ -208,13 +219,14 @@ function PasswordForm({
         </label>
         {error && <p role="alert">{error}</p>}
         <div className="auth-actions">
-          <button type="submit" disabled={busy} aria-busy={busy}>
+          <Button type="submit" disabled={busy} aria-busy={busy}>
+            <ArrowRight aria-hidden="true" size={17} />
             {busy ? 'Kaydediliyor…' : 'Şifreyi kaydet'}
-          </button>
+          </Button>
           {onCancel && (
-            <button type="button" onClick={onCancel} disabled={busy}>
+            <Button variant="outline" type="button" onClick={onCancel} disabled={busy}>
               Vazgeç
-            </button>
+            </Button>
           )}
         </div>
       </form>
@@ -382,11 +394,11 @@ export function AuthShell() {
   if (session.state === 'ACTIVATION')
     return (
       <main className="auth-page">
-        <div>
+        <div className="auth-activation">
           <PasswordForm activation onSuccess={() => void refresh()} />
-          <button type="button" onClick={() => void logout()} disabled={busy}>
+          <Button variant="ghost" type="button" onClick={() => void logout()} disabled={busy}>
             Çıkış Yap
-          </button>
+          </Button>
           {error && <p role="alert">{error}</p>}
         </div>
       </main>

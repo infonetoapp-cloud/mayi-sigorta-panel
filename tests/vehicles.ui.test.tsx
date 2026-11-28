@@ -51,7 +51,7 @@ it('does not require a plate or other vehicle field and submits explicit unknown
   vi.stubGlobal('fetch', fetcher);
   mount();
   fireEvent.click(await screen.findByRole('button', { name: 'Araç ekle' }));
-  expect((screen.getByLabelText('Plaka (isteğe bağlı)') as HTMLInputElement).required).toBe(false);
+  expect((screen.getByLabelText('Plaka') as HTMLInputElement).required).toBe(false);
   for (const input of screen.getByRole('form', { name: 'Araç kaydı' }).querySelectorAll('input'))
     expect(input.required).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: 'Aracı kaydet' }));
@@ -85,7 +85,8 @@ it('saves typed optional vehicle details and leading zeros using both parent and
   const reload = vi.fn(async () => {});
   mount(reload);
   fireEvent.click(await screen.findByRole('button', { name: '34 ABC 001 aracını düzenle' }));
-  const number = screen.getByLabelText('Motor no (isteğe bağlı)') as HTMLInputElement;
+  fireEvent.click(screen.getByText('Şasi, motor ve ruhsat'));
+  const number = screen.getByLabelText('Motor no') as HTMLInputElement;
   expect(number.type).toBe('text');
   expect(number.value).toBe('000123');
   fireEvent.click(screen.getByRole('button', { name: 'Aracı kaydet' }));

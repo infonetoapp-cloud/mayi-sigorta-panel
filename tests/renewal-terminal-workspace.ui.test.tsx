@@ -141,26 +141,24 @@ function submit() {
   fireEvent.click(screen.getByLabelText('Yenilenmedi sonucunu ve seçili nedeni onaylıyorum'));
   fireEvent.click(screen.getByRole('button', { name: 'Yenilenmedi olarak kaydet' }));
 }
-it('preserves a terminal draft through refresh prompt and blocks other workspace writes', async () => {
+it('preserves a terminal draft through the return prompt and blocks other workspace writes', async () => {
   fixture();
   await select();
   await open();
   fireEvent.change(screen.getByLabelText('Kayıp nedeni'), { target: { value: 'price' } });
   openWorkspaceSection('Görev işlemleri');
-  expect(screen.getByRole('button', { name: 'Yeni takip planını aç' }).matches(':disabled')).toBe(
-    true,
-  );
-  fireEvent.click(screen.getByRole('button', { name: 'Listeyi yenile' }));
+  expect(screen.getByRole('button', { name: 'Takibi tamamla' }).matches(':disabled')).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Görev listesine dön' }));
   await screen.findByText('Hedefi değiştirmeden önce');
   fireEvent.click(screen.getByRole('button', { name: 'Bu ekranda kal' }));
   expect((screen.getByLabelText('Kayıp nedeni') as unknown as HTMLSelectElement).value).toBe(
     'price',
   );
   openWorkspaceSection('Yenileme sonucu');
-  fireEvent.click(screen.getByRole('button', { name: 'Bu sonuç taslağını açıkça kapat' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
   openWorkspaceSection('Görev işlemleri');
   expect(
-    (screen.getByRole('button', { name: 'Yeni takip planını aç' }) as HTMLButtonElement).disabled,
+    (screen.getByRole('button', { name: 'Takibi tamamla' }) as HTMLButtonElement).disabled,
   ).toBe(false);
 });
 it.each(['communication', 'task'])(
@@ -175,7 +173,7 @@ it.each(['communication', 'task'])(
       fireEvent.change(screen.getByLabelText('İç not'), { target: { value: 'Korunan taslak' } });
     } else {
       openWorkspaceSection('Görev işlemleri');
-      fireEvent.click(screen.getByRole('button', { name: 'Yeni takip planını aç' }));
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Yeni takip planla' }));
       fireEvent.change(screen.getByLabelText('Yeni takip zamanı (İstanbul)'), {
         target: { value: '2099-01-01T12:00' },
       });
@@ -207,9 +205,10 @@ it('keeps an unresolved terminal attempt through queue, task switch, sidebar, na
     await open();
     submit();
     await screen.findByRole('button', { name: 'Aynı LOST isteğini yeniden dene' });
-    fireEvent.click(screen.getByRole('button', { name: 'Listeyi yenile' }));
-    await screen.findByText(/Sonuçlandırma\/iletişim işleminin sonucu doğrulanmadan/);
     fireEvent.click(screen.getByRole('button', { name: 'Görev listesine dön' }));
+    await screen.findByText(
+      'Bu takipteki işlemin sonucu doğrulanmadı. Listeye dönmeden önce sonucu kontrol edin.',
+    );
     const click = new MouseEvent('click', { bubbles: true, cancelable: true });
     act(() => {
       link.dispatchEvent(click);
@@ -262,7 +261,9 @@ it('preserves original queue cursor provenance for later-page 409 comparison', a
   await select();
   await open();
   submit();
-  await screen.findByText(/Sonuçlandırma çakıştı/);
+  await screen.findByText(
+    'Siz işlem yaparken takip değişti. Taslağınız duruyor. Güncel takibi kontrol edin.',
+  );
   fireEvent.click(screen.getByRole('button', { name: 'Güncel aynı hedefi karşılaştır' }));
   await screen.findByText(/Önceki yenileme\/görev: 3\/7; güncel: 4\/8/);
   expect(
@@ -322,7 +323,7 @@ it('does not present an old terminal success banner as evidence for a newly sele
   fireEvent.click(await screen.findByRole('button', { name: /Sonraki Müşteri/ }));
   expect(screen.queryByText(/Yenilenmedi sonucu kaydedildi/)).toBeNull();
 });
-it('keeps WON dirty snapshot through queue refresh guard and disables LOST/VOIDED/task/quote operations', async () => {
+it('keeps WON dirty snapshot through the return guard and disables LOST/VOIDED/task/quote operations', async () => {
   fixture((u) =>
     u === '/api/policies/p'
       ? response({
@@ -363,10 +364,8 @@ it('keeps WON dirty snapshot through queue refresh guard and disables LOST/VOIDE
     screen.getByRole('button', { name: 'Geçersiz olarak işaretle' }).matches(':disabled'),
   ).toBe(true);
   openWorkspaceSection('Görev işlemleri');
-  expect(screen.getByRole('button', { name: 'Yeni takip planını aç' }).matches(':disabled')).toBe(
-    true,
-  );
-  fireEvent.click(screen.getByRole('button', { name: 'Listeyi yenile' }));
+  expect(screen.getByRole('button', { name: 'Takibi tamamla' }).matches(':disabled')).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Görev listesine dön' }));
   await screen.findByText('Hedefi değiştirmeden önce');
   fireEvent.click(screen.getByRole('button', { name: 'Bu ekranda kal' }));
   openWorkspaceSection('Yenileme sonucu');
@@ -389,7 +388,7 @@ it.each(['communication', 'task', 'LOST', 'VOIDED'])(
       fireEvent.change(screen.getByLabelText('İç not'), { target: { value: 'Korunan taslak' } });
     } else if (kind === 'task') {
       openWorkspaceSection('Görev işlemleri');
-      fireEvent.click(screen.getByRole('button', { name: 'Yeni takip planını aç' }));
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Yeni takip planla' }));
       fireEvent.change(screen.getByLabelText('Yeni takip zamanı (İstanbul)'), {
         target: { value: '2099-01-01T12:00' },
       });
@@ -404,7 +403,7 @@ it.each(['communication', 'task', 'LOST', 'VOIDED'])(
       );
   },
 );
-it('keeps CREATE draft exclusive with LINK_POLICY and other terminal branches through refresh guard', async () => {
+it('keeps CREATE draft exclusive with LINK_POLICY and other terminal branches through the return guard', async () => {
   fixture((u) =>
     u === '/api/catalogs/selectable'
       ? response({
@@ -435,7 +434,7 @@ it('keeps CREATE draft exclusive with LINK_POLICY and other terminal branches th
   expect(
     screen.getByRole('button', { name: 'Yenilenmedi olarak sonuçlandır' }).matches(':disabled'),
   ).toBe(true);
-  fireEvent.click(screen.getByRole('button', { name: 'Listeyi yenile' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Görev listesine dön' }));
   await screen.findByText('Hedefi değiştirmeden önce');
   fireEvent.click(screen.getByRole('button', { name: 'Bu ekranda kal' }));
   expect(

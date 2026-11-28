@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { useLocation, useParams, useSearchParams } from 'react-router';
 import type { PolicyDetailDto } from '../../../shared/types';
 import { PageHeader } from '../../components/layout/PageContainer';
+import { BackLink } from '../../components/layout/BackLink';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { useCustomerResource } from '../customers/customer-resource';
+import { customerPoliciesReturn } from '../customers/customer-history-navigation';
 import { PolicyReadNotice } from './policy-display';
 import { PolicyForm } from './PolicyForm';
 import {
@@ -157,18 +159,28 @@ export default function PolicyFormPage() {
   const { policyId } = useParams();
   const [params] = useSearchParams();
   const origin = params.get('customerId');
+  const location = useLocation();
+  const profileReturn = customerPoliciesReturn(location.state, origin ?? undefined);
   return (
     <div className="customer-modern policy-modern">
       <PageHeader
         title={policyId ? 'Poliçeyi düzenle' : 'Yeni poliçe'}
         description="Poliçe bilgilerini, dönemini ve ödeme yöntemini girin."
       />
-      <Link
-        className="customer-back-link"
-        to={policyId ? `/policies/${encodeURIComponent(policyId)}` : '/policies'}
+      <BackLink
+        to={
+          policyId
+            ? `/policies/${encodeURIComponent(policyId)}`
+            : (profileReturn?.to ?? '/policies')
+        }
+        state={policyId ? location.state : profileReturn?.state}
       >
-        ← Poliçelere dön
-      </Link>
+        {policyId
+          ? 'Poliçeye dön'
+          : profileReturn
+            ? 'Müşterinin poliçelerine dön'
+            : 'Poliçe listesine dön'}
+      </BackLink>
       {policyId ? (
         <EditPolicy key={policyId} id={policyId} />
       ) : (

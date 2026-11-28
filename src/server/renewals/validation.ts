@@ -402,6 +402,15 @@ export const createRenewalInteractionSchema = z
     occurredAt: z.string().datetime({ offset: true }),
     companyContactId: exactEntityId.nullable(),
     note: z.string().trim().min(1).max(1000).nullable(),
+    followup: z
+      .object({
+        taskId: exactEntityId,
+        expectedRenewalVersion: z.number().int().min(1).max(1_000_000_000),
+        expectedTaskVersion: z.number().int().min(1).max(1_000_000_000),
+        replacementDueAt: z.string().datetime(),
+      })
+      .strict()
+      .optional(),
   })
   .strict()
   .superRefine((value, context) => {
@@ -416,7 +425,5 @@ export const createRenewalInteractionSchema = z
           message: 'NOTE_REQUIRES_OTHER_CHANNEL',
         });
       }
-    } else if (value.note !== null) {
-      context.addIssue({ code: 'custom', path: ['note'], message: 'NOTE_ONLY_OUTCOME' });
     }
   });

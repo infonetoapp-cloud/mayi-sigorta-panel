@@ -276,9 +276,8 @@ export function PolicyPartiesSection({
       </CardHeader>
       <CardContent>
         <p className="customer-legacy-hint">
-          Yalnız bu poliçedeki ad, rol ve durum özeti gösterilir. Bağlantı, kişinin müşteri
-          profiline veya diğer poliçelerine erişim vermez. Pasifleştirme müşteri arşivleme veya
-          poliçe iptali değildir.
+          Sigortalı, poliçenin teminat kapsamındaki kişi veya kurumdur. Lehtar, poliçede hak sahibi
+          olarak belirtilen kişi veya kurumdur.
         </p>
         <PolicyReadNotice
           loading={!snapshot && initial.loading}
@@ -308,12 +307,12 @@ export function PolicyPartiesSection({
           <>
             {!archived && !mode && (
               <Button disabled={locked} onClick={() => open({ kind: 'create' })}>
-                Taraf ekle
+                Sigortalı veya lehtar ekle
               </Button>
             )}
             {mode && (
               <form
-                aria-label="Poliçe tarafı işlemi"
+                aria-label="Sigortalı veya lehtar işlemi"
                 className="policy-contract-form customer-edit-form"
                 onSubmit={(event) => {
                   event.preventDefault();
@@ -321,13 +320,15 @@ export function PolicyPartiesSection({
                 }}
               >
                 <h3 tabIndex={-1}>
-                  {mode.kind === 'create' ? 'Yeni sigortalı / lehtar' : 'Taraf pasifleştirme onayı'}
+                  {mode.kind === 'create'
+                    ? 'Sigortalı veya lehtar ekle'
+                    : 'Rolü pasifleştirme onayı'}
                 </h3>
                 {mode.kind === 'create' ? (
                   <>
                     <PartyCustomerPicker disabled={locked} onSelected={setSelected} />
                     <fieldset disabled={locked}>
-                      <label htmlFor="party-role">Taraf rolü</label>
+                      <label htmlFor="party-role">Poliçedeki rol</label>
                       <select
                         id="party-role"
                         value={role}
@@ -381,7 +382,7 @@ export function PolicyPartiesSection({
                     {comparison
                       ? 'Karşılaştırdım, işlemi onayla'
                       : mode.kind === 'create'
-                        ? 'Tarafı kaydet'
+                        ? 'Kaydet'
                         : 'Pasifleştirmeyi onayla'}
                   </Button>
                   <Button
@@ -419,7 +420,7 @@ export function PolicyPartiesSection({
                         disabled={locked || !!mode}
                         onClick={() => open({ kind: 'deactivate', target: p })}
                       >
-                        Tarafı pasifleştir
+                        Rolü pasifleştir
                       </Button>
                     )}
                   </section>

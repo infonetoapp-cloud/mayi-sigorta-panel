@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import OverviewPage from '../src/app/pages/OverviewPage';
@@ -6,6 +6,21 @@ import OverviewPage from '../src/app/pages/OverviewPage';
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+});
+it('keeps the owner’s operations link while removing the workload summary shortcut', () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() => new Promise(() => {})),
+  );
+  render(
+    <MemoryRouter>
+      <OverviewPage owner />
+    </MemoryRouter>,
+  );
+  expect(screen.getByRole('link', { name: 'İşletim durumu' }).getAttribute('href')).toBe(
+    '/ops/readiness',
+  );
+  expect(screen.queryByRole('link', { name: 'İş yükü özeti' })).toBeNull();
 });
 it('opens the existing authorized workflow for each priority task type', async () => {
   const common = {
@@ -74,14 +89,17 @@ it('opens the existing authorized workflow for each priority task type', async (
       <OverviewPage owner={false} />
     </MemoryRouter>,
   );
-  for (const [name, target] of [
-    ['Genel takip', '/tasks/general%2Fone'],
-    ['Teklif takibi', '/sales-cases/sale%2Fone'],
-    ['Yenileme takibi', '/today-work?task=renewal%2Fone&queue=WORK'],
-  ]) {
-    expect(
-      (await screen.findByRole('link', { name: new RegExp(name!) })).getAttribute('href'),
-    ).toBe(target);
-  }
+  const other = within(await screen.findByRole('region', { name: 'Bana atanan takipler' }));
+  expect(other.getByRole('link', { name: /Genel takip.*Görevi aç/ }).getAttribute('href')).toBe(
+    '/tasks/general%2Fone',
+  );
+
+  expect(
+    other.getByRole('link', { name: /Teklif takibi.*Teklif çalışmasını aç/ }).getAttribute('href'),
+  ).toBe('/sales-cases/sale%2Fone');
+  const renewal = within(screen.getByRole('region', { name: 'Öncelikli yenilemeler' }));
+  expect(
+    renewal.getByRole('link', { name: /Yenileme takibi.*Görüşmeyi aç/ }).getAttribute('href'),
+  ).toBe('/today-work?task=renewal%2Fone&queue=WORK&work=communication');
   expect(screen.queryByRole('link', { name: 'İşletim durumu' })).toBeNull();
 });

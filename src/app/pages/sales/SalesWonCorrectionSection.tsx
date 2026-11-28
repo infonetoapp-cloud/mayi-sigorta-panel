@@ -9,6 +9,7 @@ import {
 import type { ApiResponse } from '../../../shared/types';
 import { ReauthForm } from '../../AuthShell';
 import { Button } from '../../components/ui/button';
+import { RecordEditorLayout } from '../../components/layout/RecordEditorLayout';
 import { getCsrfToken, invalidateCsrfToken } from '../../csrf';
 import { useCustomerResource } from '../customers/customer-resource';
 import { canonicalOccurrence } from '../today-work/interaction-model';
@@ -62,6 +63,15 @@ export function SalesWonCorrectionSection({
   const alert = useRef<HTMLParagraphElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const locked = busy || !!pending;
+  function closeEditor() {
+    if (locked) return;
+    setOpen(false);
+    setDue('');
+    setNotes('');
+    setError('');
+    setRefresh(false);
+    requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
+  }
   useEffect(() => {
     live.current = true;
     return () => {
@@ -209,115 +219,107 @@ export function SalesWonCorrectionSection({
         </div>
       )}
       {open && !reauth && (
-        <form
-          className="issue-policy-form"
-          method="post"
-          action={`/secure${path}/correct-won`}
-          aria-labelledby={id + '-heading'}
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!context || refresh || locked || working.current || !canOperate()) return;
-            const replacementDueAt = canonicalOccurrence(due);
-            if (!replacementDueAt || replacementDueAt <= new Date().toISOString()) {
-              setError('Yeni takip için ileri bir tarih ve saat seçin.');
-              return;
-            }
-            const { policyNumber: _policy, ...expected } = context;
-            const checked = salesWonCorrectionSchema.safeParse({
-              ...expected,
-              replacementDueAt,
-              notes,
-            });
-            if (!checked.success) {
-              setError('En az 3 karakterlik bir gerekçe yazın.');
-              return;
-            }
-            setError('');
-            setReauth({ command: checked.data, key: crypto.randomUUID() });
-          }}
+        <RecordEditorLayout
+          id={id + '-heading'}
+          title="Poliçelendirme bağını düzelt"
+          titleRef={heading}
+          back="Teklif çalışmasına dön"
+          onBack={closeEditor}
+          locked={locked}
+          context={
+            <p>{context ? `Poliçe · ${context.policyNumber}` : 'Poliçe bilgileri yükleniyor…'}</p>
+          }
         >
-          <h3 ref={heading} tabIndex={-1} id={id + '-heading'}>
-            Poliçelendirmeyi düzelt
-          </h3>
-          {context && (
+          <form
+            className="issue-policy-form"
+            method="post"
+            action={`/secure${path}/correct-won`}
+            aria-labelledby={id + '-heading'}
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!context || refresh || locked || working.current || !canOperate()) return;
+              const replacementDueAt = canonicalOccurrence(due);
+              if (!replacementDueAt || replacementDueAt <= new Date().toISOString()) {
+                setError('Yeni takip için ileri bir tarih ve saat seçin.');
+                return;
+              }
+              const { policyNumber: _policy, ...expected } = context;
+              const checked = salesWonCorrectionSchema.safeParse({
+                ...expected,
+                replacementDueAt,
+                notes,
+              });
+              if (!checked.success) {
+                setError('En az 3 karakterlik bir gerekçe yazın.');
+                return;
+              }
+              setError('');
+              setReauth({ command: checked.data, key: crypto.randomUUID() });
+            }}
+          >
             <p className="issue-help">
-              Poliçe no <strong>{context.policyNumber}</strong>
+              Çalışma yeniden açılır ve yeni bir takip oluşturulur. Poliçe kaydı ve önceki işlemler
+              korunur.
             </p>
-          )}
-          <p className="issue-help">
-            Çalışma yeniden açılır ve yeni bir takip oluşturulur. Poliçe kaydı ve önceki işlemler
-            korunur.
-          </p>
-          <fieldset disabled={locked || refresh || !context}>
-            <legend className="sr-only">Düzeltme bilgileri</legend>
-            <label htmlFor={id + '-due'}>Yeni takip zamanı (İstanbul) *</label>
-            <input
-              id={id + '-due'}
-              name="replacementDueAt"
-              type="datetime-local"
-              required
-              value={due}
-              onInput={(e) => {
-                setDue(e.currentTarget.value);
-                setError('');
-              }}
-            />
-            <label htmlFor={id + '-notes'}>Düzeltme gerekçesi * (3–500 karakter)</label>
-            <textarea
-              id={id + '-notes'}
-              name="notes"
-              required
-              minLength={3}
-              maxLength={500}
-              rows={3}
-              value={notes}
-              onChange={(e) => {
-                setNotes(e.target.value);
-                setError('');
-              }}
-            />
-          </fieldset>
-          <div className="customer-form-actions">
-            {pending ? (
-              <Button type="button" disabled={busy} onClick={() => void run(pending, true)}>
-                İşlem sonucunu kontrol et
-              </Button>
-            ) : (
-              <Button type="submit" disabled={busy || refresh || !context || !canOperate()}>
-                Doğrula ve yeni takip aç
-              </Button>
-            )}
-            {refresh && (
-              <Button
-                type="button"
-                variant="outline"
-                disabled={locked || source.loading}
-                onClick={() => {
-                  source.reload();
+            <fieldset disabled={locked || refresh || !context}>
+              <legend className="sr-only">Düzeltme bilgileri</legend>
+              <label htmlFor={id + '-due'}>Yeni takip zamanı (İstanbul) *</label>
+              <input
+                id={id + '-due'}
+                name="replacementDueAt"
+                type="datetime-local"
+                required
+                value={due}
+                onInput={(e) => {
+                  setDue(e.currentTarget.value);
                   setError('');
-                  setRefresh(false);
                 }}
-              >
-                Güncel bilgileri yükle
+              />
+              <label htmlFor={id + '-notes'}>Düzeltme gerekçesi * (3–500 karakter)</label>
+              <textarea
+                id={id + '-notes'}
+                name="notes"
+                required
+                minLength={3}
+                maxLength={500}
+                rows={3}
+                value={notes}
+                onChange={(e) => {
+                  setNotes(e.target.value);
+                  setError('');
+                }}
+              />
+            </fieldset>
+            <div className="customer-form-actions record-editor-actions">
+              {pending ? (
+                <Button type="button" disabled={busy} onClick={() => void run(pending, true)}>
+                  İşlem sonucunu kontrol et
+                </Button>
+              ) : (
+                <Button type="submit" disabled={busy || refresh || !context || !canOperate()}>
+                  Doğrula ve yeni takip aç
+                </Button>
+              )}
+              {refresh && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={locked || source.loading}
+                  onClick={() => {
+                    source.reload();
+                    setError('');
+                    setRefresh(false);
+                  }}
+                >
+                  Güncel bilgileri yükle
+                </Button>
+              )}
+              <Button type="button" variant="outline" disabled={locked} onClick={closeEditor}>
+                Vazgeç
               </Button>
-            )}
-            <Button
-              type="button"
-              variant="outline"
-              disabled={locked}
-              onClick={() => {
-                setOpen(false);
-                setDue('');
-                setNotes('');
-                setError('');
-                setRefresh(false);
-                requestAnimationFrame(() => trigger.current?.focus());
-              }}
-            >
-              Vazgeç
-            </Button>
-          </div>
-        </form>
+            </div>
+          </form>
+        </RecordEditorLayout>
       )}
       {reauth && (
         <ReauthForm

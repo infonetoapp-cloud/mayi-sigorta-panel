@@ -130,13 +130,13 @@ function assertAuthority(db: D1Database, auth: Authority, unarchived: boolean) {
     )
     .bind(crypto.randomUUID(), ...auth.bindings);
 }
-async function protectedRead(
+async function protectedRead<T = CustomerNoteDto>(
   db: D1Database,
   auth: Authority,
   query: D1PreparedStatement,
-): Promise<D1Result<CustomerNoteDto>> {
+): Promise<D1Result<T>> {
   try {
-    const results = await db.batch<CustomerNoteDto>([assertAuthority(db, auth, false), query]);
+    const results = await db.batch<T>([assertAuthority(db, auth, false), query]);
     const result = results[1];
     if (!result?.success) throw new CustomerNoteError('READ_FAILED', 500);
     return result;
@@ -149,6 +149,15 @@ async function protectedRead(
       throw new CustomerNoteError('NOT_FOUND', 404);
     throw error;
   }
+}
+export async function readCustomerScopedRows<T>(
+  db: D1Database,
+  context: AuthenticatedUserContext,
+  customerId: string,
+  prepare: (scope: AuthenticatedUserContext) => D1PreparedStatement,
+): Promise<T[]> {
+  const auth = await authority(db, context, customerId, false);
+  return (await protectedRead<T>(db, auth, prepare(auth.context))).results;
 }
 const cursorSchema = z
   .object({

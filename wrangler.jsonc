@@ -91,6 +91,11 @@
           "service": "mayisigorta-document-backup",
           "entrypoint": "DocumentBackupCapability",
         },
+        {
+          "binding": "OPS_BACKUP_STATUS",
+          "service": "mayisigorta-backup-status",
+          "entrypoint": "BackupStatus",
+        },
       ],
       // Names only. Required-secret metadata is not provisioning or a live existence assertion.
       "secrets": { "required": ["CSRF_SECRET", "TURNSTILE_SITE_KEY", "TURNSTILE_SECRET"] },

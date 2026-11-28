@@ -390,7 +390,7 @@ try {
     result.checks.push('Phase2-coverage-and-exact-task-return');
     stage = 'complete';
     await op('Görev işlemleri');
-    await button('Yeni takip planını aç').click();
+    await page.getByRole('checkbox', { name: 'Yeni takip planla', exact: true }).check();
     await page.getByLabel('Yeni takip zamanı (İstanbul)', { exact: true }).fill('2098-10-21T11:30');
     await page
       .getByLabel('Mevcut takibi tamamlayıp yenisini planlamayı onaylıyorum', { exact: true })
@@ -511,7 +511,7 @@ try {
       stage = 'followup-controls';
       await selectFirst();
       await op('Görev işlemleri');
-      await button('Yeni takip planını aç').waitFor();
+      await button('Takibi tamamla').waitFor();
       assert.equal(await button('Görev atama seçeneklerini aç').count(), 0);
       result.checks.push('real-owner-followup-without-assignment-controls');
     }

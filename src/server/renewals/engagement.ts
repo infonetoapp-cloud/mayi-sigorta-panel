@@ -1,8 +1,18 @@
-import { evaluateAuthorization } from '../auth/authorization';
+import { evaluateAuthorization, type RenewalReadAuthorization } from '../auth/authorization';
 import { z } from 'zod';
 import type { AuthenticatedUserContext } from '../auth/identity';
 import { buildSafeAuditRecord } from '../mutations/audit';
 import { computePayloadHash } from '../mutations/canonical';
+import { linkedInteractionNoteId } from '../../shared/renewal-interaction';
+import type { RenewalTaskReplacementCompletionDto } from '../../shared/types';
+import {
+  assertCompletionReplayAuthority,
+  buildRenewalTaskReplacement,
+} from '../mutations/internal/renewal-task-executor';
+import {
+  authorizeRenewalTaskReplacement,
+  authorizeRenewalTaskReplacementReplay,
+} from '../tasks/service';
 import {
   activeMembership,
   isReceiptRace,
@@ -108,6 +118,7 @@ interface InteractionResult {
   readonly renewalId: string;
   readonly outcome: 'CONTACT_CONFIRMED' | 'ATTEMPT_NO_RESPONSE' | 'WHATSAPP_OPENED' | 'NOTE';
   readonly occurredAt: string;
+  readonly followup?: RenewalTaskReplacementCompletionDto;
 }
 
 function canonicalTimestamp(value: string): boolean {
@@ -149,7 +160,7 @@ async function loadParent(
     .first<RenewalParent>();
 }
 
-function resource(parent: RenewalParent): Record<string, unknown> {
+function resource(parent: RenewalParent) {
   return {
     agencyId: parent.agency_id,
     assigneeMembershipId: parent.policy_assignee_membership_id,
@@ -164,20 +175,26 @@ async function authorize(
   context: AuthenticatedUserContext,
   parent: RenewalParent,
   action: PermissionAction,
+  renewalRead?: RenewalReadAuthorization,
 ): Promise<void> {
-  const result = await evaluateAuthorization(db, { context, action, resource: resource(parent) });
+  const target = resource(parent);
+  const result = await (renewalRead &&
+  (action === 'renewal.read' ||
+    action === 'policy.read' ||
+    action === 'customer.read' ||
+    action === 'interaction.read')
+    ? renewalRead(action, target)
+    : evaluateAuthorization(db, { context, action, resource: target }));
   if (result.decision !== 'ALLOW') throw new RenewalCommandError('FORBIDDEN', 403);
   if (parent.branch_data_classification === 'HEALTH') {
-    const health = await evaluateAuthorization(db, {
-      context,
-      action: 'policy.health.read',
-      resource: {
-        agencyId: parent.agency_id,
-        assigneeMembershipId: parent.policy_assignee_membership_id,
-        customerAssigneeMembershipId: parent.customer_assignee_membership_id,
-        branchId: parent.branch_id,
-      },
-    });
+    const policy = {
+      agencyId: parent.agency_id,
+      assigneeMembershipId: parent.policy_assignee_membership_id,
+      customerAssigneeMembershipId: parent.customer_assignee_membership_id,
+      branchId: parent.branch_id,
+    };
+    const health = await (renewalRead?.('policy.health.read', policy) ??
+      evaluateAuthorization(db, { context, action: 'policy.health.read', resource: policy }));
     if (health.decision !== 'ALLOW') throw new RenewalCommandError('FORBIDDEN', 403);
     if (action === 'quote.manage' || action === 'interaction.create') {
       const sensitiveWrite = await evaluateAuthorization(db, {
@@ -375,14 +392,15 @@ async function authorizeParent(
   db: D1Database,
   renewalId: string,
   action: PermissionAction,
+  renewalRead?: RenewalReadAuthorization,
 ): Promise<{ active: ActiveMembership; parent: RenewalParent }> {
   const active = activeMembership(context);
   const parent = await loadParent(db, active.agencyId, renewalId);
   if (!parent) throw new RenewalCommandError('NOT_FOUND', 404);
-  await authorize(db, context, parent, 'renewal.read');
-  await authorize(db, context, parent, 'policy.read');
-  await authorize(db, context, parent, 'customer.read');
-  await authorize(db, context, parent, action);
+  await authorize(db, context, parent, 'renewal.read', renewalRead);
+  await authorize(db, context, parent, 'policy.read', renewalRead);
+  await authorize(db, context, parent, 'customer.read', renewalRead);
+  await authorize(db, context, parent, action, renewalRead);
   if (
     parent.policy_status !== 'ACTIVE' ||
     parent.policy_archived_at !== null ||
@@ -1277,68 +1295,77 @@ export async function listRenewalInteractions(
   context: AuthenticatedUserContext,
   db: D1Database,
   renewalId: string,
+  renewalRead?: RenewalReadAuthorization,
 ): Promise<{
   interactions: unknown[];
   lastContactAt: string | null;
   lastAttemptAt: string | null;
   customerType: 'INDIVIDUAL' | 'COMPANY';
-  companyContacts: Array<{ id: string; displayName: string; role: string | null }>;
+  companyContacts: Array<{
+    id: string;
+    displayName: string;
+    role: string | null;
+    isPrimary: boolean;
+  }>;
 }> {
-  const { active, parent } = await authorizeParent(context, db, renewalId, 'interaction.read');
-  const result = await db
+  const { active, parent } = await authorizeParent(
+    context,
+    db,
+    renewalId,
+    'interaction.read',
+    renewalRead,
+  );
+  const history = db
     .prepare(
       `SELECT i.id,i.outcome,i.channel,i.occurred_at,i.company_contact_id,i.note,
-          u.display_name AS author_name
+          u.display_name AS author_name,
+          trim(contact.first_name || ' ' || contact.last_name) AS company_contact_name
        FROM renewal_interactions i
+       LEFT JOIN company_contacts contact ON contact.agency_id=i.agency_id
+         AND contact.customer_id=i.customer_id AND contact.id=i.company_contact_id
        LEFT JOIN agency_memberships author ON author.agency_id=i.agency_id
          AND author.id=i.actor_membership_id AND author.user_id=i.actor_user_id
        LEFT JOIN users u ON u.id=author.user_id
        WHERE i.agency_id=? AND i.renewal_id=? ORDER BY i.occurred_at,i.id`,
     )
-    .bind(active.agencyId, parent.id)
-    .all<{
-      id: string;
-      outcome: string;
-      channel: string;
-      occurred_at: string;
-      company_contact_id: string | null;
-      note: string | null;
-      author_name: string | null;
-    }>();
-  const lastContact = await db
-    .prepare(
-      `SELECT max(occurred_at) AS occurred_at FROM renewal_interactions
-       WHERE agency_id=? AND renewal_id=? AND outcome='CONTACT_CONFIRMED'`,
-    )
-    .bind(active.agencyId, parent.id)
-    .first<{ occurred_at: string | null }>();
-  const lastAttempt = await db
-    .prepare(
-      `SELECT max(occurred_at) AS occurred_at FROM renewal_interactions
-       WHERE agency_id=? AND renewal_id=? AND outcome IN ('ATTEMPT_NO_RESPONSE','WHATSAPP_OPENED')`,
-    )
-    .bind(active.agencyId, parent.id)
-    .first<{ occurred_at: string | null }>();
-  const contacts =
+    .bind(active.agencyId, parent.id);
+  const contactLookup =
     parent.customer_type === 'COMPANY'
-      ? await db
+      ? db
           .prepare(
-            `SELECT id,trim(first_name || ' ' || last_name) AS display_name,role
+            `SELECT id,trim(first_name || ' ' || last_name) AS display_name,role,is_primary
              FROM company_contacts WHERE agency_id=? AND customer_id=? AND status='ACTIVE'
              ORDER BY is_primary DESC,last_name,first_name,id`,
           )
           .bind(active.agencyId, parent.customer_id)
-          .all<{ id: string; display_name: string; role: string | null }>()
-      : { results: [] as Array<{ id: string; display_name: string; role: string | null }> };
+      : null;
+  const [result, contacts] = await db.batch(contactLookup ? [history, contactLookup] : [history]);
+  if (!result?.success || (contactLookup && !contacts?.success))
+    throw new RenewalCommandError('QUERY_FAILED', 500);
+  const interactions = result.results as { outcome: string; occurred_at: string }[];
+  let lastContactAt: string | null = null;
+  let lastAttemptAt: string | null = null;
+  for (const row of interactions) {
+    if (row.outcome === 'CONTACT_CONFIRMED') lastContactAt = row.occurred_at;
+    if (row.outcome === 'ATTEMPT_NO_RESPONSE' || row.outcome === 'WHATSAPP_OPENED')
+      lastAttemptAt = row.occurred_at;
+  }
+  const companyContacts = (contacts?.results ?? []) as {
+    id: string;
+    display_name: string;
+    role: string | null;
+    is_primary: number;
+  }[];
   return {
-    interactions: result.results,
-    lastContactAt: lastContact?.occurred_at ?? null,
-    lastAttemptAt: lastAttempt?.occurred_at ?? null,
+    interactions,
+    lastContactAt,
+    lastAttemptAt,
     customerType: parent.customer_type,
-    companyContacts: contacts.results.map((contact) => ({
+    companyContacts: companyContacts.map((contact) => ({
       id: contact.id,
       displayName: contact.display_name,
       role: contact.role,
+      isPrimary: contact.is_primary === 1,
     })),
   };
 }
@@ -1678,15 +1705,18 @@ export async function createRenewalInteraction(
     occurredAt: input.occurredAt,
     companyContactId: input.companyContactId ?? null,
     note: input.note ?? null,
+    ...(input.followup ? { followup: input.followup } : {}),
   };
+  if (input.followup && !canonicalTimestamp(input.followup.replacementDueAt))
+    throw new RenewalCommandError('FOLLOWUP_TIMESTAMP_INVALID', 400);
   const { active, parent } = await authorizeParent(context, db, renewalId, 'interaction.create');
+  await authorize(db, context, parent, 'interaction.read');
   const fingerprint = await computePayloadHash({
     action: 'renewal.interaction.create',
     renewalId,
     input: normalized,
   });
-  const prior = await readReceipt(db, active, context.userId, key);
-  if (prior) {
+  async function replay(prior: ReceiptRow) {
     if (prior.action !== 'renewal.interaction.create' || prior.payload_fingerprint !== fingerprint)
       throw new RenewalCommandError('IDEMPOTENCY_CONFLICT', 409);
     const data = JSON.parse(prior.response_body ?? 'null') as InteractionResult;
@@ -1697,8 +1727,51 @@ export async function createRenewalInteraction(
       .bind(active.agencyId, renewalId, data.interactionId, data.outcome, data.occurredAt)
       .first<{ count: number }>();
     if (proof?.count !== 1) throw new RenewalCommandError('REPLAY_NOT_AUTHORIZED', 404);
-    return { data, replayed: true, status: 201 };
+    if (normalized.note && input.outcome !== 'NOTE') {
+      const note = await db
+        .prepare(
+          "SELECT note FROM renewal_interactions WHERE agency_id=? AND renewal_id=? AND id=? AND outcome='NOTE' AND channel='OTHER' AND occurred_at=?",
+        )
+        .bind(
+          active.agencyId,
+          renewalId,
+          linkedInteractionNoteId(data.interactionId),
+          data.occurredAt,
+        )
+        .first<{ note: string }>();
+      if (note?.note !== normalized.note)
+        throw new RenewalCommandError('REPLAY_NOT_AUTHORIZED', 404);
+    }
+    if (input.followup) {
+      const { taskId, ...plan } = input.followup;
+      const result = data.followup;
+      if (
+        !result ||
+        result.renewalId !== renewalId ||
+        result.completedTaskId !== taskId ||
+        result.completedTaskVersion !== plan.expectedTaskVersion + 1 ||
+        result.renewalVersion !== plan.expectedRenewalVersion ||
+        result.replacementDueAt !== plan.replacementDueAt ||
+        !result.replacementTaskId ||
+        !canonicalTimestamp(result.completedAt)
+      )
+        throw new RenewalCommandError('REPLAY_NOT_AUTHORIZED', 404);
+      const task = await authorizeRenewalTaskReplacement(
+        context,
+        db,
+        renewalId,
+        taskId,
+        plan,
+        key,
+        result.replacementTaskId,
+      );
+      await assertCompletionReplayAuthority(task, result);
+      await authorizeRenewalTaskReplacementReplay(context, db, renewalId, result.replacementTaskId);
+    }
+    return { data, replayed: true, status: 201 as const };
   }
+  const prior = await readReceipt(db, active, context.userId, key);
+  if (prior) return replay(prior);
   if (parent.customer_type === 'COMPANY' && !normalized.companyContactId)
     throw new RenewalCommandError('COMPANY_CONTACT_REQUIRED', 409);
   if (parent.customer_type === 'INDIVIDUAL' && normalized.companyContactId)
@@ -1706,13 +1779,51 @@ export async function createRenewalInteraction(
   const interactionId = crypto.randomUUID();
   const operationId = crypto.randomUUID();
   const now = new Date().toISOString();
+  let replacement: ReturnType<typeof buildRenewalTaskReplacement> | undefined;
+  if (input.followup) {
+    const { taskId, ...plan } = input.followup;
+    if (Date.parse(plan.replacementDueAt) <= Date.parse(now))
+      throw new RenewalCommandError('FOLLOWUP_MUST_BE_FUTURE', 400);
+    replacement = buildRenewalTaskReplacement(
+      await authorizeRenewalTaskReplacement(context, db, renewalId, taskId, plan, key),
+      now,
+    );
+  }
   const data: InteractionResult = {
     operationId,
     interactionId,
     renewalId,
     outcome: input.outcome,
     occurredAt: input.occurredAt,
+    ...(replacement ? { followup: replacement.result } : {}),
   };
+  const insertInteraction = (
+    id: string,
+    outcome: InteractionResult['outcome'],
+    channel: string,
+    note: string | null,
+  ) =>
+    db
+      .prepare(
+        `INSERT INTO renewal_interactions
+         (id,agency_id,renewal_id,customer_id,company_contact_id,outcome,channel,note,occurred_at,
+          actor_user_id,actor_membership_id,created_at)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+      )
+      .bind(
+        id,
+        active.agencyId,
+        renewalId,
+        parent.customer_id,
+        normalized.companyContactId,
+        outcome,
+        channel,
+        note,
+        normalized.occurredAt,
+        context.userId,
+        active.id,
+        now,
+      );
   try {
     await db.batch([
       authorityAssertion(db, context, active, parent, 'interaction.create', parent.version),
@@ -1728,49 +1839,40 @@ export async function createRenewalInteraction(
         201,
         now,
       ),
-      db
-        .prepare(
-          `INSERT INTO renewal_interactions
-           (id,agency_id,renewal_id,customer_id,company_contact_id,outcome,channel,note,occurred_at,
-            actor_user_id,actor_membership_id,created_at)
-           VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
-        )
-        .bind(
-          interactionId,
-          active.agencyId,
-          renewalId,
-          parent.customer_id,
-          normalized.companyContactId,
-          normalized.outcome,
-          normalized.channel,
-          normalized.note,
-          normalized.occurredAt,
-          context.userId,
-          active.id,
-          now,
-        ),
+      insertInteraction(
+        interactionId,
+        input.outcome,
+        input.channel,
+        input.outcome === 'NOTE' ? normalized.note : null,
+      ),
       changesAssertion(db, 'RENEWAL_INTERACTION_CONFLICT'),
+      ...(normalized.note && input.outcome !== 'NOTE'
+        ? [
+            insertInteraction(
+              linkedInteractionNoteId(interactionId),
+              'NOTE',
+              'OTHER',
+              normalized.note,
+            ),
+            changesAssertion(db, 'RENEWAL_INTERACTION_CONFLICT'),
+          ]
+        : []),
       auditInsert(db, context, active, 'renewal.interaction.created', renewalId, key, now, [
         'interaction_created',
         'interaction_outcome',
       ]),
+      ...(replacement?.statements ?? []),
     ]);
   } catch (error) {
     if (isReceiptRace(error)) {
       const raced = await readReceipt(db, active, context.userId, key);
-      if (raced) {
-        if (
-          raced.action !== 'renewal.interaction.create' ||
-          raced.payload_fingerprint !== fingerprint
-        )
-          throw new RenewalCommandError('IDEMPOTENCY_CONFLICT', 409);
-        return {
-          data: JSON.parse(raced.response_body ?? 'null') as InteractionResult,
-          replayed: true,
-          status: 201,
-        };
-      }
+      if (raced) return replay(raced);
     }
+    const message = error instanceof Error ? error.message : String(error);
+    if (replacement && message.includes('MEMBERSHIP_PERMISSION_NOT_FOUND'))
+      throw new RenewalCommandError('NOT_FOUND', 404);
+    if (replacement && message.includes('BUSINESS_MUTATION_FAILED'))
+      throw new RenewalCommandError('REPLACEMENT_ASSIGNEE_NOT_ACTIVE', 409);
     mapWriteError(error);
   }
   return { data, replayed: false, status: 201 };

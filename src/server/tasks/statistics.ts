@@ -7,6 +7,7 @@ import type {
   TaskStatisticsEmployee,
 } from '../../shared/task-statistics';
 import { TaskForbiddenError, TaskValidationError } from './errors';
+import { renewalTaskCancelled } from './renewal-plan-source';
 
 export const taskStatisticsQuerySchema = z
   .object({
@@ -170,6 +171,7 @@ export async function readTaskStatistics(
     LEFT JOIN sales_cases s ON s.agency_id=t.agency_id AND ((t.kind='GENERAL' AND s.id=sl.case_id) OR (t.kind='RENEWAL_FOLLOWUP' AND s.renewal_id=r.id))
     LEFT JOIN insurance_branches sb ON sb.agency_id=s.agency_id AND sb.id=s.branch_id
     WHERE ${filters.join(' AND ')}
+      AND NOT ${renewalTaskCancelled('t')}
       AND (t.status='COMPLETED' OR (c.archived_at IS NULL
         AND (p.id IS NULL OR (p.status='ACTIVE' AND p.archived_at IS NULL))
         AND (r.id IS NULL OR (r.closed_at IS NULL AND r.state NOT IN ('WON','LOST','VOIDED') AND t.assignee_membership_id IS r.assignee_membership_id))))

@@ -282,7 +282,7 @@ it.each([408, 429, 500, 503])(
     );
     await fill();
     submit();
-    await screen.findByText(/Sonuç belirsiz/);
+    await screen.findByText(/Poliçe kaydını doğrulayamadık/);
     expect(
       screen.getByRole('button', { name: 'Poliçelendirmeden vazgeç' }).hasAttribute('disabled'),
     ).toBe(true);
@@ -387,7 +387,7 @@ it('keeps duplicate409 definitive, preserves number, compares original target, a
   );
   await fill();
   submit();
-  await screen.findByText(/Kazanıldı kaydı çakıştı/);
+  await screen.findByText(/Poliçe numarası önceden kaydedilmiş/);
   expect(
     screen.queryByRole('button', { name: 'Aynı poliçe oluşturma isteğini yeniden dene' }),
   ).toBeNull();
@@ -424,7 +424,7 @@ it('never adopts replacement Task B after CREATE409', async () => {
   f.read.mockResolvedValue({ current: { ...task, taskId: 'B' }, apply: vi.fn() });
   await fill();
   submit();
-  await screen.findByText(/Kazanıldı kaydı çakıştı/);
+  await screen.findByText(/Poliçe numarası önceden kaydedilmiş/);
   await waitFor(() =>
     expect(
       screen
@@ -433,7 +433,7 @@ it('never adopts replacement Task B after CREATE409', async () => {
     ).toBe(false),
   );
   fireEvent.click(screen.getByRole('button', { name: 'Poliçe oluşturma bilgilerini karşılaştır' }));
-  await screen.findByText(/replacement Task benimsenmedi/);
+  await screen.findByText(/Bu takip artık poliçelendirilemiyor/);
   expect(writes(f)).toHaveLength(1);
 });
 it('blocks catalog read failure while keeping decimal and policy-number drafts intact', async () => {

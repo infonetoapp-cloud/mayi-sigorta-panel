@@ -99,7 +99,7 @@ function setup(
 }
 async function edit() {
   fireEvent.click(screen.getByRole('button', { name: 'Poliçelendirilmedi' }));
-  await screen.findByRole('form', { name: 'Poliçelendirilmedi' });
+  await screen.findByRole('form', { name: 'Teklif çalışmasını kapat' });
 }
 function fill() {
   fireEvent.change(screen.getByLabelText('Poliçelendirilmedi nedeni (zorunlu)'), {
@@ -113,7 +113,7 @@ function fill() {
   fireEvent.click(screen.getByLabelText('Özeti kontrol ettim, kaydet'));
 }
 function submit() {
-  fireEvent.submit(screen.getByRole('form', { name: 'Poliçelendirilmedi' }));
+  fireEvent.submit(screen.getByRole('form', { name: 'Teklif çalışmasını kapat' }));
 }
 it('reads no private Task until opened and sends one real atomic command with Istanbul dates and exact proof', async () => {
   const s = setup();

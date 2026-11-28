@@ -14,6 +14,7 @@ import {
   type SalesReopenContext,
 } from '../../../shared/sales-reopen';
 import { Button } from '../../components/ui/button';
+import { RecordEditorLayout } from '../../components/layout/RecordEditorLayout';
 import { getCsrfToken, invalidateCsrfToken } from '../../csrf';
 import { CustomerReadError, readCustomerResource } from '../customers/customer-resource';
 import { canonicalOccurrence, interactionTime } from '../today-work/interaction-model';
@@ -32,6 +33,7 @@ type Attempt = {
 type Risk = { dirty: boolean; unresolved: boolean };
 export function SalesCaseCorrectionSection({
   caseId,
+  recordName,
   operation,
   taskId,
   canOperate,
@@ -39,6 +41,7 @@ export function SalesCaseCorrectionSection({
   onChanged,
 }: {
   caseId: string;
+  recordName?: string;
   operation: 'void' | 'reopen';
   taskId?: string;
   canOperate: () => boolean;
@@ -61,8 +64,20 @@ export function SalesCaseCorrectionSection({
   const live = useRef(false),
     working = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null),
+    trigger = useRef<HTMLButtonElement>(null),
     alert = useRef<HTMLParagraphElement>(null);
   const locked = busy || !!pending;
+  function closeEditor() {
+    if (locked) return;
+    setContext(null);
+    setReason('');
+    setNotes('');
+    setDue('');
+    setError('');
+    setStale(false);
+    setMasked(false);
+    requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
+  }
   useEffect(() => {
     live.current = true;
     return () => {
@@ -228,6 +243,7 @@ export function SalesCaseCorrectionSection({
     <section aria-label={title}>
       {!context && (
         <Button
+          ref={trigger}
           type="button"
           variant="outline"
           disabled={locked || !canOperate()}
@@ -237,169 +253,170 @@ export function SalesCaseCorrectionSection({
         </Button>
       )}
       {context && (
-        <form
-          className="issue-policy-form"
-          aria-labelledby={id + '-heading'}
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (locked || working.current || stale || masked || !canOperate()) return;
-            const common = {
-              expectedCaseVersion: context.caseVersion,
-              expectedTaskId: context.taskId,
-              expectedTaskVersion: context.taskVersion,
-              reasonCode: reason,
-              notes,
-            };
-            const dueAt = reopening ? canonicalOccurrence(due) : null;
-            if (reopening && (!dueAt || dueAt <= new Date().toISOString())) {
-              setError('Yeni takip için ileri bir tarih ve saat seçin.');
-              return;
-            }
-            const command =
-              'resultRevisionId' in context
-                ? salesReopenSchema.safeParse({
-                    ...common,
-                    expectedResultRevisionId: context.resultRevisionId,
-                    replacementDueAt: dueAt,
-                    expectedSuccessor: context.successor
-                      ? {
-                          caseId: context.successor.caseId,
-                          caseVersion: context.successor.caseVersion,
-                          taskId: context.successor.taskId,
-                          taskVersion: context.successor.taskVersion,
-                        }
-                      : null,
-                  })
-                : salesVoidCommandSchema.safeParse(common);
-            if (!command.success) {
-              setError(
-                reopening
-                  ? 'Yeniden açma nedenini seçin ve kısa bir açıklama yazın.'
-                  : 'Kapatma nedenini seçin ve kısa bir açıklama yazın.',
-              );
-              return;
-            }
-            const attempt = {
-              body: JSON.stringify(command.data),
-              key: crypto.randomUUID(),
-              accepted: false,
-              context,
-              dueAt,
-            };
-            setPending(attempt);
-            void send(attempt);
-          }}
+        <RecordEditorLayout
+          id={id + '-heading'}
+          title={reopening ? 'Teklif çalışmasını yeniden aç' : title}
+          titleRef={heading}
+          back="Teklif çalışmasına dön"
+          onBack={closeEditor}
+          locked={locked}
+          context={
+            <p>{masked ? 'Kayıt ayrıntıları gizlendi.' : (recordName ?? 'Teklif çalışması')}</p>
+          }
         >
-          <h3 ref={heading} tabIndex={-1} id={id + '-heading'}>
-            {title}
-          </h3>
-          {!masked && (
-            <>
-              <p className="issue-help">
-                {reopening
-                  ? 'Yeni bir takip açılır. Eski kayıp kaydı, fiyatlar ve görüşme geçmişi saklanır.'
-                  : 'Çalışma ve bağlı takip kapanır. Kayıtlı fiyatlar ve görüşme geçmişi saklanır.'}
-              </p>
-              {'successor' in context && context.successor && (
-                <p className="issue-difference">
-                  Sonraki dönem takibi geri alınacak. Planlanan zaman{' '}
-                  {interactionTime(context.successor.dueAt)}.
-                </p>
-              )}
-              <fieldset disabled={locked || stale}>
-                <legend className="sr-only">
-                  {reopening ? 'Yeniden açma bilgileri' : 'Kapatma bilgileri'}
-                </legend>
-                {reopening && (
-                  <>
-                    <label htmlFor={id + '-due'}>Yeni takip zamanı (İstanbul) *</label>
-                    <input
-                      id={id + '-due'}
-                      type="datetime-local"
-                      required
-                      value={due}
-                      onInput={(e) => setDue(e.currentTarget.value)}
-                      onChange={(e) => {
-                        setDue(e.target.value);
-                        setError('');
-                      }}
-                    />
-                  </>
-                )}
-                <label htmlFor={id + '-reason'}>
-                  {reopening ? 'Yeniden açma nedeni *' : 'Kapatma nedeni *'}
-                </label>
-                <select
-                  id={id + '-reason'}
-                  value={reason}
-                  required
-                  onChange={(e) => {
-                    setReason(e.target.value);
-                    setError('');
-                  }}
-                >
-                  <option value="" disabled>
-                    Neden seçin
-                  </option>
-                  {Object.entries(
-                    reopening
-                      ? { WRONG_OUTCOME: 'Kayıp sonucu yanlış seçildi', OTHER: 'Diğer' }
-                      : salesVoidReasons,
-                  ).map(([code, label]) => (
-                    <option key={code} value={code}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-                <label htmlFor={id + '-notes'}>Kısa açıklama * (3–500 karakter)</label>
-                <textarea
-                  id={id + '-notes'}
-                  value={notes}
-                  rows={3}
-                  required
-                  minLength={3}
-                  maxLength={500}
-                  onChange={(e) => {
-                    setNotes(e.target.value);
-                    setError('');
-                  }}
-                />
-              </fieldset>
-            </>
-          )}
-          <div className="customer-form-actions">
+          <form
+            className="issue-policy-form"
+            aria-labelledby={id + '-heading'}
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (locked || working.current || stale || masked || !canOperate()) return;
+              const common = {
+                expectedCaseVersion: context.caseVersion,
+                expectedTaskId: context.taskId,
+                expectedTaskVersion: context.taskVersion,
+                reasonCode: reason,
+                notes,
+              };
+              const dueAt = reopening ? canonicalOccurrence(due) : null;
+              if (reopening && (!dueAt || dueAt <= new Date().toISOString())) {
+                setError('Yeni takip için ileri bir tarih ve saat seçin.');
+                return;
+              }
+              const command =
+                'resultRevisionId' in context
+                  ? salesReopenSchema.safeParse({
+                      ...common,
+                      expectedResultRevisionId: context.resultRevisionId,
+                      replacementDueAt: dueAt,
+                      expectedSuccessor: context.successor
+                        ? {
+                            caseId: context.successor.caseId,
+                            caseVersion: context.successor.caseVersion,
+                            taskId: context.successor.taskId,
+                            taskVersion: context.successor.taskVersion,
+                          }
+                        : null,
+                    })
+                  : salesVoidCommandSchema.safeParse(common);
+              if (!command.success) {
+                setError(
+                  reopening
+                    ? 'Yeniden açma nedenini seçin ve kısa bir açıklama yazın.'
+                    : 'Kapatma nedenini seçin ve kısa bir açıklama yazın.',
+                );
+                return;
+              }
+              const attempt = {
+                body: JSON.stringify(command.data),
+                key: crypto.randomUUID(),
+                accepted: false,
+                context,
+                dueAt,
+              };
+              setPending(attempt);
+              void send(attempt);
+            }}
+          >
             {!masked && (
-              <Button
-                type="submit"
-                variant={reopening ? 'default' : 'danger'}
-                disabled={locked || stale}
-              >
-                {reopening ? 'Yeniden aç ve takip oluştur' : 'Çalışmayı kapat'}
-              </Button>
+              <>
+                <p className="issue-help">
+                  {reopening
+                    ? 'Yeni bir takip açılır. Eski kayıp kaydı, fiyatlar ve görüşme geçmişi saklanır.'
+                    : 'Çalışma ve bağlı takip kapanır. Kayıtlı fiyatlar ve görüşme geçmişi saklanır.'}
+                </p>
+                {'successor' in context && context.successor && (
+                  <p className="issue-difference">
+                    Sonraki dönem takibi geri alınacak. Planlanan zaman{' '}
+                    {interactionTime(context.successor.dueAt)}.
+                  </p>
+                )}
+                <fieldset disabled={locked || stale}>
+                  <legend className="sr-only">
+                    {reopening ? 'Yeniden açma bilgileri' : 'Kapatma bilgileri'}
+                  </legend>
+                  {reopening && (
+                    <>
+                      <label htmlFor={id + '-due'}>Yeni takip zamanı (İstanbul) *</label>
+                      <input
+                        id={id + '-due'}
+                        type="datetime-local"
+                        required
+                        value={due}
+                        onInput={(e) => setDue(e.currentTarget.value)}
+                        onChange={(e) => {
+                          setDue(e.target.value);
+                          setError('');
+                        }}
+                      />
+                    </>
+                  )}
+                  <label htmlFor={id + '-reason'}>
+                    {reopening ? 'Yeniden açma nedeni *' : 'Kapatma nedeni *'}
+                  </label>
+                  <select
+                    id={id + '-reason'}
+                    value={reason}
+                    required
+                    onChange={(e) => {
+                      setReason(e.target.value);
+                      setError('');
+                    }}
+                  >
+                    <option value="" disabled>
+                      Neden seçin
+                    </option>
+                    {Object.entries(
+                      reopening
+                        ? { WRONG_OUTCOME: 'Kayıp sonucu yanlış seçildi', OTHER: 'Diğer' }
+                        : salesVoidReasons,
+                    ).map(([code, label]) => (
+                      <option key={code} value={code}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                  <label htmlFor={id + '-notes'}>Kısa açıklama * (3–500 karakter)</label>
+                  <textarea
+                    id={id + '-notes'}
+                    value={notes}
+                    rows={3}
+                    required
+                    minLength={3}
+                    maxLength={500}
+                    onChange={(e) => {
+                      setNotes(e.target.value);
+                      setError('');
+                    }}
+                  />
+                </fieldset>
+              </>
             )}
-            {stale && (
-              <Button type="button" variant="outline" disabled={locked} onClick={() => void load()}>
-                Güncel bilgileri yükle
+            <div className="customer-form-actions record-editor-actions">
+              {!masked && (
+                <Button
+                  type="submit"
+                  variant={reopening ? 'default' : 'danger'}
+                  disabled={locked || stale}
+                >
+                  {reopening ? 'Yeniden aç ve takip oluştur' : 'Çalışmayı kapat'}
+                </Button>
+              )}
+              {stale && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={locked}
+                  onClick={() => void load()}
+                >
+                  Güncel bilgileri yükle
+                </Button>
+              )}
+              <Button type="button" variant="outline" disabled={locked} onClick={closeEditor}>
+                Vazgeç
               </Button>
-            )}
-            <Button
-              type="button"
-              variant="outline"
-              disabled={locked}
-              onClick={() => {
-                setContext(null);
-                setReason('');
-                setNotes('');
-                setDue('');
-                setError('');
-                setStale(false);
-                setMasked(false);
-              }}
-            >
-              Vazgeç
-            </Button>
-          </div>
-        </form>
+            </div>
+          </form>
+        </RecordEditorLayout>
       )}
       {pending && (
         <Button type="button" variant="outline" disabled={busy} onClick={() => void send(pending)}>

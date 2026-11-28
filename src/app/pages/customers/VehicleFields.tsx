@@ -1,3 +1,4 @@
+import { ChevronDown } from 'lucide-react';
 import { useId } from 'react';
 import type { VehicleFields as Fields } from '../../../shared/vehicles';
 export const vehicleLabels = {
@@ -35,47 +36,65 @@ export function VehicleFieldsEditor({
   draft,
   onChange,
   disabled,
+  compact = false,
 }: {
   draft: VehicleDraft;
   onChange: (value: VehicleDraft) => void;
   disabled: boolean;
+  compact?: boolean;
 }) {
   const id = useId();
+  const keys = Object.keys(vehicleLabels) as (keyof Fields)[];
+  const extra = ['vin', 'engineNumber', 'registrationSerial'] as const;
+  function field(key: keyof Fields) {
+    return (
+      <div key={key}>
+        <label htmlFor={id + key}>
+          {vehicleLabels[key]}
+          {!compact && ' (isteğe bağlı)'}
+        </label>
+        <input
+          id={id + key}
+          name={key}
+          type="text"
+          inputMode={key === 'modelYear' ? 'numeric' : undefined}
+          pattern={key === 'modelYear' ? '[0-9]{4}' : undefined}
+          maxLength={
+            key === 'plate'
+              ? 30
+              : key === 'modelYear'
+                ? 4
+                : key === 'brand'
+                  ? 80
+                  : key === 'model'
+                    ? 100
+                    : 50
+          }
+          value={draft[key]}
+          onChange={(event) => onChange({ ...draft, [key]: event.target.value })}
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="none"
+          spellCheck={false}
+        />
+      </div>
+    );
+  }
   return (
-    <fieldset disabled={disabled} className="vehicle-fields">
-      <legend>Araç bilgileri</legend>
-      {(Object.keys(vehicleLabels) as (keyof Fields)[]).map((key) => (
-        <div key={key}>
-          <label htmlFor={id + key}>
-            {vehicleLabels[key]}
-            {' (isteğe bağlı)'}
-          </label>
-          <input
-            id={id + key}
-            name={key}
-            type="text"
-            inputMode={key === 'modelYear' ? 'numeric' : undefined}
-            pattern={key === 'modelYear' ? '[0-9]{4}' : undefined}
-            maxLength={
-              key === 'plate'
-                ? 30
-                : key === 'modelYear'
-                  ? 4
-                  : key === 'brand'
-                    ? 80
-                    : key === 'model'
-                      ? 100
-                      : 50
-            }
-            value={draft[key]}
-            onChange={(event) => onChange({ ...draft, [key]: event.target.value })}
-            autoComplete="off"
-            autoCorrect="off"
-            autoCapitalize="none"
-            spellCheck={false}
-          />
-        </div>
-      ))}
+    <fieldset
+      disabled={disabled}
+      className={compact ? 'vehicle-fields customer-vehicle-fields' : 'vehicle-fields'}
+    >
+      <legend className={compact ? 'sr-only' : undefined}>Araç bilgileri</legend>
+      {(compact ? keys.slice(0, 4) : keys).map(field)}
+      {compact && (
+        <details className="customer-vehicle-extra">
+          <summary>
+            Şasi, motor ve ruhsat <ChevronDown aria-hidden="true" size={16} />
+          </summary>
+          <div>{extra.map(field)}</div>
+        </details>
+      )}
     </fieldset>
   );
 }

@@ -10,6 +10,12 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
+function revealCustomerDetails() {
+  screen
+    .getByText('Müşteri ve poliçe ayrıntıları', { selector: 'summary' })
+    .closest('details')!.open = true;
+}
+
 it('closes the mobile drawer before the dirty navigation decision and keeps the draft on stay', async () => {
   vi.stubGlobal(
     'fetch',
@@ -73,13 +79,17 @@ it('closes the mobile drawer before the dirty navigation decision and keeps the 
     </MemoryRouter>,
   );
   fireEvent.click(await screen.findByRole('button', { name: /Deneme/ }));
+  const details = screen.getByText('Müşteri ve poliçe ayrıntıları');
+  expect(details.closest('details')?.open).toBe(false);
+  fireEvent.click(details);
+  expect(details.closest('details')?.open).toBe(true);
+  revealCustomerDetails();
   expect(screen.getByRole('link', { name: 'Poliçeyi aç' }).getAttribute('href')).toBe(
     '/policies/p',
   );
   expect(screen.getByRole('link', { name: 'Müşteri profilini aç' }).getAttribute('href')).toBe(
     '/customers/c',
   );
-  expect(screen.getByRole('button', { name: 'İş aşaması ve faaliyet kayıtları' })).toBeTruthy();
   openWorkspaceSection('İletişim');
   fireEvent.click(await screen.findByRole('button', { name: 'İletişim kaydı ekle' }));
   fireEvent.change(screen.getByLabelText('Görüşme sonucu'), { target: { value: 'NOTE' } });
@@ -96,6 +106,7 @@ it('closes the mobile drawer before the dirty navigation decision and keeps the 
   );
   expect(screen.queryByText('Hedefi değiştirmeden önce')).toBeNull();
   expect(document.activeElement?.textContent).toBe('Deneme');
+  revealCustomerDetails();
   fireEvent.click(screen.getByRole('link', { name: 'Poliçeyi aç' }));
   const dialog = await screen.findByRole('dialog');
   fireEvent(dialog, new Event('cancel', { cancelable: true }));

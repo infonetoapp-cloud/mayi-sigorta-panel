@@ -61,6 +61,7 @@ type Options = {
   readbackFail?: boolean;
   wrongRevision?: boolean;
   conflict?: boolean;
+  defaultInsurer?: boolean;
 };
 function setup(options: Options = {}) {
   let rows: unknown[] = options.existing ? [original] : [];
@@ -75,7 +76,7 @@ function setup(options: Options = {}) {
     if (url.includes('csrf-token')) return ok({ token: 'csrf' });
     if (url === '/api/catalogs/insurers')
       return ok([
-        { id: 'i1', name: 'Anadolu Sigorta', status: 'ACTIVE' },
+        { id: 'i1', name: 'Anadolu Sigorta', status: 'ACTIVE', isDefault: options.defaultInsurer },
         { id: 'inactive', name: 'Pasif şirket', status: 'INACTIVE' },
       ]);
     if (init?.method === 'POST') {
@@ -164,12 +165,27 @@ function setup(options: Options = {}) {
   };
 }
 async function openNew() {
-  fireEvent.click(await screen.findByRole('button', { name: 'Şirket fiyatı ekle' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Fiyat gir' }));
   await screen.findByRole('option', { name: 'Anadolu Sigorta' });
   fireEvent.change(screen.getByLabelText('Sigorta şirketi (zorunlu)'), { target: { value: 'i1' } });
   fireEvent.change(screen.getByLabelText('Fiyat (zorunlu)'), { target: { value: '12.500,50' } });
 }
 const submit = () => fireEvent.click(screen.getByRole('button', { name: 'Fiyatı kaydet' }));
+
+it('preselects the active agency default and saves a price without requiring a company choice', async () => {
+  const { posts } = setup({ defaultInsurer: true });
+  fireEvent.click(await screen.findByRole('button', { name: 'Fiyat gir' }));
+  await screen.findByText('Anadolu Sigorta · TL');
+  const insurer = screen.getByLabelText('Sigorta şirketi (zorunlu)');
+  expect(insurer.querySelector('option:checked')?.getAttribute('value')).toBe('i1');
+  fireEvent.change(screen.getByLabelText('Fiyat (zorunlu)'), { target: { value: '12.500,50' } });
+  submit();
+  await waitFor(() => expect(posts()).toHaveLength(1));
+  expect(JSON.parse(String(posts()[0]?.[1]?.body))).toMatchObject({
+    insurerId: 'i1',
+    amountMinor: 1250050,
+  });
+});
 
 it('parses Turkish money exactly, including explicit zero, and rejects ambiguous precision, negatives and unsafe minor totals', () => {
   for (const [input, expected] of [
@@ -209,14 +225,14 @@ it('saves only insurer and exact price by default, verifies the operation and re
   expect(f.fetcher.mock.calls.some(([url]) => String(url).endsWith('/revisions/rev-new'))).toBe(
     true,
   );
-  expect(f.risk).toHaveBeenLastCalledWith({ dirty: false, unresolved: false });
+  await waitFor(() => expect(f.risk).toHaveBeenLastCalledWith({ dirty: false, unresolved: false }));
 });
 
 it('revises the selected current price with both versions and an explicit nonannual period, preserving the source identity', async () => {
   const f = setup({ existing: true });
   fireEvent.click(await screen.findByRole('button', { name: 'Fiyatı güncelle' }));
   fireEvent.change(screen.getByLabelText('Fiyat (zorunlu)'), { target: { value: '0' } });
-  fireEvent.click(screen.getByText('Koşul veya farklı teklif dönemi ekle (isteğe bağlı)'));
+  fireEvent.click(screen.getByText('Fiyat ayrıntıları'));
   fireEvent.change(screen.getByLabelText('Kısa koşul notu'), {
     target: { value: '  Kısa dönem.  ' },
   });
@@ -263,6 +279,10 @@ it('loads bounded history only on demand and keeps legacy QuoteVersion rows outs
     ).toBe(true),
   );
   expect(f.posts()).toHaveLength(0);
+  fireEvent.click(screen.getByRole('button', { name: 'Geçmişi kapat' }));
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Fiyat geçmişi' })),
+  );
 });
 
 it('keeps uncertain writes frozen with the same body and key and uses GET-only verification after accepted success', async () => {
@@ -317,14 +337,14 @@ it('preserves the entered amount on CAS conflict and requires explicit refresh b
 it('shows read-only prices without edit actions and rejects malformed DTO data without enabling writes', async () => {
   const f = setup({ existing: true, readonly: true });
   await screen.findByText('Anadolu Sigorta');
-  expect(screen.queryByRole('button', { name: 'Şirket fiyatı ekle' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Fiyat gir' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Fiyatı güncelle' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Fiyat geçmişi' })).toBeTruthy();
   expect(f.posts()).toHaveLength(0);
   cleanup();
   setup({ malformed: true });
   await screen.findByText('Şirket fiyatları okunamadı. Kayıtlar değiştirilmedi.');
-  expect(screen.queryByRole('button', { name: 'Şirket fiyatı ekle' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Fiyat gir' })).toBeNull();
   expect(screen.queryByText('Anadolu Sigorta')).toBeNull();
 });
 

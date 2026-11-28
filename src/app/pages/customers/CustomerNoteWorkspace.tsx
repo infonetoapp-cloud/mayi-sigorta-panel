@@ -11,14 +11,17 @@ export function CustomerNoteWorkspace({
   customerId,
   archived,
   visible,
+  onSaved,
 }: {
   customerId: string;
   archived: boolean;
   visible: boolean;
+  onSaved?: () => void;
 }) {
   const navigate = useNavigate();
   const route = useLocation();
-  const listKey: unknown = route.state?.listPositionKey;
+  const listKey: unknown =
+    route.state?.customerProfileListPositionKey ?? route.state?.listPositionKey;
   const risk = useRef({ dirty: false, unresolved: false });
   const [leave, setLeave] = useState<(() => void) | null>(null);
   const [message, setMessage] = useState('');
@@ -150,6 +153,8 @@ export function CustomerNoteWorkspace({
           customerId={customerId}
           archived={archived}
           presentation="page"
+          composerOnly
+          onSaved={onSaved}
           getCsrfToken={getCsrfToken}
           invalidateCsrfToken={invalidateCsrfToken}
           onRiskChange={(value) => {

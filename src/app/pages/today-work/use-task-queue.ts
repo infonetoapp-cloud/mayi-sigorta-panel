@@ -239,7 +239,7 @@ export function useTaskQueue(owner: boolean, bookmark?: WorkBookmark) {
       ),
       saved?.queue ?? view,
       false,
-      saved?.taskId,
+      saved?.returnFocus === 'closed-task' ? undefined : saved?.taskId,
     );
     return cancel;
   }, [base, view, owner, restorePages, cancel]);
@@ -375,9 +375,14 @@ export function useTaskQueue(owner: boolean, bookmark?: WorkBookmark) {
       }));
       setView(next);
     },
-    refresh() {
+    refresh(reloadLoadedPages = false) {
+      const urls = reloadLoadedPages
+        ? [...new Set(pages.current.values())]
+            .filter((url) => url.startsWith(base + '&'))
+            .slice(0, 9)
+        : [];
       cancel();
-      void load(base, view, false);
+      void restorePages([base, ...urls], view, false);
     },
     retry() {
       if (failure)

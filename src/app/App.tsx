@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { getCsrfToken, invalidateCsrfToken } from './csrf';
 export { getCsrfToken, invalidateCsrfToken } from './csrf';
+import { parseAppError, type AppErrorInfo } from './auth-errors';
+export { parseAppError, type AppErrorInfo } from './auth-errors';
 import { APP_NAME } from '../shared/constants';
 import type {
   CustomerDto,
@@ -232,13 +234,6 @@ const STYLES = {
   },
 };
 
-export interface AppErrorInfo {
-  readonly message: string;
-  readonly isRetryable: boolean;
-  readonly category:
-    'FORBIDDEN' | 'NOT_FOUND' | 'CONFLICT' | 'DUPLICATE' | 'VALIDATION' | 'SERVER_OR_NETWORK';
-}
-
 interface MutationRequestSnapshot {
   readonly url: string;
   readonly body: string;
@@ -248,94 +243,6 @@ interface MutationRequestSnapshot {
 interface ContactMutationAttempt {
   readonly kind: 'add' | 'set-primary' | 'deactivate';
   readonly request: MutationRequestSnapshot;
-}
-
-export function parseAppError(
-  status: number | undefined,
-  errorObj?: { code?: string; message?: string } | null,
-  _rawError?: unknown,
-): AppErrorInfo {
-  if (status === undefined || status === 0) {
-    return {
-      message:
-        'Sunucuya bağlanılamadı veya ağ bağlantısı hatası oluştu. Lütfen bağlantınızı kontrol ediniz.',
-      isRetryable: true,
-      category: 'SERVER_OR_NETWORK',
-    };
-  }
-
-  if (status === 401) {
-    invalidateCsrfToken();
-    document.dispatchEvent(new Event('mayi-session-ended'));
-    return {
-      message: 'Oturum sona erdi. Yeniden giriş yapın.',
-      isRetryable: false,
-      category: 'FORBIDDEN',
-    };
-  }
-
-  const csrfFailureCodes = new Set([
-    'MISSING_CSRF_TOKEN',
-    'MALFORMED_TOKEN',
-    'INVALID_SIGNATURE',
-    'SUBJECT_MISMATCH',
-    'EXPIRED_TOKEN',
-  ]);
-  if (status === 403 && errorObj?.code && csrfFailureCodes.has(errorObj.code)) {
-    invalidateCsrfToken();
-    return {
-      message:
-        'Güvenlik oturumu yenilenmeli. Aynı işlemi güvenli biçimde yeniden denemek için Tekrar Dene seçeneğini kullanınız.',
-      isRetryable: true,
-      category: 'SERVER_OR_NETWORK',
-    };
-  }
-
-  if (status === 403) {
-    return {
-      message: 'Bu işlem için yetkiniz bulunmamaktadır veya erişim reddedildi.',
-      isRetryable: false,
-      category: 'FORBIDDEN',
-    };
-  }
-
-  if (status === 409) {
-    if (errorObj?.code === 'DUPLICATE_EXTERNAL_REFERENCE') {
-      return {
-        message: 'Bu harici referans zaten mevcut.',
-        isRetryable: false,
-        category: 'DUPLICATE',
-      };
-    }
-    return {
-      message:
-        'Veri başka bir işlem tarafından güncellenmiş veya işlem çakışması tespit edildi. Lütfen sayfayı yenileyip güncel durumu kontrol ediniz.',
-      isRetryable: false,
-      category: 'CONFLICT',
-    };
-  }
-
-  if (status === 404) {
-    return {
-      message: 'Kayıt kullanılamıyor veya bu kaydı görme yetkiniz bulunmuyor.',
-      isRetryable: false,
-      category: 'NOT_FOUND',
-    };
-  }
-
-  if (status >= 400 && status < 500) {
-    return {
-      message: 'Girdi doğrulama hatası: Geçersiz veya eksik veri sağlandı.',
-      isRetryable: false,
-      category: 'VALIDATION',
-    };
-  }
-
-  return {
-    message: 'Sunucuda geçici bir hata oluştu. Lütfen daha sonra tekrar deneyiniz.',
-    isRetryable: true,
-    category: 'SERVER_OR_NETWORK',
-  };
 }
 
 export const App: React.FC<{

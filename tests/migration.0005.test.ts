@@ -2,10 +2,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { createHash } from 'node:crypto';
 import { execSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import miniflare from 'miniflare';
+import { historicalMigrationHash } from './support/migration-evidence';
 
 const { Miniflare, convertV4MiniflareOptions } = miniflare;
 const rootDir = resolve(__dirname, '..');
@@ -45,12 +45,10 @@ describe('M2-T02 Migration 0005 & Database Invariant Verification', () => {
   });
 
   // 1. Historical migrations 0000-0004 are strictly unchanged
-  it('verifies historical 0000-0004 migrations are unchanged (exact SHA-256 hash preservation)', () => {
+  it('preserves the canonical SHA-256 of historical 0000-0004 migrations', () => {
     for (const [filename, expectedHash] of Object.entries(HISTORICAL_HASHES)) {
       const filePath = resolve(rootDir, 'db/migrations', filename);
-      const content = readFileSync(filePath);
-      const actualHash = createHash('sha256').update(content).digest('hex');
-      expect(actualHash).toBe(expectedHash);
+      expect(historicalMigrationHash(filePath), filename).toBe(expectedHash);
     }
   });
 

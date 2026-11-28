@@ -236,7 +236,7 @@ async function companyWalkthrough(page, mark) {
         firstName,
         lastName: 'Yetkili',
         role: 'Finans',
-        isPrimary: false,
+        isPrimary: firstName === 'Birinci',
       }),
     );
   const catalogs = await read(page, '/api/catalogs/selectable');
@@ -269,13 +269,16 @@ async function companyWalkthrough(page, mark) {
   }
   await row.click();
   await open(page, 'NOTE');
-  assert.equal(await page.getByLabel('Şirket yetkilisi', { exact: true }).inputValue(), '');
-  await page.getByLabel('Şirket yetkilisi', { exact: true }).selectOption(contacts[1].id);
+  assert.equal(
+    await page.getByLabel('İrtibat kişisi', { exact: true }).inputValue(),
+    contacts[0].id,
+  );
+  await page.getByLabel('İrtibat kişisi', { exact: true }).selectOption(contacts[1].id);
   await page.getByLabel('İç not', { exact: true }).fill('Sentetik şirket notu');
   await page.getByRole('button', { name: 'İletişim kaydını kaydet', exact: true }).click();
   await saved(page);
   await open(page, 'NOTE');
-  await page.getByLabel('Şirket yetkilisi', { exact: true }).selectOption(contacts[1].id);
+  await page.getByLabel('İrtibat kişisi', { exact: true }).selectOption(contacts[1].id);
   await page.getByLabel('İç not', { exact: true }).fill('Korunan şirket taslağı');
   const occurrence = await page
     .getByLabel('Gerçekleşme zamanı (İstanbul)', { exact: true })
@@ -291,7 +294,7 @@ async function companyWalkthrough(page, mark) {
     .getByLabel('Güncel bilgileri inceledim, taslağı yeniden göndermek istiyorum', { exact: true })
     .waitFor();
   assert.equal(
-    await page.getByLabel('Şirket yetkilisi', { exact: true }).inputValue(),
+    await page.getByLabel('İrtibat kişisi', { exact: true }).inputValue(),
     contacts[1].id,
   );
   assert.equal(
@@ -302,7 +305,7 @@ async function companyWalkthrough(page, mark) {
     await page.getByLabel('Gerçekleşme zamanı (İstanbul)', { exact: true }).inputValue(),
     occurrence,
   );
-  await page.getByLabel('Şirket yetkilisi', { exact: true }).selectOption(contacts[0].id);
+  await page.getByLabel('İrtibat kişisi', { exact: true }).selectOption(contacts[0].id);
   await page
     .getByLabel('Güncel bilgileri inceledim, taslağı yeniden göndermek istiyorum', { exact: true })
     .check();

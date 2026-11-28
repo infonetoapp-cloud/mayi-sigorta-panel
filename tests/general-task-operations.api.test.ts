@@ -523,3 +523,57 @@ it('enforces HEALTH on policy-linked GENERAL Tasks and rechecks live authority i
       .first(),
   ).toBeNull();
 });
+
+it('returns only the earliest task visible to the worker for the exact customer', async () => {
+  const nextId = 'private-task-profile';
+  await f.db
+    .prepare(
+      "INSERT INTO customers(id,agency_id,type,display_name,first_name,last_name,assignee_membership_id) VALUES(?,'agency-auth-test','INDIVIDUAL','Genel Takip','Genel','Takip','membership-general-owner')",
+    )
+    .bind(nextId)
+    .run();
+  const insert = f.db.prepare(
+    "INSERT INTO tasks(id,agency_id,customer_id,kind,title,due_at,assignee_membership_id,actor_kind,created_by_user_id,created_by_membership_id) VALUES(?,'agency-auth-test',?,'GENERAL',?,?,?,'USER','general-owner','membership-general-owner')",
+  );
+  await f.db.batch([
+    insert.bind(
+      'profile-other-customer',
+      customerId,
+      'Aynı adlı müşteri',
+      '2000-01-01T09:00:00.000Z',
+      'membership-general-staff',
+    ),
+    insert.bind(
+      'profile-private',
+      nextId,
+      'Başka çalışanın özel işi',
+      '2000-01-02T09:00:00.000Z',
+      'membership-general-owner',
+    ),
+  ]);
+  const url = '/api/tasks/next?customerId=' + nextId;
+  const foreign = await f.request(url, 'GET', cookies['general-foreign']);
+  expect(foreign.status).toBe(200);
+  expect(await foreign.json()).toMatchObject({ data: { task: null } });
+  const staffCookie = (await f.session('general-staff')).cookie;
+  const privateTask = await f.request(url, 'GET', staffCookie);
+  expect(privateTask.status).toBe(200);
+  expect(await privateTask.json()).toMatchObject({ data: { task: null } });
+  await insert
+    .bind(
+      'profile-visible',
+      nextId,
+      'Kendi takip işi',
+      '2000-01-03T09:00:00.000Z',
+      'membership-general-staff',
+    )
+    .run();
+  const staff = await f.request(url, 'GET', staffCookie);
+  expect(staff.status).toBe(200);
+  expect(await staff.json()).toMatchObject({
+    data: { task: { taskId: 'profile-visible', title: 'Kendi takip işi', kind: 'GENERAL' } },
+  });
+  const owner = await f.request(url, 'GET', cookies['general-owner']);
+  expect(owner.status).toBe(200);
+  expect(await owner.json()).toMatchObject({ data: { task: { taskId: 'profile-private' } } });
+});

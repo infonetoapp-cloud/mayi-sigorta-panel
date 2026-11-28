@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { AuthenticatedUserContext } from '../auth/identity';
-import { evaluateAuthorization } from '../auth/authorization';
+import { evaluateRenewalBrowseRead, type RenewalReadAuthorization } from '../auth/authorization';
 import { activeMembership, RenewalCommandError } from './commands';
 import { computePayloadHash } from '../mutations/canonical';
 import { isCanonicalDateOnly } from '../policies/validation';
@@ -52,7 +52,11 @@ interface Row {
   details_json: string | null;
 }
 /** Common records only. Never joins, filters by, returns or guesses another employee's Task. */
-async function selection(context: AuthenticatedUserContext, db: D1Database) {
+async function selection(
+  context: AuthenticatedUserContext,
+  db: D1Database,
+  renewalRead?: RenewalReadAuthorization,
+) {
   const active = activeMembership(context),
     where = [
       'r.agency_id=?',
@@ -71,21 +75,16 @@ async function selection(context: AuthenticatedUserContext, db: D1Database) {
     active.permissionVersion,
     context.identityId,
   ];
+  const authorization = await evaluateRenewalBrowseRead(db, context, active.agencyId, renewalRead);
+  if (!authorization) throw new RenewalCommandError('FORBIDDEN', 403);
   const scopes: Record<string, string> = {};
-  for (const action of ['customer.read', 'policy.read', 'renewal.read'] as const) {
-    const permission = await evaluateAuthorization(db, {
-      context,
-      action,
-      resource: { agencyId: active.agencyId, isCollection: true },
-    });
-    if (permission.decision !== 'ALLOW' || !permission.effectiveScope)
-      throw new RenewalCommandError('FORBIDDEN', 403);
-    scopes[action] = permission.effectiveScope;
+  for (const [action, scope] of authorization.scopes) {
+    scopes[action] = scope;
     where.push(
       "(m.type='OWNER' OR EXISTS(SELECT 1 FROM membership_permissions x WHERE x.membership_id=m.id AND x.permission_code=? AND x.scope=?))",
     );
-    values.push(action, permission.effectiveScope);
-    if (permission.effectiveScope === 'ASSIGNED')
+    values.push(action, scope);
+    if (scope === 'ASSIGNED')
       where.push(
         action === 'customer.read'
           ? 'c.assignee_membership_id=m.id'
@@ -94,11 +93,7 @@ async function selection(context: AuthenticatedUserContext, db: D1Database) {
             : '(r.assignee_membership_id=m.id OR c.assignee_membership_id=m.id)',
       );
   }
-  const health = await evaluateAuthorization(db, {
-    context,
-    action: 'policy.health.read',
-    resource: { agencyId: active.agencyId, isCollection: true },
-  });
+  const { health } = authorization;
   if (health.decision !== 'ALLOW') where.push("b.data_classification='GENERAL'");
   else {
     where.push(
@@ -223,9 +218,10 @@ export async function readRenewal(
   context: AuthenticatedUserContext,
   db: D1Database,
   id: string,
+  renewalRead?: RenewalReadAuthorization,
 ): Promise<RenewalBrowseDetail> {
   if (!key.safeParse(id).success) throw new RenewalCommandError('NOT_FOUND', 404);
-  const { where, values } = await selection(context, db);
+  const { where, values } = await selection(context, db, renewalRead);
   where.push('r.id=?');
   values.push(id);
   const row = await db

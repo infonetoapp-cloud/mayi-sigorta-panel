@@ -50,8 +50,12 @@ import {
 } from './engagement';
 import { correctWonPolicyPremium, correctWonPolicyPremiumSchema } from './won-premium-correction';
 import { renewalBrowseQuery, browseRenewals, readRenewal } from './browsing';
-import { listTodayTasks } from '../tasks/service';
-import { TaskForbiddenError, TaskNotFoundError } from '../tasks/errors';
+import { readRenewalConversation, readRenewalTaskContext } from './conversation';
+import {
+  TaskForbiddenError,
+  TaskNotFoundError,
+  TaskReplayNotAuthorizedError,
+} from '../tasks/errors';
 
 type RenewalRouteEnv = { Bindings: Env };
 
@@ -1105,30 +1109,12 @@ export function registerRenewalCommandRoutes(
     const auth = await authenticateAndResolve(c);
     if ('error' in auth) return auth.error;
     try {
-      if (new URL(c.req.url).search) return fail(c, 400, 'VALIDATION_ERROR', 'Geçersiz istek.');
+      const search = new URL(c.req.url).search;
+      const planOnly = search === '?plan=true';
+      if (search && !planOnly) return fail(c, 400, 'VALIDATION_ERROR', 'Geçersiz istek.');
       const renewal = await readRenewal(auth.context, c.env.DB, c.req.param('id'));
-      if (!renewal.isOpen || renewal.parentArchived || renewal.policy.status !== 'ACTIVE')
-        return c.json({ success: true, data: null });
-      const membership = auth.context.memberships[0]!;
-      const task = await c.env.DB.prepare(
-        "SELECT id FROM tasks WHERE agency_id=? AND renewal_id=? AND customer_id=? AND kind='RENEWAL_FOLLOWUP' AND status='OPEN' LIMIT 2",
-      )
-        .bind(membership.agencyId, renewal.id, renewal.customer.id)
-        .all<{ id: string }>();
-      if (task.results.length === 0) return c.json({ success: true, data: null });
-      if (task.results.length !== 1)
-        return fail(c, 404, 'NOT_FOUND', 'İşlem için uygun takip bulunamadı.');
-      const page = await listTodayTasks(
-        auth.context,
-        c.env.DB,
-        { limit: 1, unified: 'true' },
-        task.results[0]!.id,
-      );
-      const current = page.items.find(
-        (t) => t.taskId === task.results[0]!.id && t.renewalId === renewal.id,
-      );
-      if (!current) return fail(c, 404, 'NOT_FOUND', 'İşlem için uygun takip bulunamadı.');
-      return c.json({ success: true, data: current });
+      const data = await readRenewalTaskContext(auth.context, c.env.DB, renewal, planOnly);
+      return c.json({ success: true, data });
     } catch (error) {
       if (!(
         error instanceof RenewalCommandError ||
@@ -1142,6 +1128,25 @@ export function registerRenewalCommandRoutes(
         'NOT_FOUND',
         'İşlem için uygun takip bulunamadı veya bu takibe erişiminiz yok.',
       );
+    }
+  });
+  app.get(`${API_PREFIX}/renewals/:id/conversation`, async (c) => {
+    c.header('Cache-Control', 'private, no-store');
+    const auth = await authenticateAndResolve(c);
+    if ('error' in auth) return auth.error;
+    if (new URL(c.req.url).search) return fail(c, 400, 'VALIDATION_ERROR', 'Geçersiz istek.');
+    try {
+      const data = await readRenewalConversation(auth.context, c.env.DB, c.req.param('id'));
+      return c.json({ success: true, data });
+    } catch (error) {
+      if (error instanceof RenewalCommandError)
+        return fail(
+          c,
+          error.status,
+          error.code,
+          'Yenileme kullanılamıyor veya bu kayda erişiminiz yok.',
+        );
+      return fail(c, 500, 'INTERNAL_ERROR', 'Görüşme bilgileri okunamadı.');
     }
   });
   app.get(`${API_PREFIX}/renewals/:id`, async (c) => {
@@ -1253,6 +1258,12 @@ export function registerRenewalCommandRoutes(
         result.replayed ? 200 : result.status,
       );
     } catch (error) {
+      if (
+        error instanceof TaskForbiddenError ||
+        error instanceof TaskNotFoundError ||
+        error instanceof TaskReplayNotAuthorizedError
+      )
+        return fail(c, 404, 'NOT_FOUND', 'İşlem için uygun takip bulunamadı.');
       if (error instanceof RenewalCommandError) {
         const message =
           error.status === 403

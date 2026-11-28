@@ -180,16 +180,22 @@ it('refuses another quote history without inventing an empty or complete history
   await screen.findByRole('button', { name: 'Geçmişi yeniden yükle' });
   expect(screen.queryByText(/23 fiyat kaydı/)).toBeNull();
 });
-it('pages current summaries explicitly and disables page changes while a price draft is open', async () => {
+it('hides pagination while editing a price draft and restores it when the draft is closed', async () => {
   const f = fixture();
   fireEvent.click(await screen.findByRole('button', { name: 'Diğer teklifler' }));
   await waitFor(() =>
     expect(f.mock.calls.some(([u]) => String(u).includes('cursor=list-next'))).toBe(true),
   );
+  const firstPage = await screen.findByRole('button', { name: 'İlk teklif sayfası' });
+  expect(firstPage.hasAttribute('disabled')).toBe(false);
   fireEvent.click(await screen.findByRole('button', { name: 'Teklif 1 için revizyon' }));
   await screen.findByRole('form', { name: 'Teklif revizyon formu' });
-  expect(screen.getByRole('button', { name: 'İlk teklif sayfası' }).hasAttribute('disabled')).toBe(
-    true,
+  expect(firstPage.hasAttribute('disabled')).toBe(true);
+  expect(screen.queryByRole('button', { name: 'İlk teklif sayfası' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Teklif belgelerine dön' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'İlk teklif sayfası' }));
+  await waitFor(() =>
+    expect(f.mock.calls.filter(([u]) => u === '/api/renewals/r/quotes')).toHaveLength(2),
   );
 });
 it('verifies a saved revision using its exact quote/version/operation instead of scanning the current page', async () => {

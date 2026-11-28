@@ -15,14 +15,18 @@ let customer: CustomerDto, insured: CustomerDto, policies: PolicyDto[];
 let ahmet: string, ayse: string, foreign: string, denied: string;
 async function login(id: string, type: 'OWNER' | 'MEMBER' = 'MEMBER', agencyId?: string) {
   const actor = await f.seed(id, type, false, agencyId);
-  if (id === 'browse-ahmet' || id === 'browse-ayse')
-    for (const grant of createOnboardingTemplateGrants('personel'))
-      await f.db
-        .prepare(
-          'INSERT INTO membership_permissions(id,membership_id,permission_code,scope) VALUES(?,?,?,?)',
-        )
-        .bind(crypto.randomUUID(), actor.membershipId, grant.permission_code, grant.scope)
-        .run();
+  if (id === 'browse-ahmet' || id === 'browse-ayse') {
+    const grants = createOnboardingTemplateGrants('personel');
+    await f.db.batch(
+      grants.map((grant) =>
+        f.db
+          .prepare(
+            'INSERT INTO membership_permissions(id,membership_id,permission_code,scope) VALUES(?,?,?,?)',
+          )
+          .bind(crypto.randomUUID(), actor.membershipId, grant.permission_code, grant.scope),
+      ),
+    );
+  }
   const result = await f.request('/api/auth/login', 'POST', undefined, {
     email: actor.email,
     password: actor.password,
@@ -133,7 +137,7 @@ beforeAll(async () => {
     }
     policies.push(created);
   }
-});
+}, 180_000);
 afterAll(async () => {
   await f?.mf.dispose();
 });

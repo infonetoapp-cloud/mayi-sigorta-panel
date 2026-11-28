@@ -1,17 +1,115 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TodayTaskDto } from '../../../shared/types';
 import { Button } from '../../components/ui/button';
 import { readCustomerResource, useCustomerResource } from '../customers/customer-resource';
 import { RenewalOutcomesSection } from '../today-work/RenewalOutcomesSection';
 import { TaskOperationsSection, type TaskOperationRisk } from '../today-work/TaskOperationsSection';
 import { RenewalSalesCaseAction } from '../sales/SalesCases';
+import { renewalFollowupContextFor } from '../today-work/task-queue-read-schema';
+
+function OpenRenewalFollowup({
+  task,
+  read,
+  canOperate,
+  onRisk,
+  onApplied,
+}: Pick<
+  React.ComponentProps<typeof TaskOperationsSection>,
+  'read' | 'canOperate' | 'onRisk' | 'onApplied'
+> & {
+  task: TodayTaskDto;
+}) {
+  const [editor, setEditor] = useState<'reschedule' | 'cancel' | null>(null);
+  const recordName = [task.customerDisplayName, task.policyNumber].filter(Boolean).join(' · ');
+  const [editRisk, setEditRisk] = useState<TaskOperationRisk>({ dirty: false, unresolved: false });
+  const dateTrigger = useRef<HTMLButtonElement>(null);
+  const cancelTrigger = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef<typeof editor>(null);
+  const updateRisk = useCallback(
+    (risk: TaskOperationRisk) => {
+      setEditRisk((previous) =>
+        previous.dirty === risk.dirty && previous.unresolved === risk.unresolved ? previous : risk,
+      );
+      onRisk(risk);
+    },
+    [onRisk],
+  );
+  function closeEditor() {
+    restoreFocus.current = editor;
+    updateRisk({ dirty: false, unresolved: false });
+    setEditor(null);
+  }
+  useEffect(() => {
+    if (!editor && restoreFocus.current) {
+      (restoreFocus.current === 'reschedule' ? dateTrigger : cancelTrigger).current?.focus();
+      restoreFocus.current = null;
+    }
+  }, [editor]);
+  if (editor)
+    return (
+      <div className="customer-history-plan renewal-reschedule">
+        <TaskOperationsSection
+          recordName={recordName}
+          followupOnly
+          historyAction={editor}
+          task={task}
+          read={read}
+          canOperate={canOperate}
+          onRisk={updateRisk}
+          onDismissPlan={closeEditor}
+          onApplied={(message) => {
+            closeEditor();
+            onApplied(message);
+          }}
+        />
+      </div>
+    );
+  return (
+    <>
+      <div className="renewal-followup-actions">
+        <Button
+          ref={dateTrigger}
+          variant="outline"
+          disabled={editRisk.dirty || editRisk.unresolved}
+          onClick={() => {
+            if (canOperate()) setEditor('reschedule');
+          }}
+        >
+          Takip zamanını değiştir
+        </Button>
+        <Button
+          ref={cancelTrigger}
+          variant="outline"
+          disabled={editRisk.dirty || editRisk.unresolved}
+          onClick={() => {
+            if (canOperate()) setEditor('cancel');
+          }}
+        >
+          Takibi iptal et
+        </Button>
+      </div>
+      <TaskOperationsSection
+        recordName={recordName}
+        allowCompleteOnly
+        task={task}
+        read={read}
+        canOperate={canOperate}
+        onRisk={updateRisk}
+        onApplied={onApplied}
+      />
+    </>
+  );
+}
+
 export function RenewalActionWorkspace({
   renewalId,
+  showFollowup,
   onRisk,
   canOperate,
   onApplied,
 }: {
   renewalId: string;
+  showFollowup: boolean;
   onRisk: (risk: TaskOperationRisk) => void;
   canOperate: () => boolean;
   onApplied: (message: string) => void;
@@ -58,6 +156,11 @@ export function RenewalActionWorkspace({
     [onRisk],
   );
   const task = record.data?.renewalId === renewalId ? record.data : null;
+  const planUrl = url + '?plan=true';
+  const planning = useCustomerResource<TodayTaskDto | null>(
+    record.data === null && !record.error ? planUrl : null,
+  );
+  const previousTask = planning.data?.renewalId === renewalId ? planning.data : null;
   const applied = (m: string) => {
     risks.current = {
       outcome: { dirty: false, unresolved: false },
@@ -70,7 +173,7 @@ export function RenewalActionWorkspace({
     onApplied(m);
   };
   return (
-    <section aria-label="Poliçelendirme ve takip">
+    <section aria-label={showFollowup ? 'Takip işlemleri' : 'Yenileme sonucu'}>
       {message && <p role="status">{message}</p>}
       {record.loading && <p role="status">İşlem bilgileri yükleniyor…</p>}
       {record.error && (
@@ -84,43 +187,84 @@ export function RenewalActionWorkspace({
           </Button>
         </div>
       )}
-      {!record.loading && !record.error && !task && (
-        <p>İşlem yapılabilecek açık takip bulunmuyor.</p>
+      {!record.loading && !record.error && !task && !planning.loading && !previousTask && (
+        <p>Açık takip bulunmuyor.</p>
       )}
-      {task && (
-        <div key={task.taskId}>
-          <RenewalOutcomesSection
-            cycleEnabled
-            task={task}
-            read={async (signal) => {
-              const fresh = await readCustomerResource<TodayTaskDto | null>(url, signal);
+      {planning.error && (
+        <Button variant="outline" onClick={planning.reload}>
+          Takip planlama durumunu yeniden oku
+        </Button>
+      )}
+      {previousTask && !task && (
+        <div hidden={!showFollowup}>
+          <TaskOperationsSection
+            key={'plan:' + previousTask.taskId}
+            followupOnly
+            planOnly
+            recordName={[previousTask.customerDisplayName, previousTask.policyNumber]
+              .filter(Boolean)
+              .join(' · ')}
+            task={previousTask}
+            read={async (signal, plannedTaskId) => {
+              const fresh = await readCustomerResource<TodayTaskDto | null>(
+                plannedTaskId ? url : planUrl,
+                signal,
+              );
               return {
-                current: fresh?.taskId === task.taskId ? fresh : undefined,
+                current:
+                  fresh?.taskId === (plannedTaskId ?? previousTask.taskId) ? fresh : undefined,
                 apply: record.reload,
               };
             }}
-            canOperate={() =>
-              canOperate() &&
-              !risks.current.followup.dirty &&
-              !risks.current.followup.unresolved &&
-              !risks.current.admission.unresolved
-            }
-            onRisk={outcomeRisk}
+            canOperate={canOperate}
+            onRisk={followupRisk}
             onApplied={applied}
           />
-          <details className="issue-followup">
-            <summary>Poliçelendirilmedi — takipte bırak</summary>
-            <p>
-              Evrak, müşteri dönüşü veya fiyat revizyonu bekleniyorsa yenilemeyi kapatmayın. Nedeni
-              ve sonraki takip zamanını kaydedin.
-            </p>
-            <TaskOperationsSection
-              followupOnly
+        </div>
+      )}
+      {task && (
+        <div key={task.taskId}>
+          <div hidden={showFollowup}>
+            <RenewalOutcomesSection
+              cycleEnabled
               task={task}
               read={async (signal) => {
                 const fresh = await readCustomerResource<TodayTaskDto | null>(url, signal);
                 return {
                   current: fresh?.taskId === task.taskId ? fresh : undefined,
+                  apply: record.reload,
+                };
+              }}
+              canOperate={() =>
+                canOperate() &&
+                !risks.current.followup.dirty &&
+                !risks.current.followup.unresolved &&
+                !risks.current.admission.unresolved
+              }
+              onRisk={outcomeRisk}
+              onApplied={applied}
+            />
+            <RenewalSalesCaseAction
+              task={task}
+              canOperate={() =>
+                canOperate() &&
+                !risks.current.outcome.dirty &&
+                !risks.current.outcome.unresolved &&
+                !risks.current.followup.dirty &&
+                !risks.current.followup.unresolved
+              }
+              onRisk={admissionRisk}
+            />
+          </div>
+          <div hidden={!showFollowup}>
+            <OpenRenewalFollowup
+              task={task}
+              read={async (signal, resultTaskId) => {
+                const fresh = await readCustomerResource<TodayTaskDto | null>(url, signal);
+                const context = renewalFollowupContextFor(renewalId).parse(fresh);
+                return {
+                  current: fresh?.taskId === (resultTaskId ?? task.taskId) ? fresh : undefined,
+                  cancellationContext: { openTaskId: context?.taskId ?? null },
                   apply: record.reload,
                 };
               }}
@@ -133,18 +277,7 @@ export function RenewalActionWorkspace({
               onRisk={followupRisk}
               onApplied={applied}
             />
-          </details>
-          <RenewalSalesCaseAction
-            task={task}
-            canOperate={() =>
-              canOperate() &&
-              !risks.current.outcome.dirty &&
-              !risks.current.outcome.unresolved &&
-              !risks.current.followup.dirty &&
-              !risks.current.followup.unresolved
-            }
-            onRisk={admissionRisk}
-          />
+          </div>
         </div>
       )}
     </section>

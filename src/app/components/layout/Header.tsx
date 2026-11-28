@@ -1,14 +1,16 @@
-import { Menu } from 'lucide-react';
+import { ChevronRight, Menu } from 'lucide-react';
 import type { RefObject } from 'react';
 import { Button } from '../ui/button';
 export function Header({
   mobileOpen,
   toggleRef,
   onToggle,
+  section,
 }: {
   mobileOpen: boolean;
   toggleRef: RefObject<HTMLButtonElement | null>;
   onToggle: () => void;
+  section: string;
 }) {
   return (
     <header className="app-header">
@@ -25,8 +27,17 @@ export function Header({
         >
           <Menu />
         </Button>
-        <span className="header-workspace">
-          Mayı Sigorta <span>/ Çalışma alanı</span>
+        <img
+          className="header-brand"
+          src="/brand/mayi-logo-footer-white.png"
+          alt="Mayı Sigorta"
+          width={420}
+          height={175}
+        />
+        <span className="header-workspace" aria-label="Bulunduğunuz bölüm">
+          <span>Çalışma alanı</span>
+          <ChevronRight size={14} aria-hidden="true" />
+          <strong>{section}</strong>
         </span>
       </div>
     </header>

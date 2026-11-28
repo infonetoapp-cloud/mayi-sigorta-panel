@@ -272,12 +272,12 @@ try {
         row.checks.push('complete-named-paginated-history-and-exact-Task-A-return');
         stage = user.id + ':' + width + ':note-regression';
         await page.getByRole('link', { name: 'Müşteri profilini aç', exact: true }).click();
-        await page.getByRole('link', { name: 'Müşteri notları', exact: true }).click();
+        await page.getByRole('link', { name: 'Not ekle', exact: true }).click();
         const note = page.getByLabel('Yeni müşteri notu', { exact: true });
         const draft = '  Sentetik Phase2 ' + user.id + ' ' + width + '\nİkinci satır  ';
         await note.fill(draft);
         const handle = await note.elementHandle();
-        await page.getByRole('link', { name: 'Genel bilgiler', exact: true }).click();
+        await page.getByRole('link', { name: 'Geçmiş', exact: true }).click();
         await page.goBack();
         await note.waitFor();
         assert.equal(await note.inputValue(), draft);

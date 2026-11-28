@@ -336,6 +336,12 @@ export interface CustomerNotesPage {
   readonly canCreate: boolean;
 }
 
+export interface PrimaryContactSummary {
+  readonly displayName: string;
+  readonly role: string | null;
+  readonly phone: string | null;
+}
+
 export interface TodayTaskDto {
   readonly kind?: 'RENEWAL_FOLLOWUP';
   readonly taskId: string;
@@ -344,6 +350,7 @@ export interface TodayTaskDto {
   readonly customerDisplayName: string;
   readonly customerEmail: string | null;
   readonly customerPhone: string | null;
+  readonly primaryContact?: PrimaryContactSummary;
   readonly policyId: string | null;
   readonly policyNumber: string | null;
   readonly policyEndDate: string | null;
@@ -405,13 +412,42 @@ export interface RenewalTaskAssignmentDto {
   readonly updatedAt: string;
 }
 
-export interface RenewalTaskReplacementCompletionDto {
+export interface RenewalTaskCompletionDto {
   readonly renewalId: string;
   readonly completedTaskId: string;
-  readonly replacementTaskId: string;
-  readonly replacementDueAt: string;
   readonly completedTaskVersion: number;
-  readonly replacementTaskVersion: number;
   readonly renewalVersion: number;
   readonly completedAt: string;
+}
+
+export interface RenewalTaskCancellationDto {
+  readonly renewalId: string;
+  readonly taskId: string;
+  readonly taskVersion: number;
+  readonly renewalVersion: number;
+  readonly cancelledAt: string;
+}
+
+export interface RenewalTaskReplacementCompletionDto extends RenewalTaskCompletionDto {
+  readonly replacementTaskId: string;
+  readonly replacementDueAt: string;
+  readonly replacementTaskVersion: number;
+}
+
+export interface RenewalTaskPlanDto {
+  readonly renewalId: string;
+  readonly taskId: string;
+  readonly dueAt: string;
+  readonly taskVersion: number;
+  readonly renewalVersion: number;
+  readonly plannedAt: string;
+}
+
+export interface RenewalTaskScheduleDto {
+  readonly renewalId: string;
+  readonly taskId: string;
+  readonly dueAt: string;
+  readonly taskVersion: number;
+  readonly renewalVersion: number;
+  readonly updatedAt: string;
 }

@@ -129,9 +129,10 @@ it('opens a renewal case through the existing renewal workspace without reading 
       </Routes>
     </MemoryRouter>,
   );
-  expect((await screen.findByRole('link', { name: 'Yenilemeye git' })).getAttribute('href')).toBe(
-    '/renewals/r1',
-  );
+  fireEvent.click(await screen.findByRole('button', { name: 'Diğer işlemler' }));
+  expect(
+    (await screen.findByRole('link', { name: 'Yenileme detayını aç' })).getAttribute('href'),
+  ).toBe('/renewals/r1');
   expect(screen.queryByRole('button', { name: 'Takip zamanını değiştir' })).toBeNull();
   expect(fetcher.mock.calls.every(([input]) => !String(input).endsWith('/task'))).toBe(true);
 });

@@ -1,11 +1,14 @@
 import { Component, lazy, Suspense, type ReactNode } from 'react';
+import { ArrowRight, CircleAlert, FileQuestion, ShieldAlert } from 'lucide-react';
 import { Link, Navigate, Route, Routes, useNavigate } from 'react-router';
 import type { AuthSessionDto } from './AuthShell';
 import type { TabType } from './App';
 import { AppShell } from './components/layout/AppShell';
-import { PageHeader } from './components/layout/PageContainer';
+import { PageHeader, WorkspaceFeedback } from './components/layout/PageContainer';
 import { navigation } from './components/layout/navigation';
+import { BackLink } from './components/layout/BackLink';
 import { Button } from './components/ui/button';
+import { TaskStatisticsPanel } from './components/TaskStatisticsPanel';
 import { WorkNavigationProvider } from './pages/today-work/work-navigation';
 import { CustomerListContextProvider } from './pages/customers/customer-list-context';
 import { workspacePageImports } from './workspace-page-imports';
@@ -43,13 +46,18 @@ class PageBoundary extends Component<
   }
   render() {
     return this.state.failed ? (
-      <section role="alert">
-        <h1>Sayfa yüklenemedi</h1>
-        <p>Bağlantınızı kontrol edip sayfayı yeniden yükleyin.</p>
+      <WorkspaceFeedback
+        icon={CircleAlert}
+        title="Kayıtlar açılamadı"
+        description="Bağlantınızı kontrol edip yeniden deneyin."
+        alert
+      >
         <Button asChild>
-          <a href="">Yeniden yükle</a>
+          <a href="">
+            <ArrowRight aria-hidden="true" size={17} /> Yeniden dene
+          </a>
         </Button>
-      </section>
+      </WorkspaceFeedback>
     ) : (
       this.props.children
     );
@@ -57,21 +65,24 @@ class PageBoundary extends Component<
 }
 function DeniedPage() {
   return (
-    <>
-      <PageHeader
-        title="Bu sayfaya erişiminiz yok"
-        description="Bu bölüm yalnız acente sahibi tarafından kullanılabilir."
-      />
-      <Button asChild variant="outline">
-        <Link to="/">Genel Bakış'a dön</Link>
+    <WorkspaceFeedback
+      icon={ShieldAlert}
+      title="Erişim izni gerekli"
+      description="Bu bölümü yalnız acente sahibi açabilir."
+    >
+      <Button asChild>
+        <Link to="/">
+          <ArrowRight aria-hidden="true" size={17} /> Genel Bakış’a dön
+        </Link>
       </Button>
-    </>
+    </WorkspaceFeedback>
   );
 }
 function PasswordPage({ renderPassword }: { renderPassword: (done: () => void) => ReactNode }) {
   const navigate = useNavigate();
   return (
     <>
+      <BackLink to="/">Genel Bakış’a dön</BackLink>
       {renderPassword(() => {
         void navigate('/');
       })}
@@ -145,14 +156,11 @@ export function AuthenticatedApp({
             <Route
               path="/"
               element={
-                <>
-                  <PageHeader title="Genel Bakış" />
-                  <PageBoundary resetKey="overview">
-                    <Suspense fallback={<p role="status">Genel bakış yükleniyor…</p>}>
-                      <OverviewPage owner={session.isOwner} />
-                    </Suspense>
-                  </PageBoundary>
-                </>
+                <PageBoundary resetKey="overview">
+                  <Suspense fallback={<p role="status">Genel bakış yükleniyor…</p>}>
+                    <OverviewPage owner={session.isOwner} />
+                  </Suspense>
+                </PageBoundary>
               }
             />
             <Route
@@ -265,10 +273,7 @@ export function AuthenticatedApp({
             {navigation
               .filter(
                 (item) =>
-                  item.path !== '/' &&
-                  item.path !== '/customers' &&
-                  item.path !== '/policies' &&
-                  item.path !== '/today-work',
+                  item.path !== '/' && item.path !== '/customers' && item.path !== '/policies',
               )
               .map((item) => (
                 <Route
@@ -279,7 +284,9 @@ export function AuthenticatedApp({
                       <DeniedPage />
                     ) : (
                       <>
-                        <PageHeader title={item.label} description={item.description} />
+                        {item.path !== '/personnel' && item.path !== '/catalogs' && (
+                          <PageHeader title={item.label} description={item.description} />
+                        )}
                         <PageBoundary resetKey={item.path}>
                           <Suspense fallback={<p role="status">Sayfa yükleniyor…</p>}>
                             {item.path === '/personnel' ? (
@@ -313,17 +320,33 @@ export function AuthenticatedApp({
               element={<PasswordPage renderPassword={renderPassword} />}
             />
             <Route
+              path="/workload"
+              element={
+                session.isOwner ? (
+                  <>
+                    <BackLink to="/">Genel Bakış’a dön</BackLink>
+                    <PageHeader title="İş yükü özeti" />
+                    <TaskStatisticsPanel refreshKey={0} standalone />
+                  </>
+                ) : (
+                  <DeniedPage />
+                )
+              }
+            />
+            <Route
               path="*"
               element={
-                <>
-                  <PageHeader
-                    title="Sayfa bulunamadı"
-                    description="Bu bağlantı artık geçerli olmayabilir."
-                  />
-                  <Button asChild variant="outline">
-                    <Link to="/">Genel Bakış'a dön</Link>
+                <WorkspaceFeedback
+                  icon={FileQuestion}
+                  title="Sayfa bulunamadı"
+                  description="Bu bağlantı artık geçerli olmayabilir."
+                >
+                  <Button asChild>
+                    <Link to="/">
+                      <ArrowRight aria-hidden="true" size={17} /> Genel Bakış’a dön
+                    </Link>
                   </Button>
-                </>
+                </WorkspaceFeedback>
               }
             />
           </Routes>

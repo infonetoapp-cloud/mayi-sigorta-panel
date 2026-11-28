@@ -4,15 +4,15 @@ export async function verifyPolicyAppend(page, id, index) {
     async (id) => (await (await globalThis.fetch('/api/policies/' + id)).json()).data,
     id,
   );
-  await page.getByRole('link', { name: 'Zeyiller', exact: true }).click();
+  await page.getByRole('link', { name: 'Zeyiller (poliçe değişiklikleri)', exact: true }).click();
   for (const [n, value] of ['12.34', '-0.50', '0', null].entries()) {
     await page.getByRole('button', { name: 'Zeyil ekle', exact: true }).click();
-    await page.getByLabel('Dış zeyil referansı', { exact: true }).fill(`ZEYL-${index}-${n}`);
+    await page.getByLabel('Zeyil numarası', { exact: true }).fill(`ZEYL-${index}-${n}`);
     await page.getByLabel('Geçerlilik tarihi', { exact: true }).fill('2027-05-01');
     await page.getByLabel('Açıklama', { exact: true }).fill('Sentetik tarihsel zeyil');
     if (value !== null) {
       await page.getByLabel('Prim farkı', { exact: true }).fill(value);
-      await page.getByLabel('ISO para birimi', { exact: true }).fill('TRY');
+      await page.getByLabel('Para birimi (ör. TRY)', { exact: true }).fill('TRY');
     }
     for (const width of [1440, 768, 360]) {
       await page.setViewportSize({ width, height: 900 });
@@ -78,7 +78,7 @@ export async function verifyPolicyAppend(page, id, index) {
     if (!index && n === 0) {
       await page.getByRole('button', { name: 'Güncel kayıtları karşılaştır', exact: true }).click();
       assert.equal(
-        await page.getByLabel('Dış zeyil referansı', { exact: true }).inputValue(),
+        await page.getByLabel('Zeyil numarası', { exact: true }).inputValue(),
         `ZEYL-${index}-${n}`,
       );
       await page.getByRole('button', { name: 'Karşılaştırdım, kaydet', exact: true }).click();
@@ -111,10 +111,11 @@ export async function verifyPolicyAppend(page, id, index) {
     amended.rows.map((r) => r.premiumDifferenceMinor),
     [1234, -50, 0, null],
   );
-  await page.getByRole('link', { name: 'Dış referanslar', exact: true }).click();
-  await page.getByRole('button', { name: 'Dış referans ekle', exact: true }).click();
-  await page.getByLabel('Kaynak ad alanı', { exact: true }).fill('synthetic');
-  await page.getByLabel('Dış anahtar', { exact: true }).fill('REF-' + index);
+  await page.getByText('Diğer işlemler', { exact: true }).click();
+  await page.getByRole('link', { name: 'Harici kayıt numaraları', exact: true }).click();
+  await page.getByRole('button', { name: 'Harici kayıt numarası ekle', exact: true }).click();
+  await page.getByLabel('Kaynak adı', { exact: true }).fill('synthetic');
+  await page.getByLabel('O sistemdeki kayıt numarası', { exact: true }).fill('REF-' + index);
   const attempts = [];
   let lost = false;
   await page.route('**/api/policies/' + id + '/external-references', async (route) => {
@@ -144,26 +145,25 @@ export async function verifyPolicyAppend(page, id, index) {
       true,
     );
   }
-  await page.getByRole('button', { name: 'Referansı kaydet', exact: true }).click();
+  await page.getByRole('button', { name: 'Kayıt numarasını kaydet', exact: true }).click();
   if (!index)
     await page.getByRole('button', { name: 'Aynı işlemi yeniden dene', exact: true }).click();
-  await page.getByText('Dış referans eklendi.', { exact: true }).waitFor();
+  await page.getByText('Harici kayıt numarası eklendi.', { exact: true }).waitFor();
   if (!index) {
     assert.equal(attempts.length, 2);
     assert.deepEqual(attempts[0], attempts[1]);
   }
   await page.unroute('**/api/policies/' + id + '/external-references');
-  await page.getByRole('button', { name: 'Dış referans ekle', exact: true }).click();
-  await page.getByLabel('Kaynak ad alanı', { exact: true }).fill('synthetic');
-  await page.getByLabel('Dış anahtar', { exact: true }).fill('REF-' + index);
-  await page.getByRole('button', { name: 'Referansı kaydet', exact: true }).click();
+  await page.getByRole('button', { name: 'Harici kayıt numarası ekle', exact: true }).click();
+  await page.getByLabel('Kaynak adı', { exact: true }).fill('synthetic');
+  await page.getByLabel('O sistemdeki kayıt numarası', { exact: true }).fill('REF-' + index);
+  await page.getByRole('button', { name: 'Kayıt numarasını kaydet', exact: true }).click();
   await page.getByRole('button', { name: 'Güncel kayıtları karşılaştır', exact: true }).click();
   await page.getByRole('button', { name: 'Karşılaştırdım, kaydet', exact: true }).click();
   await page
-    .getByText(
-      'Bu kaynak ve dış anahtar güncel listede zaten mevcut. İkinci kayıt gönderilmedi; taslağı düzeltin veya vazgeçin.',
-      { exact: true },
-    )
+    .getByText('Bu kaynak ve kayıt numarası listede zaten var. Numarayı düzeltin veya vazgeçin.', {
+      exact: true,
+    })
     .waitFor();
   await page.getByRole('button', { name: 'Vazgeç', exact: true }).click();
   assert.equal(
@@ -177,7 +177,7 @@ export async function verifyPolicyAppend(page, id, index) {
   );
   await page.reload();
   await page.getByText('REF-' + index, { exact: true }).waitFor();
-  await page.getByRole('link', { name: 'Zeyiller', exact: true }).click();
+  await page.getByRole('link', { name: 'Zeyiller (poliçe değişiklikleri)', exact: true }).click();
   await page.getByText('ZEYL-' + index + '-0', { exact: true }).waitFor();
   await page.goBack();
   await page.getByText('REF-' + index, { exact: true }).waitFor();

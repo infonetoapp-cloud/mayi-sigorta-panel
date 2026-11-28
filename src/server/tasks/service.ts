@@ -1,4 +1,8 @@
-import { evaluateAuthorization, type EffectiveScope } from '../auth/authorization';
+import {
+  evaluateAuthorization,
+  type EffectiveScope,
+  type RenewalReadAuthorization,
+} from '../auth/authorization';
 import { generalTaskSelect } from './general';
 import { literalTurkishSearch } from '../db/literal-search';
 import { computePayloadHash } from '../mutations/canonical';
@@ -12,9 +16,15 @@ import type {
   UnifiedTodayTasksResponseData as TodayTasksResponseData,
 } from '../../shared/types';
 import {
+  executeRenewalTaskCompletion,
+  executeRenewalTaskCancellation,
+  executeRenewalTaskPlan,
+  executeRenewalTaskReschedule,
+  executeRenewalTaskRestore,
   executeRenewalTaskAssignment,
   lookupRenewalTaskAssignmentReplay,
 } from '../mutations/internal/renewal-task-executor';
+import { renewalPlanMemberGrants, renewalPlanSource } from './renewal-plan-source';
 import {
   executeRenewalTaskReplacementCompletion,
   lookupRenewalTaskCompletionReplay,
@@ -22,6 +32,9 @@ import {
 import {
   renewalTaskAssignSchema,
   renewalTaskCompleteSchema,
+  renewalTaskCompleteOnlySchema,
+  renewalTaskFinishSchema,
+  renewalTaskRescheduleSchema,
   type TodayTasksQuery,
 } from './validation';
 import {
@@ -64,12 +77,16 @@ interface TodayTaskRow {
   customer_display_name: string;
   customer_email: string | null;
   customer_phone: string | null;
+  primary_contact_name: string | null;
+  primary_contact_role: string | null;
+  primary_contact_phone: string | null;
 }
 
 interface RenewalTaskScopeRow {
   agency_id: string;
   renewal_id: string;
   task_id: string;
+  due_at: string;
   task_assignee_membership_id: string | null;
   task_status: 'OPEN' | 'COMPLETED';
   task_version: number;
@@ -107,7 +124,7 @@ async function loadOpenPrimaryTaskForRenewal(
 ): Promise<RenewalTaskScopeRow | null> {
   return db
     .prepare(
-      `SELECT t.agency_id,t.renewal_id,t.id AS task_id,
+      `SELECT t.agency_id,t.renewal_id,t.id AS task_id,t.due_at,
           t.assignee_membership_id AS task_assignee_membership_id,t.status AS task_status,
           t.version AS task_version,r.assignee_membership_id AS renewal_assignee_membership_id,
           p.assignee_membership_id AS policy_assignee_membership_id,
@@ -138,7 +155,7 @@ async function loadPrimaryTaskForCompletion(
 ): Promise<RenewalTaskScopeRow | null> {
   return db
     .prepare(
-      `SELECT t.agency_id,t.renewal_id,t.id AS task_id,
+      `SELECT t.agency_id,t.renewal_id,t.id AS task_id,t.due_at,
           t.assignee_membership_id AS task_assignee_membership_id,t.status AS task_status,
           t.version AS task_version,r.assignee_membership_id AS renewal_assignee_membership_id,
           p.assignee_membership_id AS policy_assignee_membership_id,
@@ -302,6 +319,8 @@ const needsReassignmentSql = `t.assignee_membership_id IS NOT NULL AND EXISTS(
 async function loadTaskPage(input: {
   readonly canReadRenewals: boolean;
   readonly exactTaskId?: string;
+  readonly planOnly?: boolean;
+  readonly customerId?: string;
   readonly context: AuthenticatedUserContext;
   readonly db: D1Database;
   readonly active: ReturnType<typeof activeMembership>;
@@ -324,7 +343,7 @@ async function loadTaskPage(input: {
     input.canReadRenewals ? '1=1' : '1=0',
     't.agency_id=?',
     "t.kind='RENEWAL_FOLLOWUP'",
-    "t.status='OPEN'",
+    input.planOnly ? "t.status='COMPLETED'" : "t.status='OPEN'",
     't.assignee_membership_id IS r.assignee_membership_id',
     "r.state NOT IN ('WON','LOST','VOIDED')",
     'r.closed_at IS NULL',
@@ -405,11 +424,26 @@ async function loadTaskPage(input: {
     where.push('t.id=?');
     values.push(input.exactTaskId);
   }
+  if (input.planOnly) {
+    where.push(renewalPlanSource('t'));
+    if (input.active.type !== 'OWNER')
+      where.push(renewalPlanMemberGrants('t.assignee_membership_id'));
+  }
+  if (input.customerId !== undefined) {
+    where.push('t.customer_id=?');
+    values.push(input.customerId);
+  }
   if (input.cursor) {
     where.push('(t.due_at>? OR (t.due_at=? AND t.id>?))');
     values.push(input.cursor.dueAt, input.cursor.dueAt, input.cursor.taskId);
   }
-  const general = generalTaskSelect(input.context, input.queue, input.cursor, input.exactTaskId);
+  const general = generalTaskSelect(
+    input.context,
+    input.queue,
+    input.cursor,
+    input.exactTaskId,
+    input.customerId,
+  );
   const statement = input.db
     .prepare(
       `SELECT * FROM (SELECT t.id AS task_id,t.agency_id,t.customer_id,t.renewal_id,t.title AS task_title,
@@ -431,7 +465,9 @@ async function loadTaskPage(input: {
             ELSE 0
           END AS can_read_policy,
           c.display_name AS customer_display_name,COALESCE(cc.email,c.email) AS customer_email,
-          COALESCE(cc.phone,c.phone) AS customer_phone,'RENEWAL_FOLLOWUP' AS task_kind,NULL AS case_id
+          COALESCE(NULLIF(TRIM(cc.phone),''),c.phone) AS customer_phone,'RENEWAL_FOLLOWUP' AS task_kind,NULL AS case_id,
+          cc.first_name||' '||cc.last_name AS primary_contact_name,
+          cc.role AS primary_contact_role,cc.phone AS primary_contact_phone
        FROM tasks t
        JOIN renewal_opportunities r ON r.agency_id=t.agency_id AND r.id=t.renewal_id
        JOIN policies p ON p.agency_id=r.agency_id AND p.id=r.expiring_policy_id
@@ -439,7 +475,7 @@ async function loadTaskPage(input: {
        JOIN insurance_branches b ON b.agency_id=p.agency_id AND b.id=p.branch_id
        JOIN insurers i ON i.agency_id=p.agency_id AND i.id=p.insurer_id
        LEFT JOIN company_contacts cc ON cc.agency_id=c.agency_id AND cc.customer_id=c.id
-         AND cc.status='ACTIVE' AND cc.is_primary=1
+         AND c.type='COMPANY' AND cc.status='ACTIVE' AND cc.is_primary=1
        WHERE ${where.join(' AND ')}
        UNION ALL ${general.sql})
        ${input.search ? `WHERE ${input.search.predicate}` : ''}
@@ -451,10 +487,9 @@ async function loadTaskPage(input: {
       ...(input.search ? [input.search.needle] : []),
       input.limit + 1,
     );
-  // The exact-context read uses the request-bound batch's live session assertion.
-  // Ordinary queue semantics are unchanged; no portfolio scan or alternate-ID lookup.
+  // Targeted reads use the request-bound batch's live session assertion.
   const result =
-    input.exactTaskId === undefined
+    input.exactTaskId === undefined && input.customerId === undefined
       ? await statement.all<TodayTaskRow>()
       : (await input.db.batch<TodayTaskRow>([statement]))[0]!;
   if (!result.success || !Array.isArray(result.results)) {
@@ -524,6 +559,13 @@ function toDto(
     customerDisplayName: row.customer_display_name,
     customerEmail: row.customer_email,
     customerPhone: row.customer_phone,
+    ...(row.primary_contact_name && {
+      primaryContact: {
+        displayName: row.primary_contact_name,
+        role: row.primary_contact_role,
+        phone: row.primary_contact_phone,
+      },
+    }),
     policyId: row.can_read_policy === 1 ? row.policy_id : null,
     policyNumber: row.can_read_policy === 1 ? row.policy_number : null,
     policyEndDate: row.can_read_policy === 1 ? row.policy_end_date : null,
@@ -552,41 +594,36 @@ function toDto(
 export async function listTodayTasks(
   context: AuthenticatedUserContext,
   db: D1Database,
-  query: TodayTasksQuery,
+  query: TodayTasksQuery & { readonly customerId?: string; readonly planOnly?: boolean },
   exactTaskId?: string,
+  renewalReadAuthorization?: RenewalReadAuthorization,
 ): Promise<TodayTasksResponseData> {
   const active = activeMembership(context);
   const collectionResource = { agencyId: active.agencyId, isCollection: true };
-  const renewalDecision = await evaluateAuthorization(db, {
-    context,
-    action: 'renewal.read',
-    resource: collectionResource,
-  });
-  const policyDecision = await evaluateAuthorization(db, {
-    context,
-    action: 'policy.read',
-    resource: collectionResource,
-  });
+  const read: RenewalReadAuthorization =
+    renewalReadAuthorization ??
+    ((action, resource) => evaluateAuthorization(db, { context, action, resource }));
+  const renewalDecision = await read('renewal.read', collectionResource);
+  const policyDecision = await read('policy.read', collectionResource);
   const canReadRenewals =
     renewalDecision.decision === 'ALLOW' && policyDecision.decision === 'ALLOW';
   // Fallback scope only shapes an empty renewal branch; it grants no rows.
   const renewalRead = { effectiveScope: renewalDecision.effectiveScope ?? 'AGENCY' };
-  const customerRead = await authorize(db, context, 'customer.read', collectionResource);
+  const customerRead = await read('customer.read', collectionResource);
+  if (customerRead.decision !== 'ALLOW' || !customerRead.effectiveScope)
+    throw new TaskForbiddenError();
   const policyRead = { effectiveScope: policyDecision.effectiveScope ?? 'AGENCY' };
-  const policyHealthRead = await evaluateAuthorization(db, {
-    context,
-    action: 'policy.health.read',
-    resource: collectionResource,
-  });
+  const policyHealthRead = await read('policy.health.read', collectionResource);
   const policyHealthReadScope =
     policyHealthRead.decision === 'ALLOW' &&
     (policyHealthRead.effectiveScope === 'ASSIGNED' || policyHealthRead.effectiveScope === 'AGENCY')
       ? policyHealthRead.effectiveScope
       : null;
-  const taskRead = await authorize(db, context, 'task.read', {
+  const taskRead = await read('task.read', {
     ...collectionResource,
     parentReadAuthorized: true,
   });
+  if (taskRead.decision !== 'ALLOW' || !taskRead.effectiveScope) throw new TaskForbiddenError();
   const taskAssign = await evaluateAuthorization(db, {
     context,
     action: 'task.assign',
@@ -653,6 +690,8 @@ export async function listTodayTasks(
   const pageInput = {
     canReadRenewals,
     exactTaskId,
+    planOnly: query.planOnly,
+    customerId: query.customerId,
     context,
     db,
     active,
@@ -852,6 +891,170 @@ export async function completeRenewalTaskWithReplacement(
     expectedTaskVersion: parsed.expectedTaskVersion,
     replacementDueAt: parsed.replacementDueAt,
   });
+  const input = await authorizeRenewalTaskReplacement(
+    context,
+    db,
+    renewalId,
+    taskId,
+    parsed,
+    idempotencyKey,
+    replay?.replacementTaskId,
+  );
+  const result = await executeRenewalTaskReplacementCompletion(input);
+  if (result.replayed)
+    await authorizeRenewalTaskReplacementReplay(
+      context,
+      db,
+      renewalId,
+      result.data.replacementTaskId,
+    );
+  return result;
+}
+
+export async function finishRenewalTask(
+  context: AuthenticatedUserContext,
+  db: D1Database,
+  renewalId: string,
+  taskId: string,
+  raw: unknown,
+  idempotencyKey: string,
+) {
+  const parsed = renewalTaskFinishSchema.parse(raw);
+  if ('planOnly' in parsed) {
+    const source = await authorizeRenewalTaskReplacement(
+      context,
+      db,
+      renewalId,
+      taskId,
+      parsed,
+      idempotencyKey,
+    );
+    return executeRenewalTaskPlan(source);
+  }
+  if ('replacementDueAt' in parsed)
+    return completeRenewalTaskWithReplacement(
+      context,
+      db,
+      renewalId,
+      taskId,
+      parsed,
+      idempotencyKey,
+    );
+  const source = await authorizeRenewalTaskCompletionSource(
+    context,
+    db,
+    renewalId,
+    taskId,
+    parsed,
+    idempotencyKey,
+    false,
+  );
+  return executeRenewalTaskCompletion(source);
+}
+
+export async function rescheduleRenewalTask(
+  context: AuthenticatedUserContext,
+  db: D1Database,
+  renewalId: string,
+  taskId: string,
+  raw: unknown,
+  idempotencyKey: string,
+) {
+  const parsed = renewalTaskRescheduleSchema.parse(raw);
+  const source = await authorizeRenewalTaskCompletionSource(
+    context,
+    db,
+    renewalId,
+    taskId,
+    parsed,
+    idempotencyKey,
+    false,
+  );
+  return executeRenewalTaskReschedule(source, parsed.dueAt);
+}
+
+export async function cancelRenewalTask(
+  context: AuthenticatedUserContext,
+  db: D1Database,
+  renewalId: string,
+  taskId: string,
+  raw: unknown,
+  idempotencyKey: string,
+) {
+  const parsed = renewalTaskCompleteOnlySchema.parse(raw);
+  const source = await authorizeRenewalTaskCompletionSource(
+    context,
+    db,
+    renewalId,
+    taskId,
+    parsed,
+    idempotencyKey,
+    false,
+  );
+  return executeRenewalTaskCancellation(source);
+}
+
+export async function restoreRenewalTask(
+  context: AuthenticatedUserContext,
+  db: D1Database,
+  renewalId: string,
+  taskId: string,
+  raw: unknown,
+  idempotencyKey: string,
+) {
+  const parsed = renewalTaskCompleteOnlySchema.parse(raw);
+  const source = await authorizeRenewalTaskCompletionSource(
+    context,
+    db,
+    renewalId,
+    taskId,
+    parsed,
+    idempotencyKey,
+    false,
+  );
+  return executeRenewalTaskRestore(source, source.taskDueAt);
+}
+
+export async function authorizeRenewalTaskReplacement(
+  context: AuthenticatedUserContext,
+  db: D1Database,
+  renewalId: string,
+  taskId: string,
+  parsed: import('./validation').RenewalTaskCompleteInput,
+  idempotencyKey: string,
+  replayTaskId?: string,
+): Promise<
+  import('../mutations/internal/renewal-task-executor').ExecuteRenewalTaskReplacementCompletionInput
+> {
+  const source = await authorizeRenewalTaskCompletionSource(
+    context,
+    db,
+    renewalId,
+    taskId,
+    parsed,
+    idempotencyKey,
+    true,
+    !!replayTaskId,
+  );
+  return {
+    ...source,
+    replacementTaskId: replayTaskId ?? crypto.randomUUID(),
+    replacementDueAt: parsed.replacementDueAt,
+    followupReason: parsed.followupReason,
+  };
+}
+
+async function authorizeRenewalTaskCompletionSource(
+  context: AuthenticatedUserContext,
+  db: D1Database,
+  renewalId: string,
+  taskId: string,
+  parsed: { expectedRenewalVersion: number; expectedTaskVersion: number },
+  idempotencyKey: string,
+  requireCreate: boolean,
+  replay = false,
+) {
+  const active = activeMembership(context);
   const row = await loadPrimaryTaskForCompletion(db, active.agencyId, renewalId, taskId);
   if (!row) {
     if (replay) throw new TaskReplayNotAuthorizedError();
@@ -864,12 +1067,14 @@ export async function completeRenewalTaskWithReplacement(
   const renewalRead = await authorize(db, context, 'renewal.read', parent);
   const taskRead = await authorize(db, context, 'task.read', task);
   const taskUpdate = await authorize(db, context, 'task.update', task);
-  const taskCreate = await evaluateAuthorization(db, {
-    context,
-    action: 'task.create',
-    resource: task,
-  });
-  if (taskCreate.decision !== 'ALLOW') throw new TaskForbiddenError();
+  if (requireCreate) {
+    const taskCreate = await evaluateAuthorization(db, {
+      context,
+      action: 'task.create',
+      resource: task,
+    });
+    if (taskCreate.decision !== 'ALLOW') throw new TaskForbiddenError();
+  }
   if (
     (taskUpdate.effectiveScope !== 'AGENCY' && taskUpdate.effectiveScope !== 'ASSIGNED') ||
     (taskRead.effectiveScope !== 'AGENCY' && taskRead.effectiveScope !== 'ASSIGNED') ||
@@ -878,7 +1083,7 @@ export async function completeRenewalTaskWithReplacement(
     throw new TaskForbiddenError();
   }
 
-  const result = await executeRenewalTaskReplacementCompletion({
+  return {
     db,
     agencyId: active.agencyId,
     actorUserId: context.userId,
@@ -891,37 +1096,41 @@ export async function completeRenewalTaskWithReplacement(
     taskId,
     expectedRenewalVersion: parsed.expectedRenewalVersion,
     expectedTaskVersion: parsed.expectedTaskVersion,
-    replacementTaskId: replay?.replacementTaskId ?? crypto.randomUUID(),
-    replacementDueAt: parsed.replacementDueAt,
     replacementAssigneeMembershipId: row.renewal_assignee_membership_id,
-    followupReason: parsed.followupReason,
+    taskDueAt: row.due_at,
     taskUpdateScope: taskUpdate.effectiveScope,
     taskReadScope: taskRead.effectiveScope,
     renewalReadScope: renewalRead.effectiveScope,
-  });
-  if (result.replayed) {
-    const replacement = await loadPrimaryTaskForCompletion(
-      db,
-      active.agencyId,
-      renewalId,
-      result.data.replacementTaskId,
-    );
-    if (!replacement) throw new TaskReplayNotAuthorizedError();
-    try {
-      const replayParent = renewalResource(replacement);
-      await authorize(db, context, 'renewal.read', replayParent);
-      const replayTask = taskResource(replacement);
-      await authorize(db, context, 'task.read', replayTask);
-      const replayCreate = await evaluateAuthorization(db, {
-        context,
-        action: 'task.create',
-        resource: replayTask,
-      });
-      if (replayCreate.decision !== 'ALLOW') throw new TaskReplayNotAuthorizedError();
-    } catch (error) {
-      if (error instanceof TaskForbiddenError) throw new TaskReplayNotAuthorizedError();
-      throw error;
-    }
+  };
+}
+
+export async function authorizeRenewalTaskReplacementReplay(
+  context: AuthenticatedUserContext,
+  db: D1Database,
+  renewalId: string,
+  replacementTaskId: string,
+) {
+  const active = activeMembership(context);
+  const replacement = await loadPrimaryTaskForCompletion(
+    db,
+    active.agencyId,
+    renewalId,
+    replacementTaskId,
+  );
+  if (!replacement) throw new TaskReplayNotAuthorizedError();
+  try {
+    const replayParent = renewalResource(replacement);
+    await authorize(db, context, 'renewal.read', replayParent);
+    const replayTask = taskResource(replacement);
+    await authorize(db, context, 'task.read', replayTask);
+    const replayCreate = await evaluateAuthorization(db, {
+      context,
+      action: 'task.create',
+      resource: replayTask,
+    });
+    if (replayCreate.decision !== 'ALLOW') throw new TaskReplayNotAuthorizedError();
+  } catch (error) {
+    if (error instanceof TaskForbiddenError) throw new TaskReplayNotAuthorizedError();
+    throw error;
   }
-  return result;
 }

@@ -46,7 +46,7 @@ it('filters by employee identity or manual name on the server, preserving the re
   fireEvent.focus(select);
   await screen.findByRole('option', { name: 'Abdurrahman Işık' });
   fireEvent.change(select, { target: { value: 'employee-1' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Ara' }));
+  fireEvent.submit(screen.getByRole('form', { name: 'Müşteri filtreleri' }));
   await waitFor(() =>
     expect(
       fetcher.mock.calls.some(([url]) => url.includes('referenceMembershipId=employee-1')),
@@ -56,7 +56,7 @@ it('filters by employee identity or manual name on the server, preserving the re
   fireEvent.change(screen.getByLabelText('Referans kişinin adı soyadı'), {
     target: { value: 'Işık' },
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Ara' }));
+  fireEvent.submit(screen.getByRole('form', { name: 'Müşteri filtreleri' }));
   await waitFor(() =>
     expect(
       fetcher.mock.calls.some(

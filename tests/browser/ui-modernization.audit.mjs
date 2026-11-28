@@ -209,30 +209,29 @@ async function verifyOwnerWorkflow(page, role) {
   });
 }
 
-async function verifyCatalogDialog(page, role) {
-  stage = 'catalog-native-dialog';
+async function verifyCatalogEditor(page, role) {
+  stage = 'catalog-editor';
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(origin + '/catalogs');
-  const trigger = page.getByRole('button', { name: '+ Yeni Ekle', exact: true });
+  const trigger = page.getByRole('button', { name: 'Yeni kayıt ekle', exact: true });
   await trigger.click();
-  const dialog = page.locator('dialog.catalog-dialog:modal');
-  await dialog.waitFor();
-  const focusWithin = await dialog.evaluate((element) =>
+  const editor = page.getByRole('region', { name: 'Sigorta şirketi ekle', exact: true });
+  await editor.waitFor();
+  const focusWithin = await editor.evaluate((element) =>
     element.contains(globalThis.document.activeElement),
   );
   assert.ok(focusWithin);
-  await page.screenshot({ path: join(evidence, 'OWNER-catalog-dialog-390.png') });
-  await page.keyboard.press('Escape');
-  await dialog.waitFor({ state: 'hidden' });
-  assert.equal(
-    await trigger.evaluate((element) => element === globalThis.document.activeElement),
-    true,
+  await page.screenshot({ path: join(evidence, 'OWNER-catalog-editor-390.png') });
+  await editor.getByRole('button', { name: 'Katalog listesine dön', exact: true }).click();
+  await editor.waitFor({ state: 'hidden' });
+  await page.waitForFunction(
+    () => globalThis.document.activeElement?.getAttribute('data-panel-trigger') === 'new',
   );
   report.interactions.push({
     role,
-    screen: 'catalog-dialog',
+    screen: 'catalog-editor',
     focusWithin,
-    escapeRestoredFocus: true,
+    backRestoredFocus: true,
   });
 }
 
@@ -268,7 +267,6 @@ async function verifyPolicyWorkflow(page, role) {
     .waitFor();
   await page.goto(origin + '/policies');
   await page.getByLabel('Poliçe numarası', { exact: true }).fill(number);
-  await page.getByRole('button', { name: 'Filtrele', exact: true }).click();
   await page.getByRole('link', { name: number, exact: true }).waitFor();
   report.interactions.push({
     role,
@@ -376,7 +374,7 @@ try {
         process.exitCode = 1;
       }
       try {
-        if (phase === 'after') await verifyCatalogDialog(page, role);
+        if (phase === 'after') await verifyCatalogEditor(page, role);
       } catch (error) {
         report.gaps.push({ stage, type: error.name, description: error.message.split('\n')[0] });
         process.exitCode = 1;

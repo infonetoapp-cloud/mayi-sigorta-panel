@@ -47,15 +47,17 @@ it('OWNER reset submits the reasoned exact target/version without authority clai
   vi.stubGlobal('fetch', fetcher);
   render(<PersonnelPanel />);
   await screen.findByText('Sentetik personel');
+  fireEvent.click(screen.getByText('Diğer işlemler', { selector: 'summary' }));
   fireEvent.click(screen.getByRole('button', { name: 'Şifre sıfırla' }));
-  expect(
-    screen.getByText(/Şifre sıfırlama izinleri veya pasif üyeliği yeniden etkinleştirmez/),
-  ).toBeTruthy();
+  expect(screen.getByText('Geçici şifre oluşturulur. Hesap kapalı kalır.')).toBeTruthy();
   fireEvent.change(screen.getByLabelText('Gerekçe'), {
     target: { value: 'Sentetik kurtarma gerekçesi' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'İşlemi onayla' }));
-  await screen.findByText('synthetic-reset-display');
+  await screen.findByRole('heading', { name: 'Geçici şifre · yalnız bir kez' });
+  expect(screen.queryByText('synthetic-reset-display')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Şifreyi göster' }));
+  expect(screen.getByText('synthetic-reset-display')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Güvenli biçimde kapat' }));
   expect(screen.queryByText('synthetic-reset-display')).toBeNull();
 });
@@ -292,10 +294,15 @@ it('personnel create reauths then uses grant and command protocol with one-time 
     target: { value: 'new@example.invalid' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Onayla ve oluştur' }));
-  await screen.findByText('Devam etmek için şifrenizi tekrar girin');
+  await screen.findByText('Şifrenizi doğrulayın');
   fireEvent.change(screen.getByLabelText('Şifre'), { target: { value: 'synthetic own phrase' } });
   fireEvent.click(screen.getByRole('button', { name: 'Doğrula' }));
-  await screen.findByText('synthetic-one-time-display');
+  await screen.findByRole('heading', { name: 'Geçici şifre · yalnız bir kez' });
+  expect(screen.queryByText('synthetic-one-time-display')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Şifreyi göster' }));
+  expect(screen.getByText('synthetic-one-time-display')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Şifreyi gizle' }));
+  expect(screen.queryByText('synthetic-one-time-display')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Güvenli biçimde kapat' }));
   expect(screen.queryByText('synthetic-one-time-display')).toBeNull();
   expect(localStorage.length).toBe(0);

@@ -357,7 +357,7 @@ export async function quoteWalkthrough(page, index, mark, evidence) {
     await page.getByText(/Teklif geçmişine erişilemiyor/).waitFor();
     assert.equal(await page.locator('.quote-record').count(), 0);
     assert.equal(
-      await page.getByRole('button', { name: 'Yeni takip planını aç', exact: true }).count(),
+      await page.getByRole('button', { name: 'Takibi tamamla', exact: true }).count(),
       1,
     );
     assert.equal(

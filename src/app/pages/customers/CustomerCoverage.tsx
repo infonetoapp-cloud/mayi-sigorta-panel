@@ -31,29 +31,44 @@ export function CoverageBrief({ summary }: { summary?: CustomerCoverageSummary }
         )}
       </div>
       {summary.nearestExpiry && (
-        <span className="text-muted-foreground">
-          En yakın vade: {policyDate(summary.nearestExpiry.endDate)}
+        <span className="coverage-brief-expiry">
+          En yakın vade{' '}
+          <time dateTime={summary.nearestExpiry.endDate}>
+            {policyDate(summary.nearestExpiry.endDate)}
+          </time>
         </span>
       )}
     </div>
   );
 }
-export function CustomerCoverage({
-  customerId,
-  showAllLink,
-}: {
-  customerId: string;
-  showAllLink: boolean;
-}) {
-  const route = useLocation();
-  const state = useCustomerResource(
-    `/api/customers/${encodeURIComponent(customerId)}/coverage`,
+export function useCustomerCoverage(
+  customerId: string | null,
+  types: 'preview' | 'all' = 'preview',
+) {
+  return useCustomerResource(
+    customerId &&
+      `/api/customers/${encodeURIComponent(customerId)}/coverage${types === 'all' ? '?types=all' : ''}`,
     customerCoverageSchema,
   );
+}
+
+export function CustomerCoverage({
+  state,
+  showAllLink,
+  countsOnly = false,
+}: {
+  state: ReturnType<typeof useCustomerCoverage>;
+  showAllLink: boolean;
+  countsOnly?: boolean;
+}) {
+  const route = useLocation();
   const summary = state.data;
   return (
-    <section className="coverage-summary" aria-label="Sigorta özeti">
-      <h2>Sigorta özeti</h2>
+    <section
+      className={countsOnly ? 'coverage-summary customer-coverage-counts' : 'coverage-summary'}
+      aria-label="Sigorta özeti"
+    >
+      <h2 className={countsOnly ? 'sr-only' : undefined}>Sigorta özeti</h2>
       {state.loading && <p role="status">Poliçe özeti yükleniyor…</p>}
       {state.error && (
         <div role="alert">
@@ -73,7 +88,7 @@ export function CustomerCoverage({
             <>
               <div className="customer-coverage-key-facts">
                 <strong>{summary.activePolicyCount} yürürlükte poliçe</strong>
-                {summary.nearestExpiry && (
+                {!countsOnly && summary.nearestExpiry && (
                   <span>En yakın vade: {policyDate(summary.nearestExpiry.endDate)}</span>
                 )}
               </div>
@@ -93,7 +108,7 @@ export function CustomerCoverage({
                   </span>
                 )}
               </div>
-              {summary.policies.length > 0 && (
+              {!countsOnly && summary.policies.length > 0 && (
                 <ul className="coverage-policies">
                   {summary.policies.map((policy) => (
                     <li key={policy.policyId}>
@@ -122,9 +137,11 @@ export function CustomerCoverage({
                   <ArrowRight size={16} aria-hidden="true" />
                 </Link>
               )}
-              <p className="coverage-scope">
-                Görüntüleme yetkiniz olan kayıtlar · {policyDate(summary.asOfDate)}
-              </p>
+              {!countsOnly && (
+                <p className="coverage-scope">
+                  Görüntüleme yetkiniz olan kayıtlar · {policyDate(summary.asOfDate)}
+                </p>
+              )}
             </>
           )}
         </>

@@ -1,11 +1,14 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { ArrowRight, Plus, Search, SlidersHorizontal } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router';
 import { PageHeader } from '../../components/layout/PageContainer';
+import { RecordPagination } from '../../components/layout/OperationalNavigation';
+import { useListReturn } from '../../components/layout/use-list-return';
+import { scrollWorkspace } from '../../components/layout/workspace-scroll';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Card } from '../../components/ui/card';
 import { useCustomerResource } from '../customers/customer-resource';
-import { useListReturn } from '../../components/layout/use-list-return';
 import { policyListReadSchema } from './policy-read-schemas';
 import {
   storedPolicyDate,
@@ -14,323 +17,369 @@ import {
   PolicyPeriodBadge,
   PolicyReadNotice,
 } from './policy-display';
-const defaults = {
-  search: '',
-  searchMode: 'exact',
-  status: 'ACTIVE',
+
+const defaultFilters = {
+  searchMode: 'prefix',
   endFrom: '',
   endTo: '',
   sort: 'end_date_asc',
 };
-const viewLabels: Record<string, string> = {
-  ACTIVE: 'Aktif kayıtlar',
-  CANCELLED: 'İptal edilenler',
-  VOIDED: 'Geçersiz kayıtlar',
-  ALL: 'Tümü',
-};
+const views = [
+  ['ACTIVE', 'Aktif', 'Aktif kayıtlar'],
+  ['CANCELLED', 'İptal', 'İptal edilenler'],
+  ['VOIDED', 'Geçersiz', 'Geçersiz kayıtlar'],
+  ['ALL', 'Tümü', 'Tümü'],
+] as const;
+
 function filters(params: URLSearchParams) {
-  return Object.fromEntries(
-    Object.entries(defaults).map(([key, fallback]) => [key, params.get(key) ?? fallback]),
-  ) as typeof defaults;
+  return {
+    search: params.get('search') ?? '',
+    status: params.get('status') ?? 'ACTIVE',
+    advanced: {
+      // Existing links with a search and no mode use the API's exact match.
+      searchMode: params.get('searchMode') ?? (params.has('search') ? 'exact' : 'prefix'),
+      endFrom: params.get('endFrom') ?? '',
+      endTo: params.get('endTo') ?? '',
+      sort: params.get('sort') ?? defaultFilters.sort,
+    },
+  };
 }
-function requestUrl(params: URLSearchParams) {
+function requestUrl(applied: ReturnType<typeof filters>, cursor: string | null) {
   const query = new URLSearchParams({ pageSize: '20', includeLabels: 'true' });
-  for (const [key, value] of Object.entries(filters(params)))
-    if (value && !(key === 'status' && value === 'ALL')) query.set(key, value);
-  const cursor = params.get('cursor');
+  if (applied.search) {
+    query.set('search', applied.search);
+    query.set('searchMode', applied.advanced.searchMode);
+  }
+  if (applied.status !== 'ALL') query.set('status', applied.status);
+  if (applied.advanced.endFrom) query.set('endFrom', applied.advanced.endFrom);
+  if (applied.advanced.endTo) query.set('endTo', applied.advanced.endTo);
+  query.set('sort', applied.advanced.sort);
   if (cursor) query.set('cursor', cursor);
   return `/api/policies?${query}`;
 }
+function filterParams({ search, status, advanced }: ReturnType<typeof filters>) {
+  const next = new URLSearchParams();
+  if (search) next.set('search', search);
+  if (search || advanced.searchMode !== defaultFilters.searchMode)
+    next.set('searchMode', advanced.searchMode);
+  if (status !== 'ACTIVE') next.set('status', status);
+  if (advanced.endFrom) next.set('endFrom', advanced.endFrom);
+  if (advanced.endTo) next.set('endTo', advanced.endTo);
+  if (advanced.sort !== defaultFilters.sort) next.set('sort', advanced.sort);
+  return next;
+}
+
 export default function PolicyListPage() {
   const [params, setParams] = useSearchParams();
-  const applied = filters(params);
-  const signature = params.toString();
-  const [draft, setDraft] = useState(() => filters(params));
+  const applied = useMemo(() => filters(params), [params]);
+  const { search: appliedSearch, status, advanced: appliedFilters } = applied;
+  const { searchMode, endFrom, endTo, sort } = appliedFilters;
+  const [search, setSearch] = useState(appliedSearch);
+  const [draft, setDraft] = useState(appliedFilters);
   const [validation, setValidation] = useState('');
+  const searchInput = useRef<HTMLInputElement>(null);
+  useEffect(() => setSearch(appliedSearch), [appliedSearch]);
   useEffect(() => {
-    setDraft(filters(new URLSearchParams(signature)));
+    setDraft({ searchMode, endFrom, endTo, sort });
     setValidation('');
-  }, [signature]);
+  }, [searchMode, endFrom, endTo, sort]);
+
+  const searchTerm = search.trim();
+  const invalidSearch = !!searchTerm && !/[\p{L}\p{N}]/u.test(searchTerm.normalize('NFKC'));
+  const pending = searchTerm !== appliedSearch;
+  useEffect(() => {
+    if (!pending || invalidSearch) return;
+    const timer = setTimeout(() => {
+      setParams(filterParams({ ...applied, search: searchTerm }), { replace: true });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [applied, invalidSearch, pending, searchTerm, setParams]);
+
   const cursor = params.get('cursor');
-  const url = requestUrl(params);
-  const state = useCustomerResource(url, policyListReadSchema);
-  const { page, tableRegion, advanced, rememberPosition, listUrl, listPositionKey } = useListReturn(
-    !!state.data,
+  const resource = useCustomerResource(
+    pending || invalidSearch ? null : requestUrl(applied, cursor),
+    policyListReadSchema,
   );
-  function apply(next: URLSearchParams) {
-    setParams(next);
-    if (requestUrl(next) === url) state.reload();
-  }
-  function changeView(status: string) {
-    const next = new URLSearchParams(params);
-    next.set('status', status);
-    next.delete('cursor');
-    apply(next);
-  }
-  function submit(event: FormEvent) {
+  const { page, tableRegion, advanced, rememberPosition, listUrl, listPositionKey } = useListReturn(
+    !!resource.data,
+  );
+  const filterKeys = Object.keys(defaultFilters) as (keyof typeof defaultFilters)[];
+  const activeFilterCount = filterKeys.filter(
+    (key) => appliedFilters[key] !== defaultFilters[key],
+  ).length;
+  const hasDraftChanges = filterKeys.some((key) => draft[key] !== appliedFilters[key]);
+  function searchNow(event: FormEvent) {
     event.preventDefault();
+    if (invalidSearch) return;
+    if (pending || cursor) setParams(filterParams({ ...applied, search: searchTerm }));
+    else resource.reload();
+  }
+  function selectView(nextStatus: string) {
+    if (invalidSearch || (nextStatus === status && !cursor && !pending)) return;
+    setParams(filterParams({ ...applied, search: searchTerm, status: nextStatus }));
+  }
+  function applyFilters(event: FormEvent) {
+    event.preventDefault();
+    if (invalidSearch) return;
     if (draft.endFrom && draft.endTo && draft.endFrom > draft.endTo) {
-      setValidation('Bitiş başlangıcı, bitiş sonundan sonra olamaz.');
+      setValidation('İlk vade, son vadeden sonra olamaz.');
       return;
     }
     setValidation('');
-    const next = new URLSearchParams();
-    for (const [key, value] of Object.entries(draft)) if (value.trim()) next.set(key, value.trim());
-    apply(next);
+    setParams(filterParams({ ...applied, search: searchTerm, advanced: draft }));
   }
-  const input = (key: 'search' | 'endFrom' | 'endTo', label: string, type = 'text') => (
-    <div>
-      <label htmlFor={`policy-${key}`}>{label}</label>
-      <Input
-        id={`policy-${key}`}
-        type={type}
-        maxLength={key === 'search' ? 100 : undefined}
-        value={draft[key]}
-        onChange={(event) => setDraft((previous) => ({ ...previous, [key]: event.target.value }))}
-      />
-    </div>
-  );
+  function goToPage(nextCursor?: string) {
+    const next = new URLSearchParams(params);
+    if (nextCursor) next.set('cursor', nextCursor);
+    else next.delete('cursor');
+    setParams(next);
+    page.current?.querySelector<HTMLElement>('[data-page-title]')?.focus({ preventScroll: true });
+    scrollWorkspace(0);
+  }
+
   return (
-    <div className="customer-modern policy-modern" ref={page}>
+    <div className="customer-modern policy-modern policy-list-page" ref={page}>
       <PageHeader
         title="Poliçeler"
-        description="Acente poliçelerini ve yetkili olduğunuz tarihsel kayıtları inceleyin."
         action={
-          <div className="customer-form-actions">
-            <Button asChild>
-              <Link to="/policies/new">Yeni poliçe</Link>
-            </Button>
-          </div>
+          <Button asChild>
+            <Link to="/policies/new">
+              <Plus aria-hidden="true" /> Yeni poliçe
+            </Link>
+          </Button>
         }
       />
-      <div className="policy-list-views" role="group" aria-label="Poliçe görünümü">
-        {(
-          [
-            ['ACTIVE', 'Aktif kayıtlar'],
-            ['CANCELLED', 'İptal edilenler'],
-            ['ALL', 'Tümü'],
-          ] as const
-        ).map(([status, label]) => (
-          <Button
-            key={status}
-            variant="outline"
-            aria-pressed={applied.status === status}
-            onClick={() => changeView(status)}
-          >
-            {label}
-          </Button>
-        ))}
-      </div>
-      <Card className="customer-list-card">
-        <form
-          className="policy-filters customer-form-grid"
-          onSubmit={submit}
-          aria-label="Poliçe filtreleri"
-        >
-          {input('search', 'Poliçe numarası')}
-          <div className="customer-form-actions">
-            <Button type="submit">Filtrele</Button>
-            <Button
-              variant="ghost"
-              onClick={() => {
-                apply(new URLSearchParams());
-                setDraft(defaults);
-                setValidation('');
-              }}
-            >
-              Temizle
-            </Button>
+
+      <Card className="policy-list-toolbar">
+        <form role="search" aria-label="Poliçe araması" onSubmit={searchNow}>
+          <button type="submit" hidden>
+            Aramayı uygula
+          </button>
+          <label htmlFor="policy-search">Poliçe numarası</label>
+          <div className="customer-search-input">
+            <Search size={18} aria-hidden="true" />
+            <Input
+              id="policy-search"
+              ref={searchInput}
+              type="search"
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              enterKeyHint="search"
+              placeholder="Poliçe numarasıyla ara"
+              maxLength={100}
+              value={search}
+              aria-invalid={invalidSearch}
+              aria-describedby={invalidSearch ? 'policy-search-error' : undefined}
+              onChange={(event) => setSearch(event.target.value)}
+            />
           </div>
-          <details className="policy-advanced-filters" ref={advanced}>
-            <summary>Tarih ve diğer filtreler</summary>
-            <div className="customer-form-grid">
+        </form>
+        {invalidSearch && (
+          <p id="policy-search-error" role="alert">
+            Poliçe numarasından en az bir harf veya rakam girin.
+          </p>
+        )}
+
+        <div role="group" aria-label="Poliçe görünümü" className="policy-list-views">
+          {views.map(([value, label, name]) => (
+            <Button
+              key={value}
+              variant="ghost"
+              aria-label={name}
+              aria-pressed={status === value}
+              disabled={invalidSearch}
+              onClick={() => selectView(value)}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+
+        <div className="policy-filter-row">
+          <details className="policy-advanced-filters directory-filter" ref={advanced}>
+            <summary>
+              <SlidersHorizontal aria-hidden="true" /> <span>Filtreler</span>
+              {activeFilterCount > 0 && (
+                <span className="record-status">{activeFilterCount} etkin</span>
+              )}
+            </summary>
+            <form
+              aria-label="Poliçe filtreleri"
+              className="policy-filter-form directory-filter-fields"
+              onSubmit={applyFilters}
+            >
               <div>
                 <label htmlFor="policy-searchMode">Eşleştirme</label>
                 <select
                   id="policy-searchMode"
                   value={draft.searchMode}
-                  onChange={(event) =>
-                    setDraft((previous) => ({ ...previous, searchMode: event.target.value }))
-                  }
+                  onChange={(event) => setDraft({ ...draft, searchMode: event.target.value })}
                 >
-                  <option value="exact">Tam numara</option>
                   <option value="prefix">Numara başlangıcı</option>
+                  <option value="exact">Tam numara</option>
                 </select>
               </div>
-              <div>
-                <label htmlFor="policy-status">Poliçe durumu</label>
-                <select
-                  id="policy-status"
-                  value={draft.status}
-                  onChange={(event) =>
-                    setDraft((previous) => ({ ...previous, status: event.target.value }))
-                  }
-                >
-                  <option value="ALL">Tüm durumlar</option>
-                  <option value="ACTIVE">Aktif</option>
-                  <option value="CANCELLED">İptal</option>
-                  <option value="VOIDED">Geçersiz</option>
-                </select>
-              </div>
-              {input('endFrom', 'Bitiş başlangıcı', 'date')}
-              {input('endTo', 'Bitiş sonu', 'date')}
               <div>
                 <label htmlFor="policy-sort">Sıralama</label>
                 <select
                   id="policy-sort"
                   value={draft.sort}
-                  onChange={(event) =>
-                    setDraft((previous) => ({ ...previous, sort: event.target.value }))
-                  }
+                  onChange={(event) => setDraft({ ...draft, sort: event.target.value })}
                 >
-                  <option value="end_date_asc">Bitiş tarihi — önce yakın</option>
-                  <option value="end_date_desc">Bitiş tarihi — önce uzak</option>
+                  <option value="end_date_asc">En yakın vade</option>
+                  <option value="end_date_desc">En uzak vade</option>
                   <option value="created_at_desc">En yeni kayıt</option>
                 </select>
               </div>
-            </div>
+              {(['endFrom', 'endTo'] as const).map((key) => (
+                <div key={key}>
+                  <label htmlFor={`policy-${key}`}>
+                    {key === 'endFrom' ? 'İlk vade' : 'Son vade'}
+                  </label>
+                  <Input
+                    id={`policy-${key}`}
+                    type="date"
+                    value={draft[key]}
+                    onChange={(event) => {
+                      setDraft({ ...draft, [key]: event.target.value });
+                      setValidation('');
+                    }}
+                  />
+                </div>
+              ))}
+              {validation && <p role="alert">{validation}</p>}
+              <Button type="submit" variant="outline" disabled={invalidSearch}>
+                Filtreleri uygula
+              </Button>
+            </form>
           </details>
-        </form>
-        {validation && <p role="alert">{validation}</p>}
-        <PolicyReadNotice {...state} />
-        {state.data && !state.data.items.length && (
-          <div className="customer-state">
-            <h2>Poliçe bulunamadı</h2>
-            <p>
-              Aranan görünüm <strong>{viewLabels[applied.status] ?? 'Seçili filtreler'}</strong>.
-            </p>
-            {!state.loading &&
-              applied.status === 'ACTIVE' &&
-              applied.searchMode === 'exact' &&
-              applied.search.trim() && (
-                <Button variant="outline" onClick={() => changeView('CANCELLED')}>
-                  İptal edilenlerde ara
-                </Button>
-              )}
-          </div>
-        )}
-        {state.data && !!state.data.items.length && (
-          <div
-            className="policy-directory-region"
-            ref={tableRegion}
-            role="region"
-            aria-label="Poliçe listesi"
-            tabIndex={0}
-          >
-            <table className="policy-directory-table">
-              <caption className="sr-only">
-                Müşteri, ürün ve şirket bilgileriyle yetkili poliçeler
-              </caption>
-              <thead>
-                <tr>
-                  <th scope="col">Müşteri / Ünvan</th>
-                  <th scope="col">Poliçe no</th>
-                  <th scope="col">Ürün / Branş</th>
-                  <th scope="col">Sigorta şirketi</th>
-                  <th scope="col">Poliçe dönemi</th>
-                  <th scope="col">Prim</th>
-                  <th scope="col">Durum</th>
-                </tr>
-              </thead>
-              <tbody>
-                {state.data.items.map((policy) => (
-                  <tr key={policy.id}>
-                    <td data-label="Müşteri / Ünvan">
-                      {policy.labels?.customerDisplayName ? (
-                        <Link
-                          className="customer-name"
-                          to={`/customers/${encodeURIComponent(policy.customerId)}`}
-                        >
-                          {policy.labels.customerDisplayName}
-                        </Link>
-                      ) : (
-                        <span className="policy-list-muted">Müşteri bilgisi kullanılamıyor</span>
-                      )}
-                    </td>
-                    <td data-label="Poliçe no">
-                      <Link
-                        className="customer-name"
-                        to={`/policies/${encodeURIComponent(policy.id)}`}
-                        state={{ policyList: listUrl, listPositionKey }}
-                        data-list-return-target={policy.id}
-                        onClick={rememberPosition}
-                      >
-                        {policy.policyNumber}
-                      </Link>
-                      {policy.labels?.plate && (
-                        <span className="policy-list-secondary">{policy.labels.plate}</span>
-                      )}
-                    </td>
-                    <td data-label="Ürün / Branş">
-                      <span>{policy.labels?.productName ?? 'Ürün bilgisi kullanılamıyor'}</span>
-                      {policy.labels?.branchName &&
-                        policy.labels.branchName !== policy.labels.productName && (
-                          <span className="policy-list-secondary">{policy.labels.branchName}</span>
-                        )}
-                    </td>
-                    <td data-label="Sigorta şirketi">
-                      {policy.labels?.insurerName ?? 'Şirket bilgisi kullanılamıyor'}
-                    </td>
-                    <td data-label="Poliçe dönemi">
-                      <span className="policy-list-secondary">
-                        Başlangıç {storedPolicyDate(policy.startDate)}
-                      </span>
-                      <span>Bitiş {storedPolicyDate(policy.endDate)}</span>
-                    </td>
-                    <td data-label="Prim" className="policy-list-premium">
-                      {policyMoney(policy.grossPremiumMinor, policy.currency)}
-                    </td>
-                    <td data-label="Durum">
-                      <PolicyPeriodBadge policy={policy} />
-                      {(policy.status === 'ACTIVE' || policy.archivedAt) && (
-                        <span className="policy-list-secondary">
-                          Kayıt: <span>{policyStatusLabel[policy.status]}</span>
-                        </span>
-                      )}
-                      {policy.archivedAt && (
-                        <span className="policy-list-secondary">Arşivlenmiş</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        <div className="customer-pagination">
-          <span>Her sayfada en fazla 20 kayıt · Arşiv durumu poliçe durumundan bağımsızdır.</span>
-          <div>
+
+          {(search || status !== 'ACTIVE' || activeFilterCount > 0 || hasDraftChanges) && (
             <Button
-              variant="outline"
-              disabled={state.loading || !cursor}
+              variant="ghost"
               onClick={() => {
-                const next = new URLSearchParams(params);
-                next.delete('cursor');
-                setParams(next);
+                setSearch('');
+                setDraft(defaultFilters);
+                setValidation('');
+                setParams(new URLSearchParams());
+                searchInput.current?.focus();
               }}
             >
-              İlk sayfa
+              Temizle
             </Button>
-            <Button
-              variant="outline"
-              disabled={state.loading || !state.data?.hasMore || !state.data.nextCursor}
-              onClick={() => {
-                if (state.data?.nextCursor) {
-                  const next = new URLSearchParams(params);
-                  next.set('cursor', state.data.nextCursor);
-                  setParams(next);
-                }
-              }}
-            >
-              Sonraki sayfa
-            </Button>
-          </div>
+          )}
         </div>
       </Card>
-      <p className="policy-list-muted">
-        Aktif kayıt, poliçenin bugün yürürlükte olduğu anlamına gelmez; dönem durumu ayrıca
-        gösterilir.
-      </p>
+
+      {pending && !invalidSearch && (
+        <p role="status" className="customer-state">
+          Poliçeler aranıyor…
+        </p>
+      )}
+      <PolicyReadNotice {...resource} />
+      {resource.error?.status === 400 && cursor && (
+        <Button variant="outline" onClick={() => goToPage()}>
+          İlk sayfaya dön
+        </Button>
+      )}
+      {resource.data && !resource.data.items.length && (
+        <div className="customer-state policy-list-empty">
+          <h2>Poliçe bulunamadı</h2>
+          <p>
+            Aranan görünüm{' '}
+            <strong>{views.find(([value]) => value === status)?.[2] ?? 'Seçili filtreler'}</strong>.
+          </p>
+          {status === 'ACTIVE' && appliedSearch && (
+            <Button variant="outline" onClick={() => selectView('CANCELLED')}>
+              İptal edilenlerde ara
+            </Button>
+          )}
+        </div>
+      )}
+      {resource.data && !!resource.data.items.length && (
+        <div
+          className="policy-directory-region"
+          ref={tableRegion}
+          role="region"
+          aria-label="Poliçe listesi"
+          tabIndex={0}
+        >
+          <p className="sr-only" role="status">
+            Bu sayfada {resource.data.items.length} poliçe
+          </p>
+          <table className="policy-directory-table" role="table">
+            <caption className="sr-only">Poliçeler</caption>
+            <thead>
+              <tr>
+                <th scope="col">Poliçe no</th>
+                <th scope="col">Müşteri / Unvan</th>
+                <th scope="col">Ürün ve sigortacı</th>
+                <th scope="col">Vade</th>
+                <th scope="col" className="policy-list-premium">
+                  Brüt prim
+                </th>
+                <th scope="col">Durum</th>
+              </tr>
+            </thead>
+            <tbody role="rowgroup">
+              {resource.data.items.map((policy) => (
+                <tr key={policy.id} role="row">
+                  <th scope="row" role="rowheader" className="policy-row-number">
+                    <Link
+                      className="policy-number-link"
+                      to={`/policies/${encodeURIComponent(policy.id)}`}
+                      state={{ policyList: listUrl, listPositionKey }}
+                      data-list-return-target={policy.id}
+                      onClick={rememberPosition}
+                    >
+                      {policy.policyNumber} <ArrowRight size={16} aria-hidden="true" />
+                    </Link>
+                    {policy.labels?.plate && <small>{policy.labels.plate}</small>}
+                  </th>
+                  <td role="cell" className="policy-row-customer">
+                    {policy.labels?.customerDisplayName ? (
+                      <Link to={`/customers/${encodeURIComponent(policy.customerId)}`}>
+                        {policy.labels.customerDisplayName}
+                      </Link>
+                    ) : (
+                      <small>Müşteri bilgisi kullanılamıyor</small>
+                    )}
+                  </td>
+                  <td role="cell" className="policy-row-product">
+                    {policy.labels?.productName ?? 'Ürün bilgisi kullanılamıyor'}
+                    <small>
+                      {policy.labels?.branchName &&
+                        policy.labels.branchName !== policy.labels.productName &&
+                        policy.labels.branchName + ' · '}
+                      <span>{policy.labels?.insurerName ?? 'Şirket bilgisi kullanılamıyor'}</span>
+                    </small>
+                  </td>
+                  <td role="cell" className="policy-row-date" data-label="Vade">
+                    <strong>{storedPolicyDate(policy.endDate)}</strong>
+                    <small>Başlangıç {storedPolicyDate(policy.startDate)}</small>
+                  </td>
+                  <td role="cell" className="policy-list-premium" data-label="Brüt prim">
+                    {policyMoney(policy.grossPremiumMinor, policy.currency)}
+                  </td>
+                  <td role="cell" className="policy-row-status">
+                    <PolicyPeriodBadge policy={policy} />
+                    {policy.archivedAt && policy.status !== 'ACTIVE' && (
+                      <small>{policyStatusLabel[policy.status]}</small>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {resource.data && (
+        <RecordPagination
+          first={cursor ? () => goToPage() : undefined}
+          next={resource.data.nextCursor ? () => goToPage(resource.data!.nextCursor!) : undefined}
+        />
+      )}
     </div>
   );
 }

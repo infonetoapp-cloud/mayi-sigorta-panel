@@ -230,13 +230,18 @@ describe('M3-T02 scoped Today’s Work API', () => {
 
     await db.batch([
       db.prepare(
-        `INSERT INTO customers(id,agency_id,type,display_name,first_name,last_name,phone,assignee_membership_id)
-         VALUES('task-customer','task-agency','INDIVIDUAL','Ada Yılmaz','Ada','Yılmaz','+905551112233',
+        `INSERT INTO customers(id,agency_id,type,display_name,first_name,last_name,company_title,phone,assignee_membership_id)
+         VALUES('task-customer','task-agency','INDIVIDUAL','Ada Yılmaz','Ada','Yılmaz',NULL,'+905551112233',
            'task-actor-membership'),
-               ('task-customer-member','task-agency','INDIVIDUAL','Member Customer','Member','Customer',
+               ('task-customer-member','task-agency','COMPANY','Member Customer',NULL,NULL,'Member Customer',
            '+905551234567','task-member-membership'),
-               ('task-customer-unassigned','task-agency','INDIVIDUAL','Unassigned Customer','Unassigned','Customer',
+               ('task-customer-unassigned','task-agency','INDIVIDUAL','Unassigned Customer','Unassigned','Customer',NULL,
            '+905551234568','inactive-task-membership')`,
+      ),
+      db.prepare(
+        `INSERT INTO company_contacts(id,agency_id,customer_id,first_name,last_name,role,phone,is_primary,status)
+         VALUES('task-company-primary','task-agency','task-customer-member','Sentetik','İrtibat','Poliçe sorumlusu','000 000 00 42',1,'ACTIVE'),
+               ('task-company-past','task-agency','task-customer-member','Eski','İrtibat','Eski görev','000 000 00 43',0,'INACTIVE')`,
       ),
       db.prepare(
         "INSERT INTO insurers(id,agency_id,code,name) VALUES('task-insurer','task-agency','INS','Insurer')",
@@ -336,6 +341,14 @@ describe('M3-T02 scoped Today’s Work API', () => {
     expect(actorTask?.renewalId).toBe('task-renewal');
     expect(actorTask?.customerDisplayName).toBe('Ada Yılmaz');
     expect(actorTask?.customerPhone).toBe('+905551112233');
+    expect(actorTask).not.toHaveProperty('primaryContact');
+    const companyTask = envelope.data.items.find((task) => task.taskId === 'task-primary-member');
+    expect(companyTask?.customerPhone).toBe('000 000 00 42');
+    expect(companyTask?.primaryContact).toEqual({
+      displayName: 'Sentetik İrtibat',
+      role: 'Poliçe sorumlusu',
+      phone: '000 000 00 42',
+    });
     expect(actorTask?.policyNumber).toBe('POL-001');
     expect(actorTask?.dueAt).toBe('2026-09-24T06:00:00.000Z');
     expect(actorTask?.bucket).toBe('TODAY');

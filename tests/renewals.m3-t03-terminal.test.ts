@@ -2401,6 +2401,7 @@ describe('M3-T03 explicit Renewal outcome commands on local D1', () => {
       );
       expect(replayedContact.status).toBe(200);
       expect(await replayedContact.json()).toMatchObject({ replayed: true });
+      const attemptNote = 'Müşteri telefona cevap vermedi.';
       const attempt = await request(
         `/api/renewals/${input.renewalId}/interactions`,
         `${input.prefix}-attempt-key`,
@@ -2409,22 +2410,25 @@ describe('M3-T03 explicit Renewal outcome commands on local D1', () => {
           channel: 'PHONE',
           occurredAt: attemptAt,
           companyContactId: input.contactId,
-          note: null,
+          note: attemptNote,
         },
       );
       expect(attempt.status, await attempt.clone().text()).toBe(201);
-      const invalidBlendedContact = await request(
+      const { data: recordedAttempt } = (await attempt.json()) as {
+        data: { interactionId: string };
+      };
+      const invalidAttemptNote = await request(
         `/api/renewals/${input.renewalId}/interactions`,
-        `${input.prefix}-attempt-payload-conflict`,
+        `${input.prefix}-attempt-note-too-long`,
         {
           outcome: 'ATTEMPT_NO_RESPONSE',
           channel: 'PHONE',
           occurredAt: attemptAt,
           companyContactId: input.contactId,
-          note: 'This must not be counted as contact',
+          note: 'x'.repeat(1001),
         },
       );
-      expect(invalidBlendedContact.status).toBe(400);
+      expect(invalidAttemptNote.status).toBe(400);
 
       const versionPayload = {
         insurerId: 'terminal-insurer',
@@ -2486,14 +2490,15 @@ describe('M3-T03 explicit Renewal outcome commands on local D1', () => {
       expect(interactionsResponse.status, await interactionsResponse.clone().text()).toBe(200);
       const interactionsBody = (await interactionsResponse.json()) as {
         data: {
-          interactions: Array<{ outcome: string }>;
+          interactions: Array<{ id: string; outcome: string; note: string | null }>;
           lastContactAt: string | null;
           lastAttemptAt: string | null;
         };
       };
-      expect(interactionsBody.data.interactions.map((item) => item.outcome)).toEqual([
-        'CONTACT_CONFIRMED',
-        'ATTEMPT_NO_RESPONSE',
+      expect(interactionsBody.data.interactions).toMatchObject([
+        { outcome: 'CONTACT_CONFIRMED', note: null },
+        { id: recordedAttempt.interactionId, outcome: 'ATTEMPT_NO_RESPONSE', note: null },
+        { id: `${recordedAttempt.interactionId}:note`, outcome: 'NOTE', note: attemptNote },
       ]);
       expect(interactionsBody.data.lastContactAt).toBe(confirmedAt);
       expect(interactionsBody.data.lastAttemptAt).toBe(attemptAt);
@@ -2640,7 +2645,7 @@ describe('M3-T03 explicit Renewal outcome commands on local D1', () => {
            WHERE renewal_id='m3-company-renewal' AND company_contact_id='terminal-company-contact'`,
         )
         .first(),
-    ).toEqual({ count: 2 });
+    ).toEqual({ count: 3 });
 
     const memberWorkspaceApp = terminalApp(memberActor, memberPrincipal);
     await db.batch([

@@ -38,5 +38,5 @@ it('preserves the advanced customer modal boundary and all existing privileged c
   expect(view.container.querySelector('div[style*="position: fixed"]')).not.toBeNull();
   expect(screen.getByRole('button', { name: 'Kimlik Bilgisini Güncelle' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Sorumluyu Ata' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Müşteriyi Arşivle' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Müşteriyi arşivle' })).toBeTruthy();
 });

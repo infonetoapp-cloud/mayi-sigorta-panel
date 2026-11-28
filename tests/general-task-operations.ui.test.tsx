@@ -97,6 +97,7 @@ function setup(
   vi.stubGlobal('fetch', fetcher);
   render(
     <MemoryRouter initialEntries={['/tasks/t1']}>
+      <a href="/today-work">Takip kuyruğu</a>
       <Routes>
         <Route path="/tasks/:taskId" element={<GeneralTaskPage />} />
         <Route path="/today-work" element={<p>Günlük liste</p>} />
@@ -131,7 +132,7 @@ it('updates the actual standalone Task with a deliberate Istanbul date and only 
 });
 it('requires explicit completion and verifies accepted writes with GET-only retry', async () => {
   const { fetcher, postCount } = setup({ readbackFail: true });
-  fireEvent.click(await screen.findByRole('button', { name: 'İşi tamamla' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Takibi tamamla' }));
   expect(postCount()).toBe(0);
   fireEvent.click(screen.getByRole('radio', { name: 'Takip tamamlandı' }));
   fireEvent.click(screen.getByRole('button', { name: 'Tamamlandığını kaydet' }));
@@ -143,7 +144,7 @@ it('requires explicit completion and verifies accepted writes with GET-only retr
   expect(
     fetcher.mock.calls.filter(([input]) => String(input).includes('/operations/')),
   ).toHaveLength(2);
-  expect(screen.queryByRole('button', { name: 'İşi tamamla' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Takibi tamamla' })).toBeNull();
 });
 it('preserves an uncertain body/key and blocks leaving before the same request is verified', async () => {
   const { fetcher } = setup({ uncertain: true });
@@ -152,7 +153,7 @@ it('preserves an uncertain body/key and blocks leaving before the same request i
   const retry = await screen.findByRole('button', { name: 'Aynı işlemi tekrar kontrol et' });
   await waitFor(() => expect((retry as HTMLButtonElement).disabled).toBe(false));
   expect(screen.getByLabelText('Kısa not (isteğe bağlı)').matches(':disabled')).toBe(true);
-  fireEvent.click(screen.getByRole('link', { name: '← Bugünkü İşler' }));
+  fireEvent.click(screen.getByRole('link', { name: 'Takip kuyruğu' }));
   await screen.findByText(
     'Müşteri takibi kaydı henüz doğrulanmadı. Önce aynı işlemi veya kayıtlı bilgileri yeniden kontrol edin.',
   );
@@ -167,7 +168,7 @@ it('preserves an uncertain body/key and blocks leaving before the same request i
 it('keeps case outcome controls in the case and omits reassignment for capable users', async () => {
   const { fetcher } = setup({ case: true });
   await screen.findByRole('link', { name: 'Teklif çalışmasını aç' });
-  expect(screen.queryByRole('button', { name: 'İşi tamamla' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Takibi tamamla' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Takip zamanını değiştir' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Başka çalışana aktar' })).toBeNull();
   expect(fetcher.mock.calls.some(([url]) => String(url).includes('/assignment-options'))).toBe(
@@ -194,7 +195,7 @@ it('keeps a stale draft, refreshes explicitly and never sends a new version auto
 it('rejects malformed Task DTOs without rendering write actions or guessed identifiers', async () => {
   const { postCount } = setup({ badDto: true });
   await screen.findByText('Takip bilgisi doğrulanamadı. Yeniden yükleyin.');
-  expect(screen.queryByRole('button', { name: 'İşi tamamla' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Takibi tamamla' })).toBeNull();
   expect(postCount()).toBe(0);
 });
 it('links a standalone GENERAL row directly to its actual Task page', () => {
@@ -224,5 +225,5 @@ it('links a standalone GENERAL row directly to its actual Task page', () => {
       />
     </MemoryRouter>,
   );
-  expect(screen.getByRole('link', { name: 'İşi aç ›' }).getAttribute('href')).toBe('/tasks/t1');
+  expect(screen.getByRole('link', { name: 'Görevi aç' }).getAttribute('href')).toBe('/tasks/t1');
 });

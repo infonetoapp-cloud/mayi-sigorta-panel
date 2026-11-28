@@ -79,7 +79,7 @@ it('preserves public closure while constraining the internal custody-backed Queu
   expect(without).toEqual(base);
 });
 
-it('adds only the production daily renewal Cron and required Turnstile bindings to the accepted release configuration', () => {
+it('pins the production schedule, Turnstile bindings and private backup observation service', () => {
   const current = configuration(readFileSync('wrangler.jsonc', 'utf8'));
   const previous = configuration(
     execFileSync('git', ['show', '37a42375ea161d3d1f00a3eced9da6ac2a25931b:wrangler.jsonc'], {
@@ -92,6 +92,15 @@ it('adds only the production daily renewal Cron and required Turnstile bindings 
     'TURNSTILE_SITE_KEY',
     'TURNSTILE_SECRET',
   ]);
+  expect(current.env.production.services).toEqual([
+    ...previous.env.production.services,
+    {
+      binding: 'OPS_BACKUP_STATUS',
+      service: 'mayisigorta-backup-status',
+      entrypoint: 'BackupStatus',
+    },
+  ]);
+  current.env.production.services = previous.env.production.services;
   current.env.production.secrets.required = previous.env.production.secrets.required;
   current.env.production.triggers.crons = ['*/5 * * * *'];
   expect(current).toEqual(previous);

@@ -1,5 +1,5 @@
 import { exactQuoteUrl } from './quote-model';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type {
   ApiResponse,
   PolicyDetailDto,
@@ -7,6 +7,7 @@ import type {
   TodayTaskDto,
 } from '../../../shared/types';
 import { Button } from '../../components/ui/button';
+import { RecordEditorLayout } from '../../components/layout/RecordEditorLayout';
 import { completionMoney } from '../../components/RenewalPolicySelector';
 import { getCsrfToken, invalidateCsrfToken } from '../../csrf';
 import { parseAppError } from '../../App';
@@ -30,7 +31,7 @@ interface Props {
   canOperate: () => boolean;
   blocked: () => boolean;
   onRisk: (risk: TaskOperationRisk) => void;
-  onApplied: (message: string) => void;
+  onApplied: (message: string, policyId?: string) => void;
 }
 interface Quote extends QuoteRecord {
   accepted_policy_id: string | null;
@@ -279,6 +280,7 @@ async function renewal(a: Attempt, signal: AbortSignal) {
 }
 export function WonPolicyOperation(props: Props) {
   const creating = props.mode === 'CREATE_POLICY';
+  const editorId = useId();
   const [formBusy, setFormBusy] = useState(false),
     [lastCreate, setLastCreate] = useState<CreateReview | null>(null),
     [createComparison, setCreateComparison] = useState<TodayTaskDto | null>(null);
@@ -316,7 +318,8 @@ export function WonPolicyOperation(props: Props) {
   const lock = useRef(false),
     epoch = useRef(0),
     controllers = useRef(new Set<AbortController>()),
-    heading = useRef<HTMLHeadingElement>(null);
+    heading = useRef<HTMLHeadingElement>(null),
+    trigger = useRef<HTMLButtonElement>(null);
   useEffect(
     () => () => {
       epoch.current++;
@@ -538,15 +541,10 @@ export function WonPolicyOperation(props: Props) {
       setOriginal(null);
       setConfirmed(false);
       props.onApplied(
-        a.price
-          ? (a.create ? 'Yeni poliçe kaydedildi.' : 'Mevcut poliçe yenilemeye bağlandı.') +
-              ' Müşterinin kabul ettiği fiyat ilişkilendirildi ve takip kapatıldı.'
-          : 'Yenileme kazanıldı olarak kaydedildi; poliçe ve yenileme kontrol edildi. ' +
-              (a.quote ? 'Seçili teklif kabul edildi. ' : 'Teklif kabulü kaydedilmedi. ') +
-              (a.create
-                ? 'Yeni aktif poliçe oluşturuldu. '
-                : 'Mevcut poliçe bağlandı; yeni poliçe oluşturulmadı. ') +
-              'Birincil takibin kapatıldığı sunucu tarafından bildirildi.',
+        (a.create ? 'Yeni poliçe kaydedildi.' : 'Mevcut poliçe yenilemeye bağlandı.') +
+          ' Takip tamamlandı.' +
+          (a.price || a.quote ? ' Seçili teklif poliçeye bağlandı.' : ''),
+        policyId,
       );
     } catch (cause) {
       if (alive(e, c)) {
@@ -614,7 +612,7 @@ export function WonPolicyOperation(props: Props) {
           setError(
             r.status === 409
               ? creating
-                ? 'Kazanıldı kaydı çakıştı. Aynı poliçe numarası zaten kayıtlı olabilir veya özgün takip veya kayıt sürümleri değişmiştir. Oluşturma taslağı korunur; numara otomatik değiştirilmez ve mevcut poliçeyi bağlama seçeneğine geçilmez. Yetkili karşılaştırıp taslağı yeniden inceleyin.'
+                ? 'Poliçe numarası önceden kaydedilmiş veya takip değişmiş olabilir. Taslağınız duruyor. Güncel kayıtları kontrol edip yeniden inceleyin.'
                 : 'Kazanıldı kaydı çakıştı. Poliçe önceden tahsis edilmiş, hedef veya sürüm değişmiş ya da teklif süresi dolmuş olabilir. Tam primin tamamı dışında tahsis desteklenmez. Taslak korunur; yetkili karşılaştırma, açık yeniden seçim ve onay gerekir.'
               : 'Kazanıldı işlemi için yetki veya seçili kayıt doğrulanamadı. Korunan ayrıntılar gizlendi; yetkili karşılaştırma gerekir.',
           );
@@ -634,9 +632,7 @@ export function WonPolicyOperation(props: Props) {
         await verify(saved, e, c);
       } catch {
         if (alive(e, c))
-          setError(
-            'Sonuç belirsiz. Özgün Task, poliçe, sürümler, URL, body ve anahtar korunur; yalnız aynı istek tekrar edilir.',
-          );
+          setError('Poliçe kaydını doğrulayamadık. Aynı işlemi bu ekrandan yeniden deneyin.');
       }
     });
   }
@@ -761,9 +757,7 @@ export function WonPolicyOperation(props: Props) {
           !open(fresh.current) ||
           !validPolicy(p, policy.id, target.customerId, original?.agencyId)
         ) {
-          setError(
-            'Özgün Task veya poliçe artık uygun değil. Başka primary Task benimsenmedi; taslağı açıkça kapatıp bağımsız seçim yapın.',
-          );
+          setError('Bu takip veya poliçe artık bağlanamıyor. Taslağı kapatıp güncel kaydı seçin.');
           return;
         }
         setMasked(false);
@@ -778,6 +772,7 @@ export function WonPolicyOperation(props: Props) {
   }
   function reset() {
     if (unresolved) return;
+    requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
     epoch.current++;
     setTarget(null);
     setOriginal(null);
@@ -849,7 +844,7 @@ export function WonPolicyOperation(props: Props) {
           listed.items.some((p) => p.customerId !== target.customerId)
         ) {
           setError(
-            'Özgün Task artık uygun değil; replacement Task benimsenmedi. Eski taslağı açıkça kapatıp yeni görevi ayrıca seçin.',
+            'Bu takip artık poliçelendirilemiyor. Taslağı kapatıp açık işler listesini kontrol edin.',
           );
           return;
         }
@@ -868,6 +863,7 @@ export function WonPolicyOperation(props: Props) {
       <>
         {!target && (
           <Button
+            ref={trigger}
             variant="default"
             disabled={!!target || unresolved || props.blocked()}
             onClick={() => void start()}
@@ -876,423 +872,452 @@ export function WonPolicyOperation(props: Props) {
           </Button>
         )}
         {target && (
-          <section aria-label="WON yeni poliçe oluşturma" className="today-outcome-form">
-            <h4 ref={heading} tabIndex={-1}>
-              Poliçelendir
-            </h4>
-            <WonCreatePolicyForm
-              task={target}
-              masked={masked}
-              disabled={busy || !!pending || !!accepted || conflict}
-              onBusy={setFormBusy}
-              rejectedPrice={rejectedPrice}
-              onSubmit={(review) => {
-                if (
-                  lock.current ||
-                  pending ||
-                  accepted ||
-                  conflict ||
-                  masked ||
-                  props.blocked() ||
-                  !props.canOperate()
-                )
-                  return;
-                setLastCreate(structuredClone(review));
-                void transmit({
-                  target: structuredClone(target),
-                  policy: null,
-                  create: structuredClone(review),
-                  quote: review.quote ? structuredClone(review.quote) : null,
-                  ...(review.price ? { price: structuredClone(review.price) } : {}),
-                  url: `/api/renewals/${encodeURIComponent(target.renewalId)}/close-won`,
-                  method: 'POST',
-                  key: crypto.randomUUID(),
-                  body: JSON.stringify({
-                    expectedPrimaryTaskId: target.taskId,
-                    expectedRenewalVersion: target.renewalVersion,
-                    expectedTaskVersion: target.taskVersion,
-                    result: { kind: 'CREATE_POLICY', policy: review.policy },
-                    ...(review.quote ? { acceptedQuoteVersionId: review.quote.version.id } : {}),
-                    ...(review.price ? { acceptedPriceSource: review.price.source } : {}),
-                    ...(review.differenceReasonCode
-                      ? { quoteDifferenceReasonCode: review.differenceReasonCode }
-                      : {}),
-                  }),
-                });
-              }}
-            />
-            {masked && <p>Yetkili bağlam doğrulanamadı; korunan oluşturma taslağı gizlendi.</p>}
-            {error && <p role="alert">{error}</p>}
-            {pending && (
-              <Button disabled={busy} onClick={() => void transmit(pending)}>
-                Aynı poliçe oluşturma isteğini yeniden dene
-              </Button>
-            )}
-            {accepted && (
-              <Button disabled={busy} onClick={() => void job((e, c) => verify(accepted, e, c))}>
-                Yalnız oluşturulan poliçe okumalarını yeniden dene
-              </Button>
-            )}
-            {conflict && !pending && !accepted && (
-              <Button disabled={unresolved} onClick={() => void compareCreate()}>
-                Poliçe oluşturma bilgilerini karşılaştır
-              </Button>
-            )}
-            {createComparison && !masked && (
-              <>
-                <p>
-                  Aynı Task {createComparison.taskId}; eski/güncel CAS {target.renewalVersion}/
-                  {target.taskVersion} → {createComparison.renewalVersion}/
-                  {createComparison.taskVersion}.
-                </p>
-                <Button
-                  disabled={unresolved}
-                  onClick={() => {
-                    setTarget({ ...createComparison });
-                    setCreateComparison(null);
-                    setConflict(false);
-                    setError(
-                      'Aynı takip açıkça benimsendi. Korunan poliçe taslağını yeniden inceleyip ayrı onay verin.',
-                    );
-                  }}
-                >
-                  Aynı takip ile oluşturma taslağını yeniden incele
+          <RecordEditorLayout
+            id={editorId}
+            title="Yenilemeden yeni poliçe oluştur"
+            titleRef={heading}
+            back="Yenileme sonucuna dön"
+            onBack={reset}
+            locked={unresolved}
+            context={
+              <p>
+                {masked
+                  ? 'Kayıt ayrıntıları gizlendi.'
+                  : [target.customerDisplayName, target.policyNumber].filter(Boolean).join(' · ')}
+              </p>
+            }
+          >
+            <section aria-label="WON yeni poliçe oluşturma" className="today-outcome-form">
+              <WonCreatePolicyForm
+                task={target}
+                masked={masked}
+                disabled={busy || !!pending || !!accepted || conflict}
+                onBusy={setFormBusy}
+                rejectedPrice={rejectedPrice}
+                onSubmit={(review) => {
+                  if (
+                    lock.current ||
+                    pending ||
+                    accepted ||
+                    conflict ||
+                    masked ||
+                    props.blocked() ||
+                    !props.canOperate()
+                  )
+                    return;
+                  setLastCreate(structuredClone(review));
+                  void transmit({
+                    target: structuredClone(target),
+                    policy: null,
+                    create: structuredClone(review),
+                    quote: review.quote ? structuredClone(review.quote) : null,
+                    ...(review.price ? { price: structuredClone(review.price) } : {}),
+                    url: `/api/renewals/${encodeURIComponent(target.renewalId)}/close-won`,
+                    method: 'POST',
+                    key: crypto.randomUUID(),
+                    body: JSON.stringify({
+                      expectedPrimaryTaskId: target.taskId,
+                      expectedRenewalVersion: target.renewalVersion,
+                      expectedTaskVersion: target.taskVersion,
+                      result: { kind: 'CREATE_POLICY', policy: review.policy },
+                      ...(review.quote ? { acceptedQuoteVersionId: review.quote.version.id } : {}),
+                      ...(review.price ? { acceptedPriceSource: review.price.source } : {}),
+                      ...(review.differenceReasonCode
+                        ? { quoteDifferenceReasonCode: review.differenceReasonCode }
+                        : {}),
+                    }),
+                  });
+                }}
+              />
+              {masked && <p>Yetkili bağlam doğrulanamadı; korunan oluşturma taslağı gizlendi.</p>}
+              {error && <p role="alert">{error}</p>}
+              {pending && (
+                <Button disabled={busy} onClick={() => void transmit(pending)}>
+                  Aynı poliçe oluşturma isteğini yeniden dene
                 </Button>
-              </>
-            )}
-            <Button variant="outline" disabled={unresolved} onClick={reset}>
-              Poliçelendirmeden vazgeç
-            </Button>
-          </section>
+              )}
+              {accepted && (
+                <Button disabled={busy} onClick={() => void job((e, c) => verify(accepted, e, c))}>
+                  Yalnız oluşturulan poliçe okumalarını yeniden dene
+                </Button>
+              )}
+              {conflict && !pending && !accepted && (
+                <Button disabled={unresolved} onClick={() => void compareCreate()}>
+                  Poliçe oluşturma bilgilerini karşılaştır
+                </Button>
+              )}
+              {createComparison && !masked && (
+                <>
+                  <p>
+                    Aynı Task {createComparison.taskId}; eski/güncel CAS {target.renewalVersion}/
+                    {target.taskVersion} → {createComparison.renewalVersion}/
+                    {createComparison.taskVersion}.
+                  </p>
+                  <Button
+                    disabled={unresolved}
+                    onClick={() => {
+                      setTarget({ ...createComparison });
+                      setCreateComparison(null);
+                      setConflict(false);
+                      setError(
+                        'Aynı takip açıkça benimsendi. Korunan poliçe taslağını yeniden inceleyip ayrı onay verin.',
+                      );
+                    }}
+                  >
+                    Aynı takip ile oluşturma taslağını yeniden incele
+                  </Button>
+                </>
+              )}
+              <Button variant="outline" disabled={unresolved} onClick={reset}>
+                Poliçelendirmeden vazgeç
+              </Button>
+            </section>
+          </RecordEditorLayout>
         )}
       </>
     );
   return (
     <>
-      <Button
-        variant="outline"
-        disabled={!!target || unresolved || props.blocked()}
-        onClick={() => void start()}
-      >
-        Kazanıldı — mevcut poliçeyi bağla
-      </Button>
-      {target && (
-        <form
-          aria-label="WON mevcut poliçe bağlama"
-          className="today-outcome-form"
-          onSubmit={(e) => void submit(e)}
+      {!target && (
+        <Button
+          ref={trigger}
+          variant="outline"
+          disabled={unresolved || props.blocked()}
+          onClick={() => void start()}
         >
-          <h4 ref={heading} tabIndex={-1}>
-            Kazanıldı — mevcut yeni dönem poliçesi
-          </h4>
-          <p>
-            Bu işlem yeni poliçe oluşturmaz. Seçtiğiniz mevcut poliçeye izin verilen ilişkiyi kurar,
-            yenilemeyi kazanıldı olarak kapatır ve seçili birincil takibi tamamlar. Yerine görev
-            oluşturmaz.
-          </p>
-          {!masked && (
-            <>
-              <p>
-                Müşteri: {target.customerDisplayName} — Eski poliçe: {target.policyNumber}. Yeni
-                dönem poliçesi bu müşteriye bağlanacaktır.
-              </p>
-              <fieldset disabled={unresolved || conflict}>
-                <legend>Mevcut poliçeyi seç ve doğrula</legend>
-                <label>
-                  Poliçe numarasıyla ara
-                  <input
-                    value={search}
-                    maxLength={100}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') e.preventDefault();
-                    }}
-                    onChange={(e) => {
-                      setSearch(e.target.value);
-                      setConfirmed(false);
-                    }}
-                  />
-                </label>
-                <Button
-                  type="button"
-                  disabled={!original}
-                  onClick={() => {
-                    setPolicy(null);
-                    setQuote(null);
-                    setPrice(null);
-                    setReason('');
-                    setConfirmed(false);
-                    setAllocation(false);
-                    setAppliedSearch(search.trim());
-                    setError('');
-                    void job((e, c) => list(target, c, e, search.trim(), null));
-                  }}
-                >
-                  Poliçeleri ara
-                </Button>
-                <label>
-                  Bağlanacak mevcut poliçe
-                  <select
-                    value={policy?.id ?? ''}
+          Kazanıldı — mevcut poliçeyi bağla
+        </Button>
+      )}
+      {target && (
+        <RecordEditorLayout
+          id={editorId}
+          title="Mevcut poliçeyi bağla"
+          titleRef={heading}
+          back="Yenileme sonucuna dön"
+          onBack={reset}
+          locked={unresolved}
+          context={
+            <p>
+              {masked
+                ? 'Kayıt ayrıntıları gizlendi.'
+                : [target.customerDisplayName, target.policyNumber].filter(Boolean).join(' · ')}
+            </p>
+          }
+        >
+          <form
+            aria-label="WON mevcut poliçe bağlama"
+            className="today-outcome-form"
+            onSubmit={(e) => void submit(e)}
+          >
+            <p>
+              Mevcut poliçeyi seçin. Kaydettiğinizde yenileme kazanıldı olarak kapanır ve açık takip
+              tamamlanır.
+            </p>
+            {!masked && (
+              <>
+                <fieldset disabled={unresolved || conflict}>
+                  <legend>Mevcut poliçeyi seç ve doğrula</legend>
+                  <label>
+                    Poliçe numarasıyla ara
+                    <input
+                      value={search}
+                      maxLength={100}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') e.preventDefault();
+                      }}
+                      onChange={(e) => {
+                        setSearch(e.target.value);
+                        setConfirmed(false);
+                      }}
+                    />
+                  </label>
+                  <Button
+                    type="button"
                     disabled={!original}
-                    onChange={(e) => void select(e.target.value)}
+                    onClick={() => {
+                      setPolicy(null);
+                      setQuote(null);
+                      setPrice(null);
+                      setReason('');
+                      setConfirmed(false);
+                      setAllocation(false);
+                      setAppliedSearch(search.trim());
+                      setError('');
+                      void job((e, c) => list(target, c, e, search.trim(), null));
+                    }}
                   >
-                    <option value="">Poliçe seçin</option>
-                    {items.map((p) => (
-                      <option key={p.id} value={p.id} disabled={p.id === target.policyId}>
-                        {p.policyNumber} — {p.endDate}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {cursor && (
-                  <Button
-                    type="button"
-                    onClick={() => void job((e, c) => list(target, c, e, appliedSearch, cursor))}
-                  >
-                    Daha fazla poliçe
+                    Poliçeleri ara
                   </Button>
-                )}
-                {failedList && (
-                  <Button
-                    type="button"
-                    onClick={() =>
-                      void job((e, c) => list(target, c, e, failedList.search, failedList.cursor))
-                    }
-                  >
-                    Poliçe listesini yeniden dene
-                  </Button>
-                )}
-                {policy && (
-                  <>
-                    <p>
-                      Yeni poliçe: {policy.policyNumber} — {policy.insurer.name} /{' '}
-                      {policy.product.name}; {policy.startDate} → {policy.endDate}. Brüt prim:{' '}
-                      {completionMoney(policy.grossPremiumMinor, policy.currency)}. Poliçe sürümü:{' '}
-                      {policy.version}.
-                    </p>
-                    <p>
-                      Bu poliçenin önceki tahsis toplamı burada gösterilmiyor. Burada yalnız primin
-                      tamamı ({completionMoney(policy.grossPremiumMinor, policy.currency)}) tahsis
-                      edilir. Önceki tahsis varsa kayıt reddedilir; kısmi/paylaşımlı tahsis
-                      desteklenmez.
-                    </p>
-                    <Button type="button" onClick={() => void loadQuotes()}>
-                      İsteğe bağlı gönderildi kayıtlı teklifleri oku
+                  <label>
+                    Bağlanacak mevcut poliçe
+                    <select
+                      value={policy?.id ?? ''}
+                      disabled={!original}
+                      onChange={(e) => void select(e.target.value)}
+                    >
+                      <option value="">Poliçe seçin</option>
+                      {items.map((p) => (
+                        <option key={p.id} value={p.id} disabled={p.id === target.policyId}>
+                          {p.policyNumber} — {p.endDate}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {cursor && (
+                    <Button
+                      type="button"
+                      onClick={() => void job((e, c) => list(target, c, e, appliedSearch, cursor))}
+                    >
+                      Daha fazla poliçe
                     </Button>
-                    {(quoteCursor || quoteNext) && (
-                      <div className="customer-form-actions">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          disabled={busy || !!pending || !!accepted}
-                          onClick={() => void loadQuotes(null)}
-                        >
-                          İlk teklif sayfası
-                        </Button>
-                        {quoteNext && (
+                  )}
+                  {failedList && (
+                    <Button
+                      type="button"
+                      onClick={() =>
+                        void job((e, c) => list(target, c, e, failedList.search, failedList.cursor))
+                      }
+                    >
+                      Poliçe listesini yeniden dene
+                    </Button>
+                  )}
+                  {policy && (
+                    <>
+                      <p>
+                        Yeni poliçe: {policy.policyNumber} — {policy.insurer.name} /{' '}
+                        {policy.product.name}; {policy.startDate} → {policy.endDate}. Brüt prim:{' '}
+                        {completionMoney(policy.grossPremiumMinor, policy.currency)}. Poliçe sürümü:{' '}
+                        {policy.version}.
+                      </p>
+                      <p>
+                        Bu poliçenin önceki tahsis toplamı burada gösterilmiyor. Burada yalnız
+                        primin tamamı ({completionMoney(policy.grossPremiumMinor, policy.currency)})
+                        tahsis edilir. Önceki tahsis varsa kayıt reddedilir; kısmi/paylaşımlı tahsis
+                        desteklenmez.
+                      </p>
+                      <Button type="button" onClick={() => void loadQuotes()}>
+                        İsteğe bağlı gönderildi kayıtlı teklifleri oku
+                      </Button>
+                      {(quoteCursor || quoteNext) && (
+                        <div className="customer-form-actions">
                           <Button
                             type="button"
                             variant="outline"
                             disabled={busy || !!pending || !!accepted}
-                            onClick={() => void loadQuotes(quoteNext)}
+                            onClick={() => void loadQuotes(null)}
                           >
-                            Diğer teklifler
+                            İlk teklif sayfası
                           </Button>
-                        )}
-                      </div>
-                    )}
-                    <WonPriceOptionStatus
-                      prices={prices}
-                      reload={() => {
-                        if (price) setRequiresSourceChoice(true);
-                        setPrice(null);
-                        setConfirmed(false);
-                        setReason('');
-                        prices.reload();
-                      }}
-                    />
-                    {(quotes || matchingPrices.length > 0 || requiresSourceChoice) && (
-                      <label>
-                        İsteğe bağlı kabul edilecek teklif
-                        <select
-                          value={price ? priceOptionKey(price) : (quote?.version.id ?? '')}
-                          onChange={(e) => {
-                            const q = quotes?.find((q) => q.current_version_id === e.target.value);
-                            setQuote(q ? eligible(q) : null);
-                            setPrice(
-                              matchingPrices.find(
-                                (option) => priceOptionKey(option) === e.target.value,
-                              ) ?? null,
-                            );
-                            setRequiresSourceChoice(false);
-                            setReason('');
-                            setConfirmed(false);
-                          }}
-                        >
-                          {requiresSourceChoice && (
-                            <option value="" disabled>
-                              Teklifi yeniden seçin
-                            </option>
+                          {quoteNext && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              disabled={busy || !!pending || !!accepted}
+                              onClick={() => void loadQuotes(quoteNext)}
+                            >
+                              Diğer teklifler
+                            </Button>
                           )}
-                          <option value={requiresSourceChoice ? 'NONE' : ''}>
-                            Teklif kaydı olmadan devam et
-                          </option>
-                          <WonPriceChoices options={matchingPrices} />
-                          {quotes?.map((q) => {
-                            const v = eligible(q);
-                            return v ? (
-                              <option key={q.id} value={v.version.id}>
-                                {q.id} / v{v.version.version_number} —{' '}
-                                {completionMoney(v.version.gross_premium_minor, v.version.currency)}
-                              </option>
-                            ) : null;
-                          })}
-                        </select>
-                      </label>
-                    )}
-                    {quote || price ? (
-                      <>
-                        {price && (
-                          <p>
-                            Müşteri kabulü · {price.insurerName} ·{' '}
-                            {completionMoney(price.amountMinor, price.currency)}
-                          </p>
-                        )}
-                        {quote && (
-                          <p>
-                            Seçili gönderildi kayıtlı teklif sürümü: {quote.version.id}; ürün:{' '}
-                            {quote.version.product_id}; prim:{' '}
-                            {completionMoney(
-                              quote.version.gross_premium_minor,
-                              quote.version.currency,
-                            )}
-                            ; geçerlilik: {quote.version.valid_until}. Gönderildi kaydı gerçek mesaj
-                            teslimi kanıtı değildir.
-                          </p>
-                        )}
-                        {diff.length > 0 && (
-                          <>
-                            <p>Teklif/poliçe farkı: {diff.join(' · ')}</p>
-                            <label>
-                              Teklif farkının nedeni
-                              <select
-                                value={reason}
-                                onChange={(e) => {
-                                  setReason(e.target.value);
-                                  setConfirmed(false);
-                                }}
-                              >
-                                <option value="">Neden seçin</option>
-                                <option value="CUSTOMER_CONFIRMED">
-                                  Müşterinin onayladığı son poliçe bilgileri farklı
-                                </option>
-                                <option value="PREMIUM_CHANGED">Prim değişti</option>
-                                <option value="CURRENCY_CHANGED">Para birimi değişti</option>
-                                <option value="PRODUCT_CHANGED">Ürün / teminat değişti</option>
-                                <option value="PERIOD_CHANGED">Poliçe dönemi değişti</option>
-                              </select>
-                            </label>
-                            <p>
-                              Seçtiğiniz neden poliçe ile teklif arasındaki farkla birlikte
-                              kaydedilir.
-                            </p>
-                          </>
-                        )}
-                      </>
-                    ) : (
-                      <p>
-                        Teklif seçilmedi; kazanıldı sonucu hiçbir teklifin kabul edildiği anlamına
-                        gelmez.
-                      </p>
-                    )}
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={allocation}
-                        onChange={(e) => {
-                          setAllocation(e.target.checked);
+                        </div>
+                      )}
+                      <WonPriceOptionStatus
+                        prices={prices}
+                        reload={() => {
+                          if (price) setRequiresSourceChoice(true);
+                          setPrice(null);
                           setConfirmed(false);
+                          setReason('');
+                          prices.reload();
                         }}
                       />
-                      Seçilen poliçenin priminin tamamını bu yenilemeye tahsis ediyorum
-                    </label>
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={confirmed}
-                        onChange={(e) => setConfirmed(e.target.checked)}
-                      />
-                      Kazanıldı sonucunu ve seçtiğim kayıtları onaylıyorum
-                    </label>
-                    <Button type="submit" disabled={requiresSourceChoice}>
-                      Yenilemeyi kazanıldı olarak kaydet
-                    </Button>
-                  </>
-                )}
-              </fieldset>
-            </>
-          )}
-          {masked && (
-            <p>
-              Yetkili bağlam doğrulanamadı; korunan hedef ve poliçe/teklif ayrıntıları gizlendi.
-            </p>
-          )}
-          {error && <p role="alert">{error}</p>}
-          {busy && <p role="status">Kazanıldı işlemi veya sonuç kontrolü sürüyor…</p>}
-          {conflict && !pending && !accepted && (
-            <Button type="button" disabled={busy} onClick={() => void compare()}>
-              Kazanılacak yenilemenin kayıtlarını karşılaştır
-            </Button>
-          )}
-          {comparison && !masked && (
-            <>
+                      {(quotes || matchingPrices.length > 0 || requiresSourceChoice) && (
+                        <label>
+                          İsteğe bağlı kabul edilecek teklif
+                          <select
+                            value={price ? priceOptionKey(price) : (quote?.version.id ?? '')}
+                            onChange={(e) => {
+                              const q = quotes?.find(
+                                (q) => q.current_version_id === e.target.value,
+                              );
+                              setQuote(q ? eligible(q) : null);
+                              setPrice(
+                                matchingPrices.find(
+                                  (option) => priceOptionKey(option) === e.target.value,
+                                ) ?? null,
+                              );
+                              setRequiresSourceChoice(false);
+                              setReason('');
+                              setConfirmed(false);
+                            }}
+                          >
+                            {requiresSourceChoice && (
+                              <option value="" disabled>
+                                Teklifi yeniden seçin
+                              </option>
+                            )}
+                            <option value={requiresSourceChoice ? 'NONE' : ''}>
+                              Teklif kaydı olmadan devam et
+                            </option>
+                            <WonPriceChoices options={matchingPrices} />
+                            {quotes?.map((q) => {
+                              const v = eligible(q);
+                              return v ? (
+                                <option key={q.id} value={v.version.id}>
+                                  {q.id} / v{v.version.version_number} —{' '}
+                                  {completionMoney(
+                                    v.version.gross_premium_minor,
+                                    v.version.currency,
+                                  )}
+                                </option>
+                              ) : null;
+                            })}
+                          </select>
+                        </label>
+                      )}
+                      {quote || price ? (
+                        <>
+                          {price && (
+                            <p>
+                              Müşteri kabulü · {price.insurerName} ·{' '}
+                              {completionMoney(price.amountMinor, price.currency)}
+                            </p>
+                          )}
+                          {quote && (
+                            <p>
+                              Seçili gönderildi kayıtlı teklif sürümü: {quote.version.id}; ürün:{' '}
+                              {quote.version.product_id}; prim:{' '}
+                              {completionMoney(
+                                quote.version.gross_premium_minor,
+                                quote.version.currency,
+                              )}
+                              ; geçerlilik: {quote.version.valid_until}. Gönderildi kaydı gerçek
+                              mesaj teslimi kanıtı değildir.
+                            </p>
+                          )}
+                          {diff.length > 0 && (
+                            <>
+                              <p>Teklif/poliçe farkı: {diff.join(' · ')}</p>
+                              <label>
+                                Teklif farkının nedeni
+                                <select
+                                  value={reason}
+                                  onChange={(e) => {
+                                    setReason(e.target.value);
+                                    setConfirmed(false);
+                                  }}
+                                >
+                                  <option value="">Neden seçin</option>
+                                  <option value="CUSTOMER_CONFIRMED">
+                                    Müşterinin onayladığı son poliçe bilgileri farklı
+                                  </option>
+                                  <option value="PREMIUM_CHANGED">Prim değişti</option>
+                                  <option value="CURRENCY_CHANGED">Para birimi değişti</option>
+                                  <option value="PRODUCT_CHANGED">Ürün / teminat değişti</option>
+                                  <option value="PERIOD_CHANGED">Poliçe dönemi değişti</option>
+                                </select>
+                              </label>
+                              <p>
+                                Seçtiğiniz neden poliçe ile teklif arasındaki farkla birlikte
+                                kaydedilir.
+                              </p>
+                            </>
+                          )}
+                        </>
+                      ) : (
+                        <p>
+                          Teklif seçilmedi; kazanıldı sonucu hiçbir teklifin kabul edildiği anlamına
+                          gelmez.
+                        </p>
+                      )}
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={allocation}
+                          onChange={(e) => {
+                            setAllocation(e.target.checked);
+                            setConfirmed(false);
+                          }}
+                        />
+                        Seçilen poliçenin priminin tamamını bu yenilemeye tahsis ediyorum
+                      </label>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={confirmed}
+                          onChange={(e) => setConfirmed(e.target.checked)}
+                        />
+                        Kazanıldı sonucunu ve seçtiğim kayıtları onaylıyorum
+                      </label>
+                      <Button type="submit" disabled={requiresSourceChoice}>
+                        Yenilemeyi kazanıldı olarak kaydet
+                      </Button>
+                    </>
+                  )}
+                </fieldset>
+              </>
+            )}
+            {masked && (
               <p>
-                Task aynı: {comparison.task.taskId}. Eski/güncel yenileme: {target.renewalVersion}/
-                {comparison.task.renewalVersion}; görev: {target.taskVersion}/
-                {comparison.task.taskVersion}; poliçe: {policy?.version}/{comparison.policy.version}
-                .
+                Yetkili bağlam doğrulanamadı; korunan hedef ve poliçe/teklif ayrıntıları gizlendi.
               </p>
+            )}
+            {error && <p role="alert">{error}</p>}
+            {busy && <p role="status">Kazanıldı işlemi veya sonuç kontrolü sürüyor…</p>}
+            {conflict && !pending && !accepted && (
+              <Button type="button" disabled={busy} onClick={() => void compare()}>
+                Kazanılacak yenilemenin kayıtlarını karşılaştır
+              </Button>
+            )}
+            {comparison && !masked && (
+              <>
+                <p>
+                  Task aynı: {comparison.task.taskId}. Eski/güncel yenileme: {target.renewalVersion}
+                  /{comparison.task.renewalVersion}; görev: {target.taskVersion}/
+                  {comparison.task.taskVersion}; poliçe: {policy?.version}/
+                  {comparison.policy.version}.
+                </p>
+                <Button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setTarget(comparison.task);
+                    setComparison(null);
+                    setPolicy(null);
+                    setQuote(null);
+                    setPrice(null);
+                    setQuotes(null);
+                    setReason('');
+                    setConfirmed(false);
+                    setAllocation(false);
+                    setConflict(false);
+                    setError(
+                      'Aynı takip açıkça benimsendi. Poliçeyi ve teklifi yeniden seçip tüm onayları verin.',
+                    );
+                  }}
+                >
+                  Aynı Task ile poliçeyi yeniden seç
+                </Button>
+              </>
+            )}
+            {pending && (
+              <Button type="button" disabled={busy} onClick={() => void transmit(pending)}>
+                Aynı kazanıldı isteğini yeniden dene
+              </Button>
+            )}
+            {accepted && (
               <Button
                 type="button"
                 disabled={busy}
-                onClick={() => {
-                  setTarget(comparison.task);
-                  setComparison(null);
-                  setPolicy(null);
-                  setQuote(null);
-                  setPrice(null);
-                  setQuotes(null);
-                  setReason('');
-                  setConfirmed(false);
-                  setAllocation(false);
-                  setConflict(false);
-                  setError(
-                    'Aynı takip açıkça benimsendi. Poliçeyi ve teklifi yeniden seçip tüm onayları verin.',
-                  );
-                }}
+                onClick={() => void job((e, c) => verify(accepted, e, c))}
               >
-                Aynı Task ile poliçeyi yeniden seç
+                Yalnız kazanıldı sonucunu kontrol et
               </Button>
-            </>
-          )}
-          {pending && (
-            <Button type="button" disabled={busy} onClick={() => void transmit(pending)}>
-              Aynı kazanıldı isteğini yeniden dene
+            )}
+            <Button type="button" variant="outline" disabled={unresolved} onClick={reset}>
+              Kazanıldı taslağını açıkça kapat
             </Button>
-          )}
-          {accepted && (
-            <Button
-              type="button"
-              disabled={busy}
-              onClick={() => void job((e, c) => verify(accepted, e, c))}
-            >
-              Yalnız kazanıldı sonucunu kontrol et
-            </Button>
-          )}
-          <Button type="button" variant="outline" disabled={unresolved} onClick={reset}>
-            Kazanıldı taslağını açıkça kapat
-          </Button>
-        </form>
+          </form>
+        </RecordEditorLayout>
       )}
     </>
   );

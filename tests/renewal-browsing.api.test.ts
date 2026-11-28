@@ -105,6 +105,69 @@ it('lists and opens shared renewals with no Task or another employee private Tas
     expect(serialized).not.toMatch(/HIDDEN-PRIVATE|taskId|dueAt|primaryTask|assigneeMembershipId/);
   }
 });
+it('returns the conversation in one bounded read and preserves distinct history, policy and private task scopes', async () => {
+  await f.db
+    .prepare(
+      `INSERT INTO renewal_interactions(id,agency_id,renewal_id,customer_id,outcome,channel,note,occurred_at,actor_user_id,actor_membership_id)
+     VALUES('browse-note','agency-auth-test','browse-r1','browse-c','NOTE','OTHER','Örnek görüşme notu','2026-11-14T08:15:00.000Z','browse-owner','membership-browse-owner')`,
+    )
+    .run();
+  const path = '/api/renewals/browse-r1/conversation';
+  expect((await f.request(path)).status).toBe(401);
+  expect((await f.request(path, 'GET', foreign)).status).toBe(404);
+  expect((await f.request('/api/renewals/browse-r3/conversation', 'GET', owner)).status).toBe(404);
+  const limited = await f.request(path, 'GET', member);
+  expect(limited.status).toBe(200);
+  expect(limited.headers.get('Cache-Control')).toContain('no-store');
+  expect((await limited.json()) as unknown).toMatchObject({
+    data: {
+      renewal: { id: 'browse-r1' },
+      branches: { available: true, types: [{ label: 'Kasko' }] },
+      followup: null,
+      followupUnavailable: false,
+      history: null,
+    },
+  });
+  const expected = await f.request(path, 'GET', owner);
+  expect(expected.status).toBe(200);
+  expect((await expected.json()) as unknown).toMatchObject({
+    data: {
+      renewal: { id: 'browse-r1' },
+      followup: { taskId: 'HIDDEN-PRIVATE-TASK', taskVersion: 1, renewalId: 'browse-r1' },
+      history: { interactions: [{ id: 'browse-note', note: 'Örnek görüşme notu' }] },
+    },
+  });
+  await f.db
+    .prepare(
+      `INSERT INTO membership_permissions (id,membership_id,permission_code,scope)
+     VALUES ('browse-history','membership-browse-member','interaction.read','AGENCY')`,
+    )
+    .run();
+  let statements = 0;
+  const db = {
+    prepare(sql: string) {
+      statements++;
+      return f.db.prepare(sql);
+    },
+    batch: f.db.batch.bind(f.db),
+    exec: f.db.exec.bind(f.db),
+  } as D1Database;
+  const allowed = await f.app.fetch(
+    new Request('https://panel.mayisigorta.com' + path, {
+      headers: { cookie: member },
+    }),
+    { ...f.env, DB: db },
+  );
+  expect(allowed.status).toBe(200);
+  const data = await allowed.text();
+  expect(data).toContain('Örnek görüşme notu');
+  expect(data).not.toMatch(
+    /HIDDEN-PRIVATE|HIDDEN-HEALTH|Özel Sağlık|2026-11-14T09:00:00|assigneeMembershipId/,
+  );
+  expect(JSON.parse(data).data.followup).toBeNull();
+  expect(statements).toBeGreaterThan(0);
+  expect(statements).toBeLessThan(40);
+});
 it('paginates the server dataset in expiry order with filter/actor-bound cursors and date/name filters', async () => {
   const first = await list('?view=ALL&limit=1');
   expect(first.items.map((row) => row.id)).toEqual(['browse-r0']);

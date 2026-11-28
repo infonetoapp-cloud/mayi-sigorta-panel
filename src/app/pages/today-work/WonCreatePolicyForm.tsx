@@ -524,7 +524,7 @@ export function WonCreatePolicyForm({
                 </option>
               ))}
               <option value="NONE">
-                {newBusiness ? 'Teklifsiz devam et' : 'Teklif kaydı olmadan devam et'}
+                {newBusiness ? 'Teklifsiz devam et' : 'Teklif bağlamadan devam et'}
               </option>
             </select>
             {newBusiness && selected === 'NONE' && (
@@ -554,7 +554,7 @@ export function WonCreatePolicyForm({
             <p className="issue-help">
               {newBusiness
                 ? 'Poliçeye bağlanacak kabul edilmiş fiyatı seçin.'
-                : 'Müşterinin kabul ettiği fiyatlar ve geçerli gönderilmiş teklifler listelenir.'}
+                : 'Kabul edilen fiyatı veya geçerli bir teklifi poliçeye bağlayabilirsiniz. Kaydedilen diğer tutarlar müşteri geçmişinde kalır.'}
             </p>
             {(!newBusiness || !catalogs || error) && (
               <Button

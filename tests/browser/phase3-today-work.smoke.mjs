@@ -309,7 +309,7 @@ try {
           'SADECE-INCELEME',
         );
         await button('Görev işlemleri').click();
-        assert.equal(await button('Yeni takip planını aç').isDisabled(), true);
+        assert.equal(await button('Takibi tamamla').isDisabled(), true);
         await shot('create-draft-pinned');
         await button('Yeni poliçeyle kazanma taslağını açıkça kapat').click();
         await button('Görev işlemleri').click();
@@ -406,7 +406,7 @@ try {
         assert.equal(new URL(page.url()).searchParams.get('task'), taskId);
         row.checks.push('Phase2-live-coverage-and-exact-Task-customer-policy-return');
         await openSection(page, 'Görev işlemleri');
-        await button('Yeni takip planını aç').click();
+        await page.getByRole('checkbox', { name: 'Yeni takip planla', exact: true }).check();
         await page
           .getByLabel('Yeni takip zamanı (İstanbul)', { exact: true })
           .fill('2098-10-21T11:30');

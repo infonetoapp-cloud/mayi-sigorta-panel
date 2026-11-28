@@ -58,6 +58,7 @@ import type { AppDependencies, Env } from '../index';
 import { createCustomerNote, listCustomerNotes, CustomerNoteError } from './notes';
 import { AuthHttpError, readBoundedJson } from '../auth/routes';
 import { CustomerCoverageError, readCustomerCoverage } from './coverage';
+import { listCustomerHistory } from './history';
 
 type CustomerRouteEnv = { Bindings: Env };
 
@@ -456,9 +457,15 @@ export function registerCustomerRoutes(
     const auth = await authenticateAndResolve(c);
     if (auth.error) return auth.error;
     try {
-      if (new URL(c.req.url).search) throw new CustomerCoverageError(400);
+      const search = new URL(c.req.url).search;
+      if (search && search !== '?types=all') throw new CustomerCoverageError(400);
       const id = c.req.param('id');
-      const summaries = await readCustomerCoverage(c.env.DB, auth.context, [id]);
+      const summaries = await readCustomerCoverage(
+        c.env.DB,
+        auth.context,
+        [id],
+        search === '?types=all',
+      );
       return c.json(
         { success: true, data: summaries.get(id), timestamp: new Date().toISOString() },
         200,
@@ -546,6 +553,21 @@ export function registerCustomerRoutes(
       );
     } catch (err) {
       return handleError(c, err);
+    }
+  });
+
+  app.get(`${API_PREFIX}/customers/:id/history`, async (c) => {
+    c.header('Cache-Control', 'private, no-store');
+    const auth = await authenticateAndResolve(c);
+    if (auth.error) return auth.error;
+    try {
+      return c.json({
+        success: true,
+        data: await listCustomerHistory(c.env.DB, auth.context, c.req.param('id'), c.req.query()),
+        timestamp: new Date().toISOString(),
+      });
+    } catch (error) {
+      return handleError(c, error);
     }
   });
 

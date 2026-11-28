@@ -202,7 +202,7 @@ describe('Operational task statistics in Today Work', () => {
     const region = await screen.findByRole('region', { name: 'Görev istatistikleri' });
     expect(await within(region).findByText('6')).toBeTruthy();
     expect(within(region).getByText(/Tamamlayan çalışana göre/)).toBeTruthy();
-    expect(within(region).getByText(/Europe\/Istanbul/)).toBeTruthy();
+    expect(within(region).getByText(/Son güncelleme · İstanbul/)).toBeTruthy();
     expect(within(region).getByText(/Açık takipler: Geciken, bugünün 00:00/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Ekip özeti' })).toBeNull();
     expect(mock.mock.calls.some(([url]) => url === '/api/tasks/statistics')).toBe(true);
