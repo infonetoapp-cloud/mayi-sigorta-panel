@@ -31,7 +31,6 @@ import { registerCatalogRoutes } from './catalogs/routes';
 import { registerPolicyRoutes } from './policies/routes';
 import { registerClaimRoutes } from './claims/routes';
 import { registerSalesRoutes } from './sales/routes';
-import { registerFinanceRoutes } from './finance/routes';
 import { registerTaskRoutes } from './tasks/routes';
 import { registerGeneralTaskRoutes } from './tasks/general-routes';
 import { registerRenewalCommandRoutes } from './renewals/routes';
@@ -190,7 +189,6 @@ export function createApp(
       if (
         (path === OPS_READINESS_PATH ||
           path === `${API_PREFIX}/tasks/next` ||
-          isNamespacePath(path, '/api/finance') ||
           isNamespacePath(path, '/api/claims')) &&
         !isSessionRejection(error)
       ) {
@@ -303,7 +301,6 @@ export function createApp(
   registerCustomerRoutes(app, dependencies);
   registerCatalogRoutes(app, dependencies);
   registerPolicyRoutes(app, dependencies);
-  registerFinanceRoutes(app, dependencies);
   registerClaimRoutes(app, dependencies);
   registerSalesRoutes(app, dependencies);
   registerTaskRoutes(app, dependencies);

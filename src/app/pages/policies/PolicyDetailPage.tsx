@@ -131,11 +131,6 @@ function PolicyPage({ id }: { id: string }) {
                     Hasar dosyaları
                   </Link>
                 </Button>
-                <Button asChild variant="outline">
-                  <Link to={`/finance?policyId=${encodeURIComponent(policy.id)}`}>
-                    Alacak ve tahsilatlar
-                  </Link>
-                </Button>
               </div>
             )}
           </div>

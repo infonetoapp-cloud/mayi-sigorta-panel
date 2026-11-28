@@ -78,6 +78,19 @@ export async function verifyOperationalRecovery(query: Query): Promise<void> {
     await verifySalesVoidRecovery(query);
     await verifyRenewalWonPriceRecovery(query);
     await verifyGeneralTaskRecovery(query);
+    if (
+      (
+        await query(`SELECT l.interaction_id FROM renewal_interaction_followups l
+        LEFT JOIN renewal_interactions i ON i.agency_id=l.agency_id AND i.id=l.interaction_id
+        LEFT JOIN tasks t ON t.agency_id=l.agency_id AND t.id=l.task_id
+        WHERE i.id IS NULL OR t.id IS NULL OR t.renewal_id IS NOT i.renewal_id
+          OR t.customer_id IS NOT i.customer_id OR t.kind<>'RENEWAL_FOLLOWUP' OR t.actor_kind<>'USER'
+          OR t.created_by_user_id IS NOT i.actor_user_id
+          OR t.created_by_membership_id IS NOT i.actor_membership_id OR t.created_at<>i.created_at
+        LIMIT 1`)
+      ).length
+    )
+      reject();
     for (const row of await query('SELECT * FROM customer_vehicles')) {
       if (typeof row.details_json !== 'string') reject();
       const details = vehicleFieldsSchema.parse(JSON.parse(row.details_json as string));

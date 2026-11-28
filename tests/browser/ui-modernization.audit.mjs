@@ -33,7 +33,6 @@ const pages = [
   ['policy-legacy', '/policies/legacy'],
   ['renewals', '/renewals'],
   ['renewal-detail', '/renewals', 'a[href^="/renewals/"]'],
-  ['finance', '/finance'],
   ['claims', '/claims'],
   ['catalogs', '/catalogs'],
   ['personnel', '/personnel'],

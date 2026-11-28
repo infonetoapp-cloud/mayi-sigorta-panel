@@ -2354,6 +2354,32 @@ export const renewalInteractions = sqliteTable(
   ],
 );
 
+export const renewalInteractionFollowups = sqliteTable(
+  'renewal_interaction_followups',
+  {
+    interactionId: text('interaction_id').primaryKey().notNull(),
+    agencyId: text('agency_id').notNull(),
+    taskId: text('task_id').notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.agencyId, table.interactionId],
+      foreignColumns: [renewalInteractions.agencyId, renewalInteractions.id],
+      name: 'renewal_interaction_followups_interaction_fk',
+    })
+      .onDelete('restrict')
+      .onUpdate('restrict'),
+    foreignKey({
+      columns: [table.agencyId, table.taskId],
+      foreignColumns: [tasks.agencyId, tasks.id],
+      name: 'renewal_interaction_followups_task_fk',
+    })
+      .onDelete('restrict')
+      .onUpdate('restrict'),
+    uniqueIndex('renewal_interaction_followups_task_uq').on(table.agencyId, table.taskId),
+  ],
+);
+
 export const renewalWonPolicyPremiumCorrections = sqliteTable(
   'renewal_won_policy_premium_corrections',
   {

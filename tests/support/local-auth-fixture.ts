@@ -53,7 +53,10 @@ export function testRateLimit(limit = 10): RateLimit & { calls: number; reset():
   };
   return binding;
 }
-export async function localAuthFixture(runtime?: InstanceType<typeof miniflare.Miniflare>) {
+export async function localAuthFixture(
+  runtime?: InstanceType<typeof miniflare.Miniflare>,
+  configureRoutes?: Parameters<typeof createApp>[1],
+) {
   const { Miniflare, convertV4MiniflareOptions } = miniflare;
   const mf =
     runtime ??
@@ -86,7 +89,7 @@ export async function localAuthFixture(runtime?: InstanceType<typeof miniflare.M
     AUTH_SOURCE_RATE_LIMITER: sourceRate,
     DOCUMENTS_ENABLED: 'false',
   };
-  const app = createApp({ passwordHasher: hasher });
+  const app = createApp({ passwordHasher: hasher }, configureRoutes);
   async function seed(
     id: string,
     type: 'OWNER' | 'MEMBER' = 'MEMBER',

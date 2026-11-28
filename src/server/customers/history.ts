@@ -36,6 +36,25 @@ const quoteRead = grant('quote.read', 'r.assignee_membership_id=m.id');
 const interactionRead = grant('interaction.read', 'r.assignee_membership_id=m.id');
 const activeRenewal = `r.closed_at IS NULL AND r.state NOT IN ('WON','LOST','VOIDED')
   AND p.status='ACTIVE' AND p.archived_at IS NULL AND c.archived_at IS NULL`;
+// The receipt lookup covers a write by an older Worker during a mixed-version rollout.
+const interactionFollowupTask = `COALESCE(
+  (SELECT link.task_id FROM renewal_interaction_followups link
+   WHERE link.agency_id=x.agency_id AND link.interaction_id=x.id),
+  (SELECT legacy.id FROM audit_events a
+   JOIN operation_receipts receipt ON receipt.agency_id=a.agency_id
+     AND receipt.actor_user_id=a.actor_user_id AND receipt.actor_membership_id=a.actor_membership_id
+     AND receipt.idempotency_key=a.idempotency_key AND receipt.action='renewal.interaction.create'
+     AND receipt.status='COMPLETED' AND receipt.created_at=a.created_at
+     AND json_extract(receipt.response_body,'$.interactionId')=x.id
+     AND json_extract(receipt.response_body,'$.renewalId')=r.id
+   JOIN tasks legacy ON legacy.agency_id=x.agency_id AND legacy.renewal_id=r.id AND legacy.customer_id=c.id
+     AND legacy.id=json_extract(receipt.response_body,'$.followup.replacementTaskId')
+     AND legacy.kind='RENEWAL_FOLLOWUP' AND legacy.created_at=receipt.created_at
+   WHERE a.actor_membership_id=x.actor_membership_id AND a.created_at=x.created_at
+     AND a.agency_id=x.agency_id AND a.actor_user_id=x.actor_user_id
+     AND a.action='renewal.interaction.created' AND a.outcome='SUCCESS'
+     AND a.target_type='renewal_opportunities' AND a.target_id=r.id)
+)`;
 function taskRead(task: 't' | 'planned') {
   return `(m.type='OWNER' OR (${task}.assignee_membership_id=m.id AND EXISTS(
     SELECT 1 FROM membership_permissions g WHERE g.membership_id=m.id
@@ -142,16 +161,7 @@ export async function listCustomerHistory(
               source.assignee_membership_id=m.id AND ${renewalPlanMemberGrants('m.id')}
             )) THEN ${taskContext('source')} END
         )
-        FROM audit_events a
-        JOIN operation_receipts receipt ON receipt.agency_id=a.agency_id
-          AND receipt.actor_user_id=a.actor_user_id AND receipt.actor_membership_id=a.actor_membership_id
-          AND receipt.idempotency_key=a.idempotency_key AND receipt.action='renewal.interaction.create'
-          AND receipt.status='COMPLETED' AND receipt.created_at=a.created_at
-          AND json_extract(receipt.response_body,'$.interactionId')=x.id
-          AND json_extract(receipt.response_body,'$.renewalId')=r.id
-        JOIN tasks t ON t.agency_id=x.agency_id AND t.renewal_id=r.id AND t.customer_id=c.id
-          AND t.id=json_extract(receipt.response_body,'$.followup.replacementTaskId')
-          AND t.kind='RENEWAL_FOLLOWUP' AND t.created_at=receipt.created_at
+        FROM tasks t
         LEFT JOIN tasks planned ON planned.agency_id=t.agency_id AND planned.id=(
           WITH RECURSIVE chain(id,completedAt,createdAt,depth) AS (
             SELECT t.id,t.completed_at,t.created_at,0
@@ -169,10 +179,8 @@ export async function listCustomerHistory(
           SELECT id FROM chain WHERE depth>0 ORDER BY depth DESC,createdAt DESC,id DESC LIMIT 1
         )
         JOIN tasks source ON source.agency_id=t.agency_id AND source.id=COALESCE(planned.id,t.id)
-        WHERE a.actor_membership_id=x.actor_membership_id AND a.created_at=x.created_at
-          AND a.agency_id=x.agency_id AND a.actor_user_id=x.actor_user_id
-          AND a.action='renewal.interaction.created' AND a.outcome='SUCCESS'
-          AND a.target_type='renewal_opportunities' AND a.target_id=r.id
+        WHERE t.agency_id=x.agency_id AND t.renewal_id=r.id AND t.customer_id=c.id
+          AND t.kind='RENEWAL_FOLLOWUP' AND t.id=${interactionFollowupTask}
           AND ${taskRead('t')}
         )
       FROM target c JOIN permitted_policies p ON p.agency_id=c.agency_id AND p.customer_id=c.id

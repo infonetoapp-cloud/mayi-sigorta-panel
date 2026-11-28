@@ -28,6 +28,10 @@ it('defaults to full worker grants and keeps an editable restricted draft', asyn
   expect(screen.queryByRole('checkbox')).toBeNull();
   fireEvent.click(restricted);
   expect(restricted.checked).toBe(true);
+  expect(screen.queryByRole('checkbox', { name: /Acente Alacak/ })).toBeNull();
+  expect(
+    createFullPersonnelGrants().some((grant) => grant.permission_code.startsWith('finance.')),
+  ).toBe(false);
   const health = screen.getByRole('checkbox', {
     name: /Hassas Sağlık Bilgisi Okuma/,
   }) as HTMLInputElement;

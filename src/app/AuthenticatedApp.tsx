@@ -28,7 +28,6 @@ const RenewalDetailPage = lazy(() => import('./pages/renewals/RenewalDetailPage'
 const ClaimsPage = lazy(workspacePageImports['/claims']);
 const SalesCasePage = lazy(() => import('./pages/sales/SalesCases'));
 const GeneralTaskPage = lazy(() => import('./pages/today-work/GeneralTaskPage'));
-const FinancePage = lazy(workspacePageImports['/finance']);
 const PersonnelPage = lazy(workspacePageImports['/personnel']);
 const OperationsReadinessPage = lazy(() => import('./pages/OperationsReadinessPage'));
 
@@ -143,16 +142,7 @@ export function AuthenticatedApp({
                 </PageBoundary>
               }
             />
-            <Route
-              path="/finance"
-              element={
-                <PageBoundary resetKey="finance">
-                  <Suspense fallback={<p role="status">Muhasebe yükleniyor…</p>}>
-                    <FinancePage />
-                  </Suspense>
-                </PageBoundary>
-              }
-            />
+            <Route path="/finance/*" element={<Navigate to="/" replace />} />
             <Route
               path="/"
               element={

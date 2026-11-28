@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { afterAll, beforeAll, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { customerHistoryPage } from '../src/shared/customer-history';
 import { customerCoverageFixture } from './support/customer-coverage-fixture';
 
@@ -126,25 +127,52 @@ it('merges a conversation note before pagination and enforces interaction and he
       .bind(company),
   ]);
   const dueAt = new Date(Date.now() + 86400000).toISOString();
-  const conversation = await post('/api/renewals/history-renewal/interactions', {
-    outcome: 'CONTACT_CONFIRMED',
-    channel: 'PHONE',
-    occurredAt: new Date(Date.now() - 60000).toISOString(),
-    companyContactId: 'history-contact',
-    note: 'Tek satırdaki görüşme notu.',
-    followup: {
-      taskId: 'history-original-task',
-      expectedTaskVersion: 1,
-      expectedRenewalVersion: 1,
-      replacementDueAt: dueAt,
+  const conversationKey = crypto.randomUUID();
+  const conversation = await post(
+    '/api/renewals/history-renewal/interactions',
+    {
+      outcome: 'CONTACT_CONFIRMED',
+      channel: 'PHONE',
+      occurredAt: new Date(Date.now() - 60000).toISOString(),
+      companyContactId: 'history-contact',
+      note: 'Tek satırdaki görüşme notu.',
+      followup: {
+        taskId: 'history-original-task',
+        expectedTaskVersion: 1,
+        expectedRenewalVersion: 1,
+        replacementDueAt: dueAt,
+      },
     },
-  });
+    conversationKey,
+  );
   expect(conversation.status, await conversation.clone().text()).toBe(201);
   const {
     data: { interactionId, followup },
   } = (await conversation.json()) as {
     data: { interactionId: string; followup: { replacementTaskId: string } };
   };
+  const followupLink = () =>
+    f.db
+      .prepare('SELECT task_id FROM renewal_interaction_followups WHERE interaction_id=?')
+      .bind(interactionId)
+      .first();
+  expect(await followupLink()).toEqual({ task_id: followup.replacementTaskId });
+  // Recreate the migration against a conversation produced without the new link table.
+  await f.db.prepare('DROP TABLE renewal_interaction_followups').run();
+  for (const statement of readFileSync(
+    'db/migrations/0041_renewal_interaction_followups.sql',
+    'utf8',
+  )
+    .split('--> statement-breakpoint')
+    .map((part) => part.trim())
+    .filter(Boolean)) {
+    await f.db.prepare(statement).run();
+  }
+  expect(await followupLink()).toEqual({ task_id: followup.replacementTaskId });
+  await f.db
+    .prepare('DELETE FROM operation_receipts WHERE idempotency_key=?')
+    .bind(conversationKey)
+    .run();
   const standalone = await post('/api/renewals/history-renewal/interactions', {
     outcome: 'NOTE',
     channel: 'OTHER',

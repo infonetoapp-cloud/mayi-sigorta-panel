@@ -62,7 +62,7 @@ Kullanıcının son talimatıyla teknik ve ürün tasarımındaki açık seçene
 | Audit / kurtarma | İlk mutasyondan audit; ilk kalıcı ortamdan yedek ve restore |
 | Gerçek veri | Local/dev/staging'de yok; kontrollü üretim güvenlik sınırında migration/kurtarma |
 | Varsayılan zaman / para | UTC zaman damgası, Europe/Istanbul iş günü; tarih-only poliçe vadeleri; integer minor-unit + currency |
-| Kapsam dışı | Ödeme alma, kart sırları, otomatik WhatsApp/teklif/poliçe, muhasebe ERP, müşteri portalı, klinik sağlık kaydı |
+| Kapsam dışı | Acente muhasebesi ve tahsilat kaydı, ödeme alma, kart sırları, otomatik WhatsApp/teklif/poliçe, müşteri portalı, klinik sağlık kaydı |
 
 Bu kararlar uygulayıcıya alternatif seçme ödevi bırakmaz. Bir karar güncel platformda çalışmıyorsa kanıtıyla uyumlu en küçük düzeltme yapılır ve 18. bölüme kaydedilir. İş davranışı veya güvenlik sınırı değişecekse değişiklik kullanıcıya açıkça sunulur; sessizce farklı ürün yapılmaz.
 
@@ -399,6 +399,8 @@ LOST/VOIDED yeniden açma renewal.reopen veya ilgili yetki ve gerekçe gerektiri
 ### 7.5 İletişim, WhatsApp ve bildirim
 
 Interaction outcome: CONTACT_CONFIRMED, ATTEMPT_NO_RESPONSE, WHATSAPP_OPENED, NOTE gibi sabit semantik kodlar. `last_contact_at` yalnız doğrulanmış gerçek temastan; `last_attempt_at` denemelerden türetilir. Şirket görüşmesinde CompanyContact seçilir, müşteri tutarlılığı denetlenir.
+
+Görüşmeyle birlikte planlanan ilk takip `renewal_interaction_followups` üzerinde aynı D1 batch'inde görüşmeye bağlanır. Kayıt aynı acenteyi, müşteriyi, yenilemeyi ve işlemi yapan üyeliği doğrular. 0041, mevcut kanıtlı görüşme ve takip ilişkilerini teknik makbuz ve denetim olayıyla eşleştirir. Geçmiş öncelikle kalıcı bağı okur ve mevcut görev yetkilerini uygular. Eski Worker tarafından geçiş sırasında yazılan kayıtlar için teknik makbuz geri dönüşü korunur.
 
 WhatsApp: yetkili telefon seç → güvenli template ve URL encode → taslak önizle/düzenle → WhatsApp aç. Telefon eksikse iletişim tamamlama aksiyonu göster. Açıldı olayı gönderildi/teslim edildi sayılmaz. Kullanıcı sonraki görüşmeyi ayrıca beyan eder; sistem WhatsApp delivery bilgisi icat etmez. Taslaklara TCKN, sağlık detayı veya belge erişim anahtarı konmaz.
 
@@ -999,6 +1001,10 @@ Provider proof acceptance — 8 Ekim 2026; kullanıcı `b2fef53394d58d818de3088b
 16 Ekim2026; c8ca21f sonrası tek bounded native referans yetkisi ve explicit preflightFAIL STOP koşulu §10.19'da kaydedildi. Preflight1BLOCKER/5IMPORTANT sonrasında provider yürütmesi yapılmadı; kaynak/kapasite/ücret kararı uydurulmadı. F45 mimarisi ve önceki dar kabuller değişmez; minimum sonraki iş ayrıca yetkilendirilecek yerel executor hardening'idir, yeni genel teşhis zinciri değildir.
 
 28 Kasım 2026 — Free plan otomatik yenileme zamanlaması: Bölüm 7.1 uyarınca üretimde mevcut yenileme slotu dakikalık devamla değiştirilir. Ayrı belge ve yedek tetikleyicileri korunur.
+
+28 Kasım 2026 — Geçmiş takip bağı: Bölüm 7.5 uyarınca görüşmeyle planlanan ilk takibin bağı kalıcı iş verisi olarak kaydedilir. 0041 ile eski kanıtlı bağlar geri doldurulur.
+
+28 Kasım 2026 — Muhasebe ürün kapsamından çıkarıldı. Menü, poliçe bağlantısı, personel seçimleri ve canlı okuma/yazma API rotaları kaldırılır. Eski ekran adresi Genel Bakış'a döner. Eski D1 şeması ve geri yükleme doğrulaması önceki yedeklerle uyum için korunur.
 
 ## 19. Ajan çalışma ve devir sözleşmesi
 

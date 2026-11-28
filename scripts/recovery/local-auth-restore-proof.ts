@@ -13,7 +13,7 @@ import { verifyOperationalRecovery } from './operational-data-proof';
 
 // Offline SYNTHETIC proof only: no caller-supplied target, account, remote binding or credentials.
 export const AUTH_RESTORE_SCHEMA_HASH =
-  '84be40bb8d3df1c456342270fc87a35da73b6bd4da37ddab268f1696dacdbce5';
+  '3543294fcc612f150b81e96d8eff550502ac049a378b0127d5f94f897279a453';
 const SOURCE_ID = 'synthetic-local-auth-source';
 const ISO = '2026-09-01T00:00:00.000Z';
 export const SYNTHETIC_AUTH_TIME = Date.parse(ISO);
@@ -44,15 +44,15 @@ const manifestSchema = z.strictObject({
   appVersion: z.literal('0.1.0'),
   createdAt: z.literal(ISO),
   bookmark: z.literal('synthetic-paused-native-export'),
-  schemaVersion: z.literal('0040'),
-  highestMigration: z.literal('0040_branch_vehicle_details.sql'),
+  schemaVersion: z.literal('0041'),
+  highestMigration: z.literal('0041_renewal_interaction_followups.sql'),
   history: z
     .array(z.strictObject({ id: z.number().int(), name: z.string(), sourceSha256: digest }))
-    .length(41),
+    .length(42),
   counts: z.strictObject({
-    table: z.literal(63),
-    index: z.literal(243),
-    trigger: z.literal(244),
+    table: z.literal(64),
+    index: z.literal(245),
+    trigger: z.literal(247),
     view: z.literal(3),
   }),
   schemaHash: digest,
@@ -167,10 +167,10 @@ function manifestFor(artifact: Artifact, artifactJson: string): AuthRestoreManif
     appVersion: '0.1.0',
     createdAt: ISO,
     bookmark: 'synthetic-paused-native-export',
-    schemaVersion: '0040',
-    highestMigration: '0040_branch_vehicle_details.sql',
+    schemaVersion: '0041',
+    highestMigration: '0041_renewal_interaction_followups.sql',
     history: migrations(),
-    counts: { table: 63, index: 243, trigger: 244, view: 3 },
+    counts: { table: 64, index: 245, trigger: 247, view: 3 },
     schemaHash: authSchemaHash(artifact.schema),
     ...summary(artifact),
     artifactSha256: sha(artifactJson),

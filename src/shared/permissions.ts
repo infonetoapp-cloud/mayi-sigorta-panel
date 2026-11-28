@@ -907,18 +907,18 @@ export function isOwnerOnlyPermission(code: string): boolean {
   return ownerOnlyPermissions.has(code);
 }
 
+export function isRetiredPermission(code: string): boolean {
+  return code === 'finance.read' || code === 'finance.manage';
+}
+
 export function createFullPersonnelGrants(): OnboardingTemplateGrant[] {
-  return PERMISSION_CATALOG.filter(({ code }) => !isOwnerOnlyPermission(code)).map(
-    ({ code, scopeKind }) => ({
-      permission_code: code as PermissionCode,
-      scope:
-        scopeKind === 'UNSCOPED'
-          ? 'UNSCOPED'
-          : privateMemberScopes.has(code)
-            ? 'ASSIGNED'
-            : 'AGENCY',
-    }),
-  );
+  return PERMISSION_CATALOG.filter(
+    ({ code }) => !isOwnerOnlyPermission(code) && !isRetiredPermission(code),
+  ).map(({ code, scopeKind }) => ({
+    permission_code: code as PermissionCode,
+    scope:
+      scopeKind === 'UNSCOPED' ? 'UNSCOPED' : privateMemberScopes.has(code) ? 'ASSIGNED' : 'AGENCY',
+  }));
 }
 
 export interface OnboardingTemplateDefinition {
