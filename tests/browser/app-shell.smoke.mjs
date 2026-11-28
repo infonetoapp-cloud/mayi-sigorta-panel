@@ -180,6 +180,7 @@ try {
     const context = await browser.newContext({
       ignoreHTTPSErrors: true,
       viewport: { width: 1440, height: 1000 },
+      reducedMotion: 'reduce',
     });
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
@@ -206,7 +207,7 @@ try {
       await page
         .locator('.app-sidebar')
         .evaluate((el) => Math.round(el.getBoundingClientRect().width)),
-      236,
+      218,
     );
     await page.getByRole('button', { name: 'Menüyü daralt', exact: true }).click();
     assert.equal(
@@ -242,17 +243,18 @@ try {
       const response = await result;
       assert.equal(response.status(), 503);
       assert.ok(response.headers()['cache-control'].includes('no-store'));
-      const checks = page.getByRole('region', { name: 'İşletim kontrolleri' });
-      await checks.getByText('Otomatik yedek', { exact: true }).waitFor();
+      const checks = page.getByRole('list', { name: 'İşletim kontrolleri' });
+      await checks.getByText('Günlük yedek', { exact: true }).waitFor();
       await checks.getByText('Belge işleri', { exact: true }).waitFor();
-      await checks
+      await page.getByText('Belge ayarları', { exact: true }).click();
+      await page
         .locator('dt + dd', { hasText: /^Kapalı$/ })
         .first()
         .waitFor();
     } else {
       assert.equal(await readiness.count(), 0);
       await page.goto('https://localhost:8443/ops/readiness');
-      await page.getByRole('heading', { name: 'Bu sayfaya erişiminiz yok', exact: true }).waitFor();
+      await page.getByRole('heading', { name: 'Erişim izni gerekli', exact: true }).waitFor();
     }
     stage = `compatibility-${index}`;
     await page.getByRole('link', { name: 'Müşteriler', exact: true }).click();
@@ -723,7 +725,8 @@ try {
     await page.goForward();
     await page.getByRole('heading', { name: 'Deniz Yılmaz', exact: true }).waitFor();
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await page.getByRole('link', { name: 'Bugünkü İşler', exact: true }).click();
+    await page.getByRole('link', { name: 'Genel Bakış', exact: true }).click();
+    await page.getByRole('link', { name: 'Tüm takipleri aç', exact: true }).click();
     await page.getByRole('button', { name: 'İş yükü özeti', exact: true }).waitFor();
     const work = await page.evaluate(async () =>
       (await globalThis.fetch('/api/tasks/today')).json(),
@@ -740,7 +743,7 @@ try {
         0,
       );
       await page.goto('https://localhost:8443/personnel');
-      await page.getByRole('heading', { name: 'Bu sayfaya erişiminiz yok', exact: true }).waitFor();
+      await page.getByRole('heading', { name: 'Erişim izni gerekli', exact: true }).waitFor();
       assert.equal(
         await page.evaluate(async () => (await globalThis.fetch('/api/personnel')).status),
         403,
