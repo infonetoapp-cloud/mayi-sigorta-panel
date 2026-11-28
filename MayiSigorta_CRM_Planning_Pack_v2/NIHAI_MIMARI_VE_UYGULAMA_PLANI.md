@@ -359,6 +359,8 @@ ACTIVE ve arşivlenmemiş, vadesi dolmak üzere olan policy için tek Renewal ya
 
 Atama sırası aktif poliçe sorumlusu → aktif müşteri sorumlusu → Atanmamış yönetici kuyruğu. İlk takip Task'ı işin açıldığı iş gününde 09:00 veya geçmişse şimdiye planlanır. Atanmamış işte Task assignee null olabilir; owner/AGENCY operasyon yetkilisi görür. Aktif personele atanınca Task da atomik aktarılır. Geçersiz personele atama yüzünden cron tamamı durmaz.
 
+28 Kasım 2026 Free plan kararı: üretimde mevcut günlük yenileme Cron'u, aynı slotta dakikalık tetikleyiciyle değiştirilir. Dakikalık yol tamamlanan pencereyi tekrar açmaz ve yeni pencereyi acentenin yerel saati 03.00'dan önce başlatmaz. Yarım pencere kaldığı yerden devam eder. Bir acente ve dört poliçe sınırı korunur. Belge zamanlayıcısı ile ayrı Worker'ın günlük yedek ve kontrol saatleri aynı kalır.
+
 ### 7.2 Tek durum makinesi
 
 `CONTACT_PENDING`, `CONTACTED`, `QUOTE_PREPARING`, `QUOTE_SENT`, `AWAITING_RESPONSE`, `WON`, `LOST`, `VOIDED` sabit kodlardır. Ayrı yazılabilir stage/result alanları yok. Etiketler Türkçe; owner etiket ve renk düzenleyebilir, state anlamı/terminal niteliği değişmez. V1 custom stage/transition editörü yok.
@@ -993,6 +995,8 @@ Provider proof acceptance — 8 Ekim 2026; kullanıcı `b2fef53394d58d818de3088b
 ### F-46 — Native CSRF referansının preflight öncesi güvenlik kapısı
 
 16 Ekim2026; c8ca21f sonrası tek bounded native referans yetkisi ve explicit preflightFAIL STOP koşulu §10.19'da kaydedildi. Preflight1BLOCKER/5IMPORTANT sonrasında provider yürütmesi yapılmadı; kaynak/kapasite/ücret kararı uydurulmadı. F45 mimarisi ve önceki dar kabuller değişmez; minimum sonraki iş ayrıca yetkilendirilecek yerel executor hardening'idir, yeni genel teşhis zinciri değildir.
+
+28 Kasım 2026 — Free plan otomatik yenileme zamanlaması: Bölüm 7.1 uyarınca üretimde mevcut yenileme slotu dakikalık devamla değiştirilir. Ayrı belge ve yedek tetikleyicileri korunur.
 
 ## 19. Ajan çalışma ve devir sözleşmesi
 

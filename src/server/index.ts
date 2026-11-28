@@ -363,8 +363,7 @@ export function createWorker(
     scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): void {
       if (!controller.cron || controller.cron === '0 0 * * *')
         ctx.waitUntil(runScheduledRenewalGeneration(env.DB));
-      // Separate invocation budget from the existing document tick. This source
-      // path is dormant: neither a trigger nor its opt-in flag is provisioned here.
+      // Keep renewal and document work in separate scheduled invocations.
       if (
         controller.cron === RENEWAL_CONTINUATION_CRON &&
         env.RENEWAL_CONTINUATION_ENABLED === 'true'
