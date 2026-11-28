@@ -18,10 +18,19 @@ beforeAll(async () => {
 }, 180000);
 afterAll(async () => fixture?.mf.dispose());
 
-const routes = [
-  ['/api/finance/receivables', '/api/finance/commands'],
-  ['/api/claims', '/api/claims/commands'],
-] as const;
+const routes = [['/api/claims', '/api/claims/commands']] as const;
+
+it('keeps retired finance reads and writes unavailable to owners and members', async () => {
+  for (const cookie of [owner, member]) {
+    expect((await fixture.request('/api/finance/receivables', 'GET', cookie)).status).toBe(404);
+    expect((await fixture.request('/api/finance/receivables/missing', 'GET', cookie)).status).toBe(
+      404,
+    );
+    const csrf = await fixture.csrf(cookie);
+    const write = await fixture.request('/api/finance/commands', 'POST', cookie, {}, csrf);
+    expect(write.status).toBe(404);
+  }
+});
 
 it.each(routes)('distinguishes expired or unauthorized access for %s', async (list) => {
   expect((await fixture.request(list, 'GET', owner)).status).toBe(200);

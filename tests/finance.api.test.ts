@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { writeFinance } from '../src/server/finance/service';
+import { registerFinanceRoutes } from '../src/server/finance/routes';
 import { resolveAuthenticatedUserContext } from '../src/server/auth/identity';
 import { verifyFinanceRecovery } from '../scripts/recovery/finance-data-proof';
 import { beforeAll, afterAll, it, expect } from 'vitest';
@@ -46,7 +47,7 @@ async function state() {
   return JSON.stringify(r);
 }
 beforeAll(async () => {
-  f = await customerCoverageFixture();
+  f = await customerCoverageFixture(registerFinanceRoutes);
 }, 180000);
 afterAll(async () => {
   await f?.mf.dispose();

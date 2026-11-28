@@ -195,6 +195,10 @@ try {
     await page.getByLabel('Şifre', { exact: true }).fill(passwords[index]);
     await page.getByRole('button', { name: 'Giriş Yap', exact: true }).click();
     await page.getByRole('heading', { name: 'Genel Bakış', exact: true }).waitFor();
+    assert.equal(await page.getByRole('link', { name: 'Muhasebe', exact: true }).count(), 0);
+    await page.goto('https://localhost:8443/finance?view=OPEN');
+    await page.waitForURL('https://localhost:8443/');
+    await page.getByRole('heading', { name: 'Genel Bakış', exact: true }).waitFor();
     if (profileOnly) {
       await page.goto('https://localhost:8443/customers/demo-customer-0');
       await checkCustomerProfile(page);
@@ -228,6 +232,7 @@ try {
       );
       await page.getByRole('button', { name: 'Menüyü aç', exact: true }).click();
       assert.equal(await page.getByRole('navigation', { name: 'Ana menü' }).isVisible(), true);
+      assert.equal(await page.getByRole('link', { name: 'Muhasebe', exact: true }).count(), 0);
       await page.keyboard.press('Escape');
       assert.equal(await page.getByRole('navigation', { name: 'Ana menü' }).isVisible(), false);
       await page.screenshot({ path: join(directory, `overview-${index}-${width}.png`) });
@@ -693,6 +698,8 @@ try {
     stage = `modern-policies-${index}`;
     await page.getByRole('link', { name: policyNumber, exact: true }).click();
     await page.getByRole('heading', { name: policyNumber, exact: true }).waitFor();
+    assert.equal(await page.getByRole('link', { name: 'Alacak ve tahsilatlar' }).count(), 0);
+    assert.equal(await page.getByRole('link', { name: 'Hasar dosyaları', exact: true }).count(), 1);
     await page.reload();
     await page.getByRole('heading', { name: policyNumber, exact: true }).waitFor();
     await page.getByText('1.234,56 ₺', { exact: true }).waitFor();

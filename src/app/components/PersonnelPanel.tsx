@@ -11,6 +11,7 @@ import {
   createFullPersonnelGrants,
   FULL_PERSONNEL_TEMPLATE,
   isOwnerOnlyPermission,
+  isRetiredPermission,
 } from '../../shared/permissions';
 import { ReauthForm } from '../AuthShell';
 import { invalidateCsrfToken } from '../App';
@@ -131,8 +132,10 @@ function PermissionEditor({
   const id = useId();
   return (
     <div className="permission-list">
-      {PERMISSION_CATALOG.filter((p) =>
-        owner ? p.classification === 'SENSITIVE' : !isOwnerOnlyPermission(p.code),
+      {PERMISSION_CATALOG.filter(
+        (p) =>
+          !isRetiredPermission(p.code) &&
+          (owner ? p.classification === 'SENSITIVE' : !isOwnerOnlyPermission(p.code)),
       ).map((p) => {
         const g = grants.find((x) => x.permission_code === p.code);
         const titleId = `${id}-${p.code}-title`;

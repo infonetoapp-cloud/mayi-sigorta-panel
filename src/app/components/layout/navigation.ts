@@ -1,6 +1,5 @@
 import {
   CalendarRange,
-  Wallet,
   FolderOpen,
   LayoutDashboard,
   Users,
@@ -41,12 +40,6 @@ export const navigation = [
     label: 'Hasar Dosyaları',
     icon: FolderOpen,
     description: 'Hasar dosyaları, durum ve not geçmişi.',
-  },
-  {
-    path: '/finance',
-    label: 'Muhasebe',
-    icon: Wallet,
-    description: 'Acente alacakları, ödeme vadeleri ve tahsilatlar.',
   },
   {
     path: '/catalogs',

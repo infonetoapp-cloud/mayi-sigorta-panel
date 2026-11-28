@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { localAuthFixture } from './local-auth-fixture';
 import { createOnboardingTemplateGrants } from '../../src/shared/permissions';
 import type { PolicyLifecycleContext } from '../../src/shared/policy-cancellation';
-export async function customerCoverageFixture() {
-  const f = await localAuthFixture();
+export async function customerCoverageFixture(
+  configureRoutes?: Parameters<typeof localAuthFixture>[1],
+) {
+  const f = await localAuthFixture(undefined, configureRoutes);
   await f.seed('coverage-owner', 'OWNER');
   const owner = (await f.session('coverage-owner')).cookie;
   await f.seed('coverage-a');
