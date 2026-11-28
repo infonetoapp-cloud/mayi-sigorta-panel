@@ -343,13 +343,14 @@ function systemAuditInsert(
 }
 
 // The same exact effect proof is used for scheduled reads and racing creates.
+// Renewal tasks are bound to the policy customer. Include it to use the customer task index.
 const generationEvidenceColumns = `(SELECT count(*) FROM renewal_state_history h
           WHERE h.agency_id=r.agency_id AND h.renewal_id=r.id
             AND h.from_state IS NULL AND h.to_state='CONTACT_PENDING'
             AND h.actor_kind='SYSTEM' AND h.actor_user_id IS NULL AND h.actor_membership_id IS NULL
             AND h.reason_code='POLICY_EXPIRING') AS initial_history_count,
          (SELECT count(*) FROM tasks t
-          WHERE t.agency_id=r.agency_id AND t.renewal_id=r.id
+          WHERE t.agency_id=r.agency_id AND t.customer_id=p.customer_id AND t.renewal_id=r.id
             AND t.kind='RENEWAL_FOLLOWUP' AND t.actor_kind='SYSTEM') AS task_count,
          (SELECT count(*) FROM system_audit_events a
           WHERE a.agency_id=r.agency_id AND a.system_actor_code='renewal-generation'
@@ -376,6 +377,7 @@ async function assertExistingGenerationComplete(
     .prepare(
       `SELECT r.id,r.state,${generationEvidenceColumns}
        FROM renewal_opportunities r
+       JOIN policies p ON p.agency_id=r.agency_id AND p.id=r.expiring_policy_id
        WHERE r.agency_id=? AND r.expiring_policy_id=?`,
     )
     .bind(agencyId, policyId)

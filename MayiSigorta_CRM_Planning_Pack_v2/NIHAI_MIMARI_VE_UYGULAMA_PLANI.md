@@ -361,6 +361,8 @@ Atama sırası aktif poliçe sorumlusu → aktif müşteri sorumlusu → Atanmam
 
 28 Kasım 2026 Free plan kararı: üretimde mevcut günlük yenileme Cron'u, aynı slotta dakikalık tetikleyiciyle değiştirilir. Dakikalık yol tamamlanan pencereyi tekrar açmaz ve yeni pencereyi acentenin yerel saati 03.00'dan önce başlatmaz. Yarım pencere kaldığı yerden devam eder. Bir acente ve dört poliçe sınırı korunur. Belge zamanlayıcısı ile ayrı Worker'ın günlük yedek ve kontrol saatleri aynı kalır.
 
+Mevcut yenilemenin takip kanıtı `tasks_customer_due_idx` ile aynı poliçenin müşterisine daraltılır. Bağı aynı acente ve yenileme kimliğiyle okur, tamamlanmış sistem takiplerini de kanıt sayar. Eşit yıl dağılımı ve 30 günlük pencereyle 15.000 poliçelik yerel D1 provasında ilk pencere 49.492, ertesi gün 19.841 satır okudu. Saatler simüle edilmiş, yerel çalışma sonrasında Cloudflare Cron etkinliği ayrı doğrulanır.
+
 ### 7.2 Tek durum makinesi
 
 `CONTACT_PENDING`, `CONTACTED`, `QUOTE_PREPARING`, `QUOTE_SENT`, `AWAITING_RESPONSE`, `WON`, `LOST`, `VOIDED` sabit kodlardır. Ayrı yazılabilir stage/result alanları yok. Etiketler Türkçe; owner etiket ve renk düzenleyebilir, state anlamı/terminal niteliği değişmez. V1 custom stage/transition editörü yok.
