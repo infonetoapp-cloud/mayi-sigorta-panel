@@ -17,6 +17,7 @@ it('preserves public closure while constraining the internal custody-backed Queu
     DOCUMENTS_ENABLED: 'false',
     DOCUMENT_JOBS_ENABLED: 'true',
     DOCUMENT_CRON_ENABLED: 'true',
+    RENEWAL_CONTINUATION_ENABLED: 'true',
   });
   expect(p.secrets.required).toEqual(['CSRF_SECRET', 'TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET']);
   expect(p.observability.logs.invocation_logs).toBe(true);
@@ -25,7 +26,7 @@ it('preserves public closure while constraining the internal custody-backed Queu
   expect(p.workers_dev).toBe(false);
   expect(p.preview_urls).toBe(false);
   expect(p.routes).toEqual([{ pattern: 'panel.mayisigorta.com', custom_domain: true }]);
-  expect(p.triggers.crons).toEqual(['0 0 * * *', '*/5 * * * *']);
+  expect(p.triggers.crons).toEqual(['* * * * *', '*/5 * * * *']);
   expect(p.queues.consumers).toEqual([
     {
       queue: 'mayisigorta-document-jobs-v2',
@@ -86,7 +87,9 @@ it('pins the production schedule, Turnstile bindings and private backup observat
       encoding: 'utf8',
     }),
   );
-  expect(current.env.production.triggers.crons).toEqual(current.triggers.crons);
+  expect(current.env.production.triggers.crons).toEqual(['* * * * *', '*/5 * * * *']);
+  expect(current.env.production.vars.RENEWAL_CONTINUATION_ENABLED).toBe('true');
+  delete current.env.production.vars.RENEWAL_CONTINUATION_ENABLED;
   expect(current.env.production.secrets.required).toEqual([
     ...previous.env.production.secrets.required,
     'TURNSTILE_SITE_KEY',

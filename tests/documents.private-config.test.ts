@@ -8,6 +8,7 @@ interface Scope {
     DOCUMENTS_ENABLED: string;
     DOCUMENT_JOBS_ENABLED?: string;
     DOCUMENT_CRON_ENABLED?: string;
+    RENEWAL_CONTINUATION_ENABLED?: string;
   };
   r2_buckets: Array<{ binding: string }>;
   services?: unknown[];
@@ -63,7 +64,7 @@ it('production internal commissioning keeps public closure, private recovery and
       dead_letter_queue: 'mayisigorta-document-jobs-v2-dlq',
     },
   ]);
-  expect(c.env.production.triggers.crons).toEqual(['0 0 * * *', '*/5 * * * *']);
+  expect(c.env.production.triggers.crons).toEqual(['* * * * *', '*/5 * * * *']);
   expect(c.env.production.workers_dev).toBe(false);
   expect(c.env.production.preview_urls).toBe(false);
   const prior = config(
@@ -73,6 +74,7 @@ it('production internal commissioning keeps public closure, private recovery and
   );
   const unchanged = structuredClone(c);
   unchanged.env.production.triggers.crons = ['*/5 * * * *'];
+  delete unchanged.env.production.vars.RENEWAL_CONTINUATION_ENABLED;
   unchanged.env.production.services = unchanged.env.production.services?.slice(0, 1);
   expect(unchanged.env.production.secrets.required).toEqual([
     ...prior.env.production.secrets.required,
