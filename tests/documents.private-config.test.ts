@@ -8,6 +8,7 @@ interface Scope {
     DOCUMENTS_ENABLED: string;
     DOCUMENT_JOBS_ENABLED?: string;
     DOCUMENT_CRON_ENABLED?: string;
+    RENEWAL_CONTINUATION_ENABLED?: string;
   };
   r2_buckets: Array<{ binding: string }>;
   services?: unknown[];
