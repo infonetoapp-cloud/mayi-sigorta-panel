@@ -101,6 +101,33 @@ it('explicitly records an agency receivable without treating cash or a policy pr
   ).toBe(0);
   expect((await write({ ...fresh, amount: '101.00' }, key)).status).toBe(409);
 });
+it('protects concurrent identical receivables while allowing a deliberate second receivable and other dues', async () => {
+  const { body } = await create();
+  const command = { ...body, dueDate: f.day(5) };
+  const attempts = await Promise.all([write(command), write({ ...command, amount: '100' })]);
+  const accepted = attempts.find((item) => item.status === 200);
+  const conflict = attempts.find((item) => item.status === 409);
+  expect(accepted).toBeDefined();
+  expect(await conflict?.json()).toMatchObject({
+    error: { code: 'FINANCE_DUPLICATE_RECEIVABLE' },
+  });
+  const readMatches = () =>
+    f.db
+      .prepare('SELECT count(*) n FROM finance_receivables WHERE policy_id=? AND due_date=?')
+      .bind(body.policyId, command.dueDate)
+      .first<{ n: number }>();
+  expect(await readMatches()).toEqual({ n: 1 });
+  const before = await state();
+  expect((await write(command)).status).toBe(409);
+  expect(await state()).toEqual(before);
+
+  await data(await write({ ...body, dueDate: f.day(6) }));
+  const deliberate = { ...command, allowDuplicate: true };
+  const idempotencyKey = crypto.randomUUID();
+  const explicitResult = await data<FinanceResult>(await write(deliberate, idempotencyKey));
+  expect(await data(await write(deliberate, idempotencyKey))).toEqual(explicitResult);
+  expect(await readMatches()).toEqual({ n: 2 });
+});
 it('supports partial collection with exact replay and rejects overpayment or a future collection date without effects', async () => {
   const { result } = await create(),
     key = crypto.randomUUID(),

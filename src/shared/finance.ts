@@ -38,6 +38,7 @@ export const financeCommandSchema = z.discriminatedUnion('kind', [
       amount,
       dueDate: date,
       method,
+      allowDuplicate: z.literal(true).optional(),
     })
     .strict(),
   z

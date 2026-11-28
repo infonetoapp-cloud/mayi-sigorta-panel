@@ -28,6 +28,7 @@ export function useFinanceWrite(onDone: (detail: FinanceDetail) => void) {
   const [busy, setBusy] = useState(false),
     [pending, setPending] = useState<Attempt | null>(null),
     [accepted, setAccepted] = useState<{ attempt: Attempt; result: FinanceResult } | null>(null),
+    [duplicate, setDuplicate] = useState<Extract<FinanceCommand, { kind: 'CREATE' }> | null>(null),
     [error, setError] = useState(''),
     [needsRefresh, setNeedsRefresh] = useState(false);
   const lock = useRef(false),
@@ -135,6 +136,17 @@ export function useFinanceWrite(onDone: (detail: FinanceDetail) => void) {
         if (response.status >= 500 || [408, 429].includes(response.status))
           throw Error('UNCERTAIN');
         setPending(null);
+        if (
+          response.status === 409 &&
+          body?.success === false &&
+          body.error?.code === 'FINANCE_DUPLICATE_RECEIVABLE' &&
+          a.command.kind === 'CREATE' &&
+          !a.command.allowDuplicate
+        ) {
+          setDuplicate(a.command);
+          setError('Bu poliçede aynı tutar, vade ve ödeme yöntemiyle bir alacak var.');
+          return;
+        }
         setNeedsRefresh(true);
         if (response.status === 401) parseAppError(401);
         if (response.status === 403) invalidateCsrfToken();
@@ -152,21 +164,34 @@ export function useFinanceWrite(onDone: (detail: FinanceDetail) => void) {
       await verify(saved, signal);
     });
   }
+  function sendNew(command: FinanceCommand) {
+    void send({
+      body: JSON.stringify(command),
+      key: crypto.randomUUID(),
+      command: structuredClone(command),
+    });
+  }
   return {
     busy,
     error,
     needsRefresh,
+    duplicate: !!duplicate,
     unresolved: busy || !!pending || !!accepted,
-    locked: busy || !!pending || !!accepted || needsRefresh,
+    locked: busy || !!pending || !!accepted || !!duplicate || needsRefresh,
     pending: !!pending,
     accepted: !!accepted,
     submit(command: FinanceCommand) {
-      if (lock.current || pending || accepted || needsRefresh) return;
-      void send({
-        body: JSON.stringify(command),
-        key: crypto.randomUUID(),
-        command: structuredClone(command),
-      });
+      if (lock.current || pending || accepted || duplicate || needsRefresh) return;
+      sendNew(command);
+    },
+    confirmDuplicate() {
+      if (!duplicate || lock.current || pending || accepted || needsRefresh) return;
+      setDuplicate(null);
+      sendNew({ ...duplicate, allowDuplicate: true });
+    },
+    editDuplicate() {
+      setDuplicate(null);
+      setError('');
     },
     retry() {
       if (pending && !lock.current) void send(pending);

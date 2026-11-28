@@ -37,6 +37,8 @@ const detailQuery = z
   .strict();
 const joins = `JOIN policies p ON p.agency_id=r.agency_id AND p.id=r.policy_id JOIN customers c ON c.agency_id=p.agency_id AND c.id=p.customer_id JOIN insurance_branches b ON b.agency_id=p.agency_id AND b.id=p.branch_id JOIN agency_memberships m ON m.agency_id=p.agency_id JOIN users u ON u.id=m.user_id JOIN agencies a ON a.id=m.agency_id`;
 const collected = `coalesce((SELECT sum(CASE WHEN e.kind='PAYMENT' THEN e.amount_minor ELSE -e.amount_minor END) FROM finance_entries e WHERE e.agency_id=r.agency_id AND e.receivable_id=r.id),0)`;
+const sameReceivable =
+  "r.agency_id=? AND r.policy_id=? AND r.amount_minor=? AND r.due_date=? AND r.method=? AND r.status='ACTIVE'";
 const columns = `r.id,r.policy_id AS policyId,r.customer_id AS customerId,c.display_name AS customerName,p.policy_number AS policyNumber,b.name AS branchName,r.amount_minor AS amountMinor,${collected} AS collectedMinor,r.currency,r.due_date AS dueDate,r.method,r.status,r.version,r.created_at AS createdAt`;
 function active(ctx: AuthenticatedUserContext) {
   const m = ctx.memberships[0];
@@ -408,11 +410,13 @@ export async function writeFinance(
       entryId,
     };
   const stmts: D1PreparedStatement[] = [];
+  const similarParams =
+    input.kind === 'CREATE' ? [m.agencyId, policyId, amountMinor, input.dueDate, input.method] : [];
   if (input.kind === 'CREATE')
     stmts.push(
       db
         .prepare(
-          `INSERT INTO finance_receivables(id,agency_id,policy_id,customer_id,amount_minor,currency,due_date,method,status,version,created_at,updated_at) SELECT ?,p.agency_id,p.id,p.customer_id,?,p.currency,?,?,'ACTIVE',1,?,? FROM policies p WHERE p.agency_id=? AND p.id=? AND p.version=? AND p.status='ACTIVE' AND p.archived_at IS NULL`,
+          `INSERT INTO finance_receivables(id,agency_id,policy_id,customer_id,amount_minor,currency,due_date,method,status,version,created_at,updated_at) SELECT ?,p.agency_id,p.id,p.customer_id,?,p.currency,?,?,'ACTIVE',1,?,? FROM policies p WHERE p.agency_id=? AND p.id=? AND p.version=? AND p.status='ACTIVE' AND p.archived_at IS NULL AND EXISTS(SELECT 1 FROM finance_receivables r WHERE ${sameReceivable})=?`,
         )
         .bind(
           receivableId,
@@ -424,6 +428,8 @@ export async function writeFinance(
           m.agencyId,
           policyId,
           input.expectedPolicyVersion,
+          ...similarParams,
+          input.allowDuplicate ? 1 : 0,
         ),
       changed(db),
     );
@@ -559,6 +565,19 @@ export async function writeFinance(
     const r = await replay();
     if (r) return r;
     const message = error instanceof Error ? error.message : String(error);
+    if (
+      input.kind === 'CREATE' &&
+      !input.allowDuplicate &&
+      message.includes('OPTIMISTIC_CONCURRENCY_CONFLICT')
+    ) {
+      const duplicate = await db
+        .prepare(
+          `SELECT 1 FROM finance_receivables r ${joins} WHERE ${sameReceivable} AND p.version=? AND p.status='ACTIVE' AND p.archived_at IS NULL AND c.archived_at IS NULL AND ${g.sql} LIMIT 1`,
+        )
+        .bind(...similarParams, input.expectedPolicyVersion, ...g.params)
+        .first();
+      if (duplicate) throw new FinanceError(409, 'FINANCE_DUPLICATE_RECEIVABLE');
+    }
     if (
       message.includes('FINANCE_') ||
       message.includes('OPTIMISTIC_CONCURRENCY_CONFLICT') ||
