@@ -2,7 +2,12 @@ import { useEffect, useRef, type MouseEvent } from 'react';
 import { restoreWorkspaceOffset, scrollWorkspace, workspaceScrollTop } from './workspace-scroll';
 
 /** An inline detail moves focus away from its row without navigating to a new page. */
-export function usePanelReturn(selected: string | null, listUrl: string, ready: boolean) {
+export function usePanelReturn(
+  selected: string | null,
+  listUrl: string,
+  ready: boolean,
+  scrollOnOpen = true,
+) {
   const page = useRef<HTMLDivElement>(null);
   const table = useRef<HTMLDivElement>(null);
   const origin = useRef<{
@@ -26,8 +31,8 @@ export function usePanelReturn(selected: string | null, listUrl: string, ready: 
     };
   }
   useEffect(() => {
-    if (selected) scrollWorkspace(0);
-  }, [selected]);
+    if (scrollOnOpen && selected) scrollWorkspace(0);
+  }, [selected, scrollOnOpen]);
   useEffect(() => {
     const saved = origin.current;
     if (!saved) return;

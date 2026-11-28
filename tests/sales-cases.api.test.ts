@@ -115,14 +115,42 @@ it('creates a real policy-free case/Task/link/history atomically, preserving man
   expect((await post(url, { ...b, cycleDate: '2027-11-01' }, key, staff)).status).toBe(409);
   expect((await f.db.prepare('PRAGMA foreign_key_check').all()).results).toEqual([]);
 });
-it('shares only case summaries while keeping another employees real Task private', async () => {
+it('opens and reschedules a colleague’s follow-up from a shared sales case', async () => {
   const a = await create();
   const detail = await f.request(`/api/sales-cases/${a.caseId}`, 'GET', staff);
   expect(detail.status).toBe(200);
   const text = await detail.text();
   expect(text).not.toContain(a.taskId);
   expect(text).not.toContain('dueAt');
-  expect((await f.request(`/api/sales-cases/${a.caseId}/task`, 'GET', staff)).status).toBe(404);
+  const taskUrl = `/api/sales-cases/${a.caseId}/task`;
+  const attached = await f.request(taskUrl, 'GET', staff);
+  expect(attached.status).toBe(200);
+  const { data: previous } = (await attached.json()) as { data: { assigneeMembershipId: string } };
+  const body = {
+    expectedCaseVersion: 1,
+    expectedTaskId: a.taskId,
+    expectedTaskVersion: 1,
+    dueAt: '2027-02-12T06:00:00.000Z',
+    reasonCode: 'CALL_AGAIN',
+    notes: null,
+  };
+  const key = crypto.randomUUID();
+  const changed = await post(`/api/sales-cases/${a.caseId}/followup`, body, key, staff);
+  expect(changed.status, await changed.clone().text()).toBe(200);
+  const { data: result } = (await changed.json()) as { data: { operationId: string } };
+  expect(await (await f.request(taskUrl, 'GET', staff)).json()).toMatchObject({
+    data: {
+      taskId: a.taskId,
+      dueAt: body.dueAt,
+      assigneeMembershipId: previous.assigneeMembershipId,
+    },
+  });
+  const readback = await f.request(
+    `/api/sales-cases/${a.caseId}/operations/${result.operationId}`,
+    'GET',
+    staff,
+  );
+  expect(readback.status).toBe(200);
   expect((await f.request(`/api/sales-cases/${a.caseId}`, 'GET', foreign)).status).toBe(404);
 });
 it('reschedules the same real Task with CAS/history and safe exact retry, not a second date authority', async () => {
@@ -250,7 +278,9 @@ it('places actual GENERAL work in the stable daily cursor and exact context with
   expect(await exact.json()).toMatchObject({
     data: { items: [{ taskId: own.taskId, caseId: own.caseId, kind: 'GENERAL' }] },
   });
-  expect((await f.request(`/api/tasks/${other.taskId}/context`, 'GET', staff)).status).toBe(404);
+  const shared = await f.request(`/api/tasks/${other.taskId}/context`, 'GET', staff);
+  expect(shared.status).toBe(200);
+  expect(await shared.json()).toMatchObject({ data: { items: [{ taskId: other.taskId }] } });
   const op = await f.db
     .prepare("SELECT receipt_id FROM sales_case_history WHERE case_id=? AND event_code='CREATED'")
     .bind(own.caseId)

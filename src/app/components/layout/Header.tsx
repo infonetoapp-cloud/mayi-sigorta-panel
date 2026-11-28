@@ -1,16 +1,23 @@
-import { ChevronRight, Menu } from 'lucide-react';
+import { ChevronRight, House, Menu } from 'lucide-react';
 import type { RefObject } from 'react';
+import { Link } from 'react-router';
 import { Button } from '../ui/button';
 export function Header({
   mobileOpen,
   toggleRef,
   onToggle,
   section,
+  sectionPath,
+  sectionState,
+  detail,
 }: {
   mobileOpen: boolean;
   toggleRef: RefObject<HTMLButtonElement | null>;
   onToggle: () => void;
   section: string;
+  sectionPath?: string;
+  sectionState?: { listPositionKey: string; followupQueueOpen?: boolean };
+  detail?: string;
 }) {
   return (
     <header className="app-header">
@@ -34,11 +41,33 @@ export function Header({
           width={420}
           height={175}
         />
-        <span className="header-workspace" aria-label="Bulunduğunuz bölüm">
-          <span>Çalışma alanı</span>
+        <nav className="header-workspace" aria-label="Bulunduğunuz bölüm">
+          <Link className="header-workspace-home" to="/" aria-label="Çalışma alanı">
+            <House size={15} aria-hidden="true" />
+            <span>Çalışma alanı</span>
+          </Link>
           <ChevronRight size={14} aria-hidden="true" />
-          <strong>{section}</strong>
-        </span>
+          {sectionPath && sectionPath !== '/' ? (
+            <Link
+              className="header-workspace-section"
+              to={sectionPath}
+              state={sectionState}
+              aria-label={`${section} bölümüne dön`}
+            >
+              {section}
+            </Link>
+          ) : (
+            <strong aria-current={detail ? undefined : 'location'}>{section}</strong>
+          )}
+          {detail && (
+            <>
+              <ChevronRight size={14} aria-hidden="true" />
+              <strong className="header-workspace-detail" aria-current="location">
+                {detail}
+              </strong>
+            </>
+          )}
+        </nav>
       </div>
     </header>
   );

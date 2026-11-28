@@ -39,10 +39,11 @@ export function member(ctx: Ctx) {
 export function salesGate(
   ctx: Ctx,
   write = false,
-  task: false | 'read' | 'create' | 'update' = false,
+  task: false | 'read' | 'create' | 'update' | 'shared-read' | 'shared-update' = false,
   renewalAware = false,
 ) {
   const m = member(ctx),
+    shared = task === 'shared-read' || task === 'shared-update',
     codes = [
       'customer.read',
       'quote.read',
@@ -50,19 +51,25 @@ export function salesGate(
       ...(task
         ? [
             'task.read',
-            ...(task === 'create' ? ['task.create'] : task === 'update' ? ['task.update'] : []),
+            ...(task === 'create'
+              ? ['task.create']
+              : task === 'update' || task === 'shared-update'
+                ? ['task.update']
+                : []),
           ]
         : []),
     ];
   const tests = codes.map((code) => {
     const scoped = !['task.create'].includes(code);
     const assigned =
-      renewalAware && code.startsWith('quote.')
-        ? "(c.assignee_membership_id=m.id OR (s.context_kind='RENEWAL' AND r.assignee_membership_id=m.id))"
-        : `${code.startsWith('task.') ? 't.assignee_membership_id' : 'c.assignee_membership_id'}=m.id`;
+      shared && code.startsWith('task.')
+        ? '1=1'
+        : renewalAware && code.startsWith('quote.')
+          ? "(c.assignee_membership_id=m.id OR (s.context_kind='RENEWAL' AND r.assignee_membership_id=m.id))"
+          : `${code.startsWith('task.') ? 't.assignee_membership_id' : 'c.assignee_membership_id'}=m.id`;
     return `(m.type='OWNER' OR EXISTS(SELECT 1 FROM membership_permissions x WHERE x.membership_id=m.id AND x.permission_code='${code}' AND ${scoped ? `(x.scope='AGENCY' OR (x.scope='ASSIGNED' AND ${assigned}))` : `x.scope='UNSCOPED'`}))`;
   });
-  if (task) tests.push("(m.type='OWNER' OR t.assignee_membership_id=m.id)");
+  if (task && !shared) tests.push("(m.type='OWNER' OR t.assignee_membership_id=m.id)");
   const health = `(b.data_classification='HEALTH'${task ? " OR s.data_classification='HEALTH'" : " OR s.data_classification='HEALTH'"})`;
   tests.push(
     `(NOT ${health} OR (EXISTS(SELECT 1 FROM membership_permissions h WHERE h.membership_id=m.id AND h.permission_code='sensitive.health.read' AND h.scope='UNSCOPED')${write ? " AND EXISTS(SELECT 1 FROM membership_permissions h WHERE h.membership_id=m.id AND h.permission_code='sensitive.health.write' AND h.scope='UNSCOPED')" : ''}))`,
@@ -166,7 +173,7 @@ export async function salesDetail(db: D1Database, ctx: Ctx, id: string) {
 export async function salesTask(db: D1Database, ctx: Ctx, id: string) {
   await salesDetail(db, ctx, id);
   const m = member(ctx),
-    g = salesGate(ctx, false, 'read', true);
+    g = salesGate(ctx, false, 'shared-read', true);
   const r = (
     await db.batch<{
       taskId: string;
@@ -187,12 +194,15 @@ export async function salesTask(db: D1Database, ctx: Ctx, id: string) {
 export async function salesOperation(db: D1Database, ctx: Ctx, id: string, operationId: string) {
   await salesDetail(db, ctx, id);
   const m = member(ctx),
-    g = salesGate(ctx, false, 'read', true);
+    g = salesGate(ctx, false, 'shared-read', true);
   const rows = (
     await db.batch<{ response_body: string }>([
       db
         .prepare(
-          `SELECT o.response_body FROM sales_cases s ${readJoins} JOIN sales_case_history h ON h.agency_id=s.agency_id AND h.case_id=s.id JOIN tasks t ON t.agency_id=s.agency_id AND t.id=h.task_id JOIN sales_case_tasks l ON l.agency_id=s.agency_id AND l.case_id=s.id AND l.task_id=t.id JOIN operation_receipts o ON o.id=h.receipt_id AND o.agency_id=s.agency_id JOIN audit_events ae ON ae.agency_id=s.agency_id AND ae.correlation_id=o.id AND ae.target_id=s.id AND ae.action=o.action AND ae.outcome='SUCCESS' WHERE s.agency_id=? AND s.id=? AND o.id=? AND o.status='COMPLETED' AND o.action IN ('sales.case.create','sales.case.followup','sales.case.adopt') AND ${g.sql} AND ${renewalSourceReadGate}`,
+          `SELECT o.response_body FROM sales_cases s ${readJoins} JOIN sales_case_history h ON h.agency_id=s.agency_id AND h.case_id=s.id JOIN tasks t ON t.agency_id=s.agency_id AND t.id=h.task_id JOIN sales_case_tasks l ON l.agency_id=s.agency_id AND l.case_id=s.id AND l.task_id=t.id JOIN operation_receipts o ON o.id=h.receipt_id AND o.agency_id=s.agency_id JOIN audit_events ae ON ae.agency_id=s.agency_id AND ae.correlation_id=o.id AND ae.target_id=s.id AND ae.action=o.action AND ae.outcome='SUCCESS' WHERE s.agency_id=? AND s.id=? AND o.id=? AND o.status='COMPLETED' AND o.action IN ('sales.case.create','sales.case.followup','sales.case.adopt')
+            AND (m.type='OWNER' OR t.assignee_membership_id=m.id OR
+              (o.action='sales.case.followup' AND o.actor_membership_id=m.id AND o.actor_user_id=m.user_id))
+            AND ${g.sql} AND ${renewalSourceReadGate}`,
         )
         .bind(m.agencyId, id, operationId, ...g.args),
     ])
@@ -301,7 +311,7 @@ export async function writeSales(
       .bind(m.agencyId, data.caseId, data.taskId)
       .first<{ taskVersion: number }>();
     if (!task || task.taskVersion < data.taskVersion) throw new SalesError('REPLAY_INVALID', 500);
-    const g = salesGate(ctx, true, kind === 'create' ? 'create' : 'update');
+    const g = salesGate(ctx, true, kind === 'create' ? 'create' : 'shared-update');
     const proof = db
       .prepare(
         `SELECT 1 FROM sales_cases s ${joins} JOIN tasks t ON t.agency_id=s.agency_id AND t.id=? JOIN sales_case_history h ON h.agency_id=s.agency_id AND h.case_id=s.id AND h.receipt_id=? JOIN audit_events ae ON ae.agency_id=s.agency_id AND ae.correlation_id=? AND ae.action=? AND ae.target_id=s.id AND ae.outcome='SUCCESS' WHERE s.id=? AND ${g.sql} AND h.case_version=? AND h.task_id=t.id AND json_extract(ae.metadata_json,'$.responseHash')=?`,
@@ -361,7 +371,7 @@ export async function writeSales(
     const similar = await listSales(db, ctx, { customerId, branchId, limit: 10 });
     if (similar.items.length) throw new SalesError('SIMILAR_OPEN_CASES');
   }
-  const g = salesGate(ctx, true, kind === 'create' ? 'create' : 'update'),
+  const g = salesGate(ctx, true, kind === 'create' ? 'create' : 'shared-update'),
     now = new Date().toISOString(),
     operationId = crypto.randomUUID();
   const data: SalesCommandResult = { operationId, caseId, caseVersion, taskId, taskVersion, dueAt };

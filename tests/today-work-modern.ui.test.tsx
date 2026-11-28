@@ -274,25 +274,6 @@ it('redirects old daily-work addresses into the single current workspace', async
   expect(screen.queryByText(/Modern iş kuyruğuna dön/)).toBeNull();
   await screen.findByRole('button', { name: /Müşteri a/ });
 });
-it('ends the current session when the reused statistics endpoint returns401', async () => {
-  const ended = vi.fn();
-  document.addEventListener('mayi-session-ended', ended);
-  try {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: string) =>
-        url.includes('statistics') ? response(null, 401) : response(base),
-      ),
-    );
-    mount();
-    await screen.findByRole('button', { name: /Müşteri a/ });
-    fireEvent.click(screen.getByRole('button', { name: 'İş yükü özeti' }));
-    await screen.findByText(/Görev istatistikleri yüklenemedi/);
-    expect(ended).toHaveBeenCalledOnce();
-  } finally {
-    document.removeEventListener('mayi-session-ended', ended);
-  }
-});
 it('shows compact buckets and reads only the loaded task and its customer coverage', async () => {
   const f = vi.fn(async (url: string) =>
     url.endsWith('/coverage?types=all') ? response(null, 403) : response(base),
@@ -593,60 +574,14 @@ it('does not reuse old employee data or late errors after the session-keyed page
   // This is a fresh, generic unavailable notice, not the old deferred response.
   expect(screen.getByRole('alert').textContent).toContain('Başka bir takip otomatik seçilmedi');
 });
-const stats = (view: 'self' | 'team', canSeeTeam: boolean) => ({
-  view,
-  canSeeTeam,
-  timezone: 'Europe/Istanbul',
-  todayLocalDate: '2026-10-18',
-  completionStart: '2026-09-18T21:00:00Z',
-  now: base.now,
-  summary: { overdue: 42, dueToday: 10, upcoming: 9, completedLast30Days: 8 },
-  unassigned: null,
-  employees: [],
-  nextCursor: null,
-});
-it('uses server statistical totals rather than visible page counts and keeps MEMBER self-only', async () => {
-  const reads = vi.fn(async (url: string) =>
-    response(url.includes('statistics') ? stats('self', false) : base),
-  );
-  vi.stubGlobal('fetch', reads);
-  mount(false);
-  await screen.findByRole('button', { name: /Müşteri a/ });
-  expect(reads.mock.calls.some(([url]) => url.includes('statistics'))).toBe(false);
-  fireEvent.click(screen.getByRole('button', { name: 'İş yükü özeti' }));
-  await screen.findByText('42');
-  expect(screen.queryByRole('button', { name: 'Görev istatistiklerini göster' })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Ekip özeti' })).toBeNull();
-  expect(screen.getByText('Kendi görev özetim')).toBeTruthy();
-});
-it('suppresses a late statistics401 after the statistics view is unmounted', async () => {
-  let release!: (r: Response) => void;
-  const deferred = new Promise<Response>((resolve) => {
-    release = resolve;
-  });
-  let pending = false;
-  const ended = vi.fn();
-  document.addEventListener('mayi-session-ended', ended);
-  try {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: string) => {
-        if (url.includes('statistics')) {
-          pending = true;
-          return deferred;
-        }
-        return response(base);
-      }),
-    );
-    mount();
+it.each([false, true])(
+  'omits workload summaries and their requests for owner=%s',
+  async (owner) => {
+    const reads = vi.fn(async (url: string) => response(url.includes('/statistics') ? null : base));
+    vi.stubGlobal('fetch', reads);
+    mount(owner);
     await screen.findByRole('button', { name: /Müşteri a/ });
-    fireEvent.click(screen.getByRole('button', { name: 'İş yükü özeti' }));
-    await waitFor(() => expect(pending).toBe(true));
-    fireEvent.click(screen.getByRole('button', { name: 'Ayrıntıları kapat' }));
-    await act(async () => release(response(null, 401)));
-    expect(ended).not.toHaveBeenCalled();
-    expect(screen.queryByRole('alert')).toBeNull();
-  } finally {
-    document.removeEventListener('mayi-session-ended', ended);
-  }
-});
+    expect(screen.queryByRole('button', { name: 'İş yükü özeti' })).toBeNull();
+    expect(reads.mock.calls.every((call) => !String(call[0]).includes('/statistics'))).toBe(true);
+  },
+);

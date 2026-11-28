@@ -2,6 +2,19 @@
 
 Son güncelleme: **17 Ekim 2026**. Mimari kaynak: [NIHAI_MIMARI_VE_UYGULAMA_PLANI.md](NIHAI_MIMARI_VE_UYGULAMA_PLANI.md), sürüm 1.2/F-27 auth + F-28 recovery + ortak acente/özel Task kararı. Authorization source-of-truth: [RG-00_AUTHORIZATION_CONTRACT.md](RG-00_AUTHORIZATION_CONTRACT.md). Önceki ClamAV/Queue kanıtları tarihsel checkpoint'lerdir; güncel gereksinimler [ileri yönlü supersession kaydındadır](M4_INTERNAL_DOCUMENT_SECURITY_DECISION.md).
 
+## Ortak müşteri ve takip erişimi — 28 Kasım 2026
+
+- `codex/shared-task-work` yerel adayında müşteri kartı okuması ekip için ortak. 0042 mevcut dar veya eksik müşteri okuma kaydını acente geneline alıyor. Personel formu ve sunucu yeni izin düzenlemelerinde aynı kapsamı koruyor. Müşteri kartı, takip olmadan kullanılabiliyor.
+- Atanan bir kayıt yalnız sorumlusunun kişisel kuyruğunda sayılıyor. Aynı müşteri, görüşme, yenileme veya teklif üzerinden takip işlemleri mevcut kayıt ve görev yetkileriyle yapılabiliyor. Ekipten biri tarihi değiştirince sorumlu değişmiyor. Yenileme takibinde tamamlama, iptal ve geri alma işlemleri denetim kaydına gerçek aktörü yazıyor.
+- Çalışanın Genel Bakış ekranında atanan yenileme ve genel takipler aynı listede. Yenileme sayısı bu listenin alt toplamı. Yerel arayüz ve API kontrolleri listelerin ayrımını, doğrudan açılışı ve takip işlemlerini doğruladı. Canlı veritabanı ve yayın değiştirilmedi. Sonraki işlem onay verildiğinde canlı yayın ve iki çalışanla kısa kabul provası.
+
+## Ortak gezinme ve sağdan açılan işlem panelleri — 28 Kasım 2026
+
+- İş yükü özeti takip ekranlarından çıkarıldı. Eski /workload adresi Genel Bakış'a döner. Yeni kuyruk paneli Yenilemeler, Genel Bakış ve poliçe arşivleme akışında aynı arama, durum ve bağlantıları sunar. Yenilemeler'in filtre ve konumu panel açılırken korunur. Panelden seçilen takibin dönüş bağlantısı aynı listeyi ve paneli açar.
+- Ortak üst gezinmede Çalışma alanı Genel Bakış'a döndürür. Müşteri, poliçe ve yenileme gibi detaylarda bölüm bağlantısı ilgili listeye döndürür. Bilinen liste konumu ve filtre teslimi kullanılır. Hasar dosyası açma ve oluşturma işlemleri liste üzerinde sağ yan panelde çalışır. Klavye odağı ve taslak koruması işlem akışıyla birlikte korunur.
+- Yerel aday `codex/shared-task-work`. Canlı dağıtım yapılmadı. Sıradaki adım canlı yayın onayı sonrası mevcut sahip ve çalışan oturumlarında kısa kabul provası.
+- Yerel gerçek Edge tarayıcı provası sahip ve iki çalışan oturumunda 1440, 390 ve 320 px'de geçti. Yenilemeler'de arama, 0–7 gün filtresi, panelin sağ kenarı, taşma, Escape ve odağın geri gelmesi ile masaüstünde görüşmeden panele dönüş doğrulandı. Genel Bakış, müşteri/poliçe bölüm bağlantıları ve 390 px'de yeni hasar paneli de geçti. Son hedefli arayüz testleri, TypeScript, ESLint, derleme ve yerel 0042 izin ve geri yükleme kontrolleri geçti. Canlı veri yazımı veya dağıtım yapılmadı.
+
 ## Offline D1 recovery0022 — LOCAL VERIFIED / publication SEALED
 
 - Temiz `197f0237a2d1b2feb3ed5ac8fe8e44f3f8375fca` tabanından eski0020 varsayımları düzeltildi: auth manifest0022/highest0022/23 migration,45 table174 index180 trigger3 view; resmi runner ledger ve migration source hash/sıra kontrolü korunur. Ölçülmüş pinned schema hash `f7d308266f6376551ba964e0df0089cf2f1a8eca466c9f54dadaf1c29ec4c763`. Genel yerel restore manifest/reference schema ve fixture de0022. Tarihsel SQL/snapshot/journal, src runtime, dependency, Wrangler ve backup provider değişmedi; yeni migration yoktur.

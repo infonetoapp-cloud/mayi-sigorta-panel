@@ -7,6 +7,21 @@ import { AccountMenu } from './AccountMenu';
 import { PageContainer } from './PageContainer';
 import { navigation, workspaceSection } from './navigation';
 import { scrollWorkspace } from './workspace-scroll';
+import { useFollowupQueueReturn } from '../../pages/today-work/work-navigation';
+
+const detailTitles = [
+  ['/customers/new', 'Yeni müşteri'],
+  ['/customers/*', 'Müşteri profili'],
+  ['/policies/new', 'Yeni poliçe'],
+  ['/policies/:id/edit', 'Poliçeyi düzenle'],
+  ['/policies/:id/*', 'Poliçe detayı'],
+  ['/renewals/:id', 'Yenileme detayı'],
+  ['/today-work/*', 'Takip kuyruğu'],
+  ['/tasks/:taskId', 'Görev detayı'],
+  ['/sales-cases/:caseId', 'Teklif çalışması'],
+  ['/account/password', 'Şifremi değiştir'],
+  ['/ops/readiness', 'İşletim durumu'],
+] as const;
 export function AppShell({
   session,
   busy,
@@ -27,8 +42,27 @@ export function AppShell({
   const mainRef = useRef<HTMLElement>(null);
   const location = useLocation();
   const navigationType = useNavigationType();
+  const queueReturn = useFollowupQueueReturn();
   const currentSection = workspaceSection(location.pathname, location.state?.fromOverview === true);
   const sectionLabel = navigation.find((item) => item.path === currentSection)?.label;
+  const detail =
+    currentSection !== location.pathname
+      ? detailTitles.find(([pattern]) => matchPath(pattern, location.pathname))?.[1]
+      : undefined;
+  const origin =
+    currentSection === '/renewals'
+      ? location.state?.renewalList
+      : currentSection === '/policies'
+        ? location.state?.policyList
+        : undefined;
+  const position = location.state?.listPositionKey;
+  const parentPath =
+    typeof origin === 'string' &&
+    currentSection &&
+    (origin === currentSection || origin.startsWith(currentSection + '?'))
+      ? origin
+      : currentSection;
+  const queueParent = queueReturn?.to.split('?')[0] === currentSection ? queueReturn : undefined;
   const closeDrawer = () => {
     setMobileOpen(false);
     toggleRef.current?.focus();
@@ -48,25 +82,9 @@ export function AppShell({
     return () => document.removeEventListener('mayi-navigation-attention', attention);
   }, []);
   useEffect(() => {
-    const { pathname } = location;
-    const detailTitles = [
-      ['/customers/*', 'Müşteri çalışma alanı'],
-      ['/policies/:id/*', 'Poliçe çalışma alanı'],
-      ['/renewals/:id', 'Yenileme detayı'],
-      ['/today-work/*', 'Takip kuyruğu'],
-      ['/tasks/:taskId', 'Görev detayı'],
-      ['/sales-cases/:caseId', 'Teklif çalışması'],
-      ['/account/password', 'Şifremi değiştir'],
-      ['/ops/readiness', 'İşletim durumu'],
-      ['/workload', 'İş yükü özeti'],
-    ] as const;
-    const title =
-      navigation.find((item) => item.path === pathname)?.label ??
-      detailTitles.find(([pattern]) => matchPath(pattern, pathname))?.[1] ??
-      'Sayfa bulunamadı';
-    document.title = `${title} · Mayı Sigorta`;
+    document.title = `${detail ?? sectionLabel ?? 'Sayfa bulunamadı'} · Mayı Sigorta`;
     focusPage();
-  }, [location.pathname]);
+  }, [location.pathname, detail, sectionLabel]);
   useEffect(() => {
     if (!mobileOpen) return;
     const mobile = typeof matchMedia === 'function' ? matchMedia('(max-width: 900px)') : undefined;
@@ -133,6 +151,12 @@ export function AppShell({
           mobileOpen={mobileOpen}
           toggleRef={toggleRef}
           onToggle={() => setMobileOpen((value) => !value)}
+          sectionPath={detail ? (queueParent?.to ?? parentPath) : undefined}
+          sectionState={
+            queueParent?.state ??
+            (typeof position === 'string' ? { listPositionKey: position } : undefined)
+          }
+          detail={detail}
           section={
             location.pathname === '/account/password' ? 'Hesabım' : (sectionLabel ?? 'Panel')
           }

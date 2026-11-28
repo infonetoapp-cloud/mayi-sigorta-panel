@@ -72,8 +72,7 @@ export const navigation = [
 
 export function workspaceSection(pathname: string, fromOverview = false) {
   if (pathname.startsWith('/today-work')) return fromOverview ? '/' : '/renewals';
-  if (pathname.startsWith('/tasks/') || pathname === '/ops/readiness' || pathname === '/workload')
-    return '/';
+  if (pathname.startsWith('/tasks/') || pathname === '/ops/readiness') return '/';
   if (pathname.startsWith('/sales-cases/')) return '/customers';
   return navigation.find(
     ({ path }) => pathname === path || (path !== '/' && pathname.startsWith(path + '/')),

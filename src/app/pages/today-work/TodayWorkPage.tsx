@@ -26,7 +26,6 @@ import { NavigationDecision } from '../../components/layout/NavigationDecision';
 import { ReturnToRecords } from '../../components/layout/OperationalNavigation';
 import { Button } from '../../components/ui/button';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/ui/card';
-import { TaskStatisticsPanel } from '../../components/TaskStatisticsPanel';
 import { CustomerActiveBranches } from '../customers/CustomerActiveBranches';
 import { CustomerCallFact } from '../customers/CustomerCallFact';
 import { customerHistoryReturn } from '../customers/customer-history-navigation';
@@ -39,11 +38,11 @@ import { TodayRenewalOffers } from './TodayRenewalOffers';
 import { registerQuotePopGuard } from './quote-navigation';
 import { RenewalOutcomesSection } from './RenewalOutcomesSection';
 import { OperationSelector, OperationPanel } from '../../components/workspace/OperationWorkspace';
-import { RecordDetails } from '../../components/workspace/RecordDetails';
 import { WorkQueueTable, workQueueBuckets } from './WorkQueueTable';
 import { renewalWorkAction, workStatuses, WorkStatus } from './work-presentation';
 import {
   useWorkNavigation,
+  useFollowupQueueReturn,
   workUrl,
   workSectionLabels,
   type WorkBookmark,
@@ -161,18 +160,29 @@ function Workspace({ owner }: { owner: boolean }) {
   const actionOrigin = useRef<{ taskId: string; scroll: number; top?: number } | null>(
     bookmark?.queueOrigin ? { taskId: bookmark.taskId, ...bookmark.queueOrigin } : null,
   );
-  const items = queue.data
+  const contextRows = queue.data
     ? queue.view === 'UNASSIGNED'
       ? queue.data.unassignedItems
       : queue.data.items
     : [];
+  const items = queue.data?.sharedTaskId
+    ? contextRows.filter((task) => task.taskId !== queue.data?.sharedTaskId)
+    : contextRows;
   const selected =
     selection?.queue === queue.view && selection.authority === queue.authority
-      ? items.find(
+      ? contextRows.find(
           (task): task is TodayTaskDto => task.kind !== 'GENERAL' && task.taskId === selection.id,
         )
       : undefined;
   const historyReturn = customerHistoryReturn(route.state, selected?.customerId);
+  const queueReturn = useFollowupQueueReturn();
+  const returnToQueuePanel = queueReturn
+    ? (message?: string) =>
+        void navigate(queueReturn.to, {
+          state: { ...queueReturn.state, followupQueueMessage: message },
+          replace: true,
+        })
+    : undefined;
   const returnToHistory = historyReturn
     ? () => void navigate(historyReturn.to, { state: historyReturn.state, replace: true })
     : undefined;
@@ -194,6 +204,7 @@ function Workspace({ owner }: { owner: boolean }) {
       taskId: selected.taskId,
       queue: queue.view,
       fromOverview,
+      followupQueueOrigin: queueReturn?.origin,
       pageUrls: queue.pageUrls(),
       pageScroll: returnFocus === 'closed-task' ? (queueOrigin?.scroll ?? 0) : workspaceScrollTop(),
       queueOrigin,
@@ -712,6 +723,13 @@ function Workspace({ owner }: { owner: boolean }) {
               ? due(queue.data.todayLocalDate + 'T12:00:00Z', queue.data.timezone, true)
               : 'Günlük takip ve yenileme çalışma alanı'
           }
+          action={
+            returnToQueuePanel && (
+              <ReturnToRecords onClick={() => returnToQueuePanel()}>
+                Takip kuyruğuna dön
+              </ReturnToRecords>
+            )
+          }
         />
       )}
       {queue.data && !selected && (
@@ -974,6 +992,7 @@ function Workspace({ owner }: { owner: boolean }) {
                     onClick={() => {
                       guarded(() => {
                         if (returnToHistory) returnToHistory();
+                        else if (returnToQueuePanel) returnToQueuePanel();
                         else {
                           if (!fromOverview) returnFocus.current = true;
                           setSelection(null);
@@ -984,9 +1003,11 @@ function Workspace({ owner }: { owner: boolean }) {
                   >
                     {historyReturn
                       ? 'Müşteri geçmişine dön'
-                      : fromOverview
-                        ? 'Genel Bakış’a dön'
-                        : 'Görev listesine dön'}
+                      : queueReturn
+                        ? queueReturn.label
+                        : fromOverview
+                          ? 'Genel Bakış’a dön'
+                          : 'Görev listesine dön'}
                   </ReturnToRecords>
                 </div>
               )}
@@ -1081,6 +1102,10 @@ function Workspace({ owner }: { owner: boolean }) {
                                 returnToHistory();
                                 return;
                               }
+                              if (returnToQueuePanel) {
+                                returnToQueuePanel(message);
+                                return;
+                              }
                               setSelection(null);
                               setOperationMessage(message);
                               void navigate('/today-work', { replace: true });
@@ -1148,7 +1173,11 @@ function Workspace({ owner }: { owner: boolean }) {
                               }
                             }}
                             onApplied={(message) => setOperationMessage(message)}
-                            onCompleted={returnToHistory}
+                            onCompleted={
+                              returnToHistory ??
+                              (returnToQueuePanel &&
+                                (() => returnToQueuePanel('Takip tamamlandı.')))
+                            }
                           />
                         </fieldset>
                       </OperationPanel>
@@ -1229,7 +1258,12 @@ function Workspace({ owner }: { owner: boolean }) {
                               returnKey: route.key,
                             });
                             setSelection(null);
-                            void navigate('/today-work', { replace: true });
+                            void navigate('/today-work', {
+                              replace: true,
+                              state: queueReturn
+                                ? { followupQueueOrigin: queueReturn.origin }
+                                : undefined,
+                            });
                             queue.refresh(true);
                           }}
                         />
@@ -1241,11 +1275,6 @@ function Workspace({ owner }: { owner: boolean }) {
                 )}
               </CardContent>
             </Card>
-          </div>
-          <div className="today-statistics" hidden={detailView}>
-            <RecordDetails title="İş yükü özeti" lazy>
-              <TaskStatisticsPanel key={queue.authority} refreshKey={queue.authority} embedded />
-            </RecordDetails>
           </div>
         </>
       )}

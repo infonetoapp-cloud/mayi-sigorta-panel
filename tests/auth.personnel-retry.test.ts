@@ -214,7 +214,7 @@ describe('HIGH corrections: safe completed command retries', () => {
         permissionCode: 'customer.read',
         classification: 'NORMAL',
         beforeScope: null,
-        afterScope: 'ASSIGNED',
+        afterScope: 'AGENCY',
       },
     ]);
     const consume = JSON.parse(

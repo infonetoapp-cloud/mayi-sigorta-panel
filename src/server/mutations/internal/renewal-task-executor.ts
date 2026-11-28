@@ -632,10 +632,7 @@ function completionAuthorityStatement(
                  AND (policy_read.scope='AGENCY' OR
                    (policy_read.scope='ASSIGNED'
                      AND (p.assignee_membership_id=m.id OR c.assignee_membership_id=m.id))))
-             AND t.assignee_membership_id=m.id
              AND ${dependencyScopeValid ? '1=1' : '1=0'}
-             AND (?='AGENCY' OR t.assignee_membership_id=m.id)
-             AND (?='AGENCY' OR t.assignee_membership_id=m.id)
              AND (?='AGENCY' OR r.assignee_membership_id=m.id OR c.assignee_membership_id=m.id)
            ))
        ) THEN 1 ELSE 0 END,'MEMBERSHIP_PERMISSION_NOT_FOUND'`,
@@ -652,8 +649,6 @@ function completionAuthorityStatement(
       input.taskUpdateScope,
       input.taskReadScope,
       input.renewalReadScope,
-      input.taskUpdateScope,
-      input.taskReadScope,
       input.renewalReadScope,
     );
 }
@@ -1072,8 +1067,7 @@ function completionReplayTargetAssertion(
            AND target.kind='RENEWAL_FOLLOWUP' AND target.actor_kind='USER'
            AND target.created_by_user_id=? AND target.created_by_membership_id=?
            AND source.kind='RENEWAL_FOLLOWUP' AND source.status='COMPLETED'
-           AND (m.type='OWNER' OR (source.assignee_membership_id=m.id AND target.assignee_membership_id=m.id))
-          AND source.completed_at=?
+           AND source.completed_at=?
            AND m.user_id=? AND m.status='ACTIVE' AND u.status='ACTIVE' AND a.status='ACTIVE'
            AND m.permission_version=?
            AND EXISTS(SELECT 1 FROM auth_identities ai
@@ -1086,7 +1080,6 @@ function completionReplayTargetAssertion(
              AND EXISTS(SELECT 1 FROM membership_permissions renewal_read
                WHERE renewal_read.membership_id=m.id AND renewal_read.permission_code='renewal.read'
                  AND renewal_read.scope=?)
-             AND (?='AGENCY' OR r.assignee_membership_id=m.id OR c.assignee_membership_id=m.id)
              AND (?='AGENCY' OR r.assignee_membership_id=m.id OR c.assignee_membership_id=m.id)
            ))
            AND (SELECT count(*) FROM audit_events created_audit
@@ -1121,7 +1114,6 @@ function completionReplayTargetAssertion(
       input.actorIdentityId,
       input.taskReadScope,
       input.renewalReadScope,
-      input.taskReadScope,
       input.renewalReadScope,
       input.actorUserId,
       input.actorMembershipId,
@@ -1339,9 +1331,8 @@ function taskEffect(
            AND event.target_type='tasks' AND event.target_id=t.id AND event.action=?
            AND event.created_at=? AND event.actor_user_id=? AND event.actor_membership_id=?
            AND event.idempotency_key=? AND event.outcome='SUCCESS'
-         JOIN agency_memberships m ON m.agency_id=t.agency_id AND m.id=event.actor_membership_id
          WHERE t.agency_id=? AND t.renewal_id=? AND t.id=? AND t.kind='RENEWAL_FOLLOWUP'
-           AND (m.type='OWNER' OR t.assignee_membership_id=m.id) AND ${predicate}
+           AND ${predicate}
        ) THEN 1 ELSE 0 END,'BUSINESS_MUTATION_FAILED'`,
     )
     .bind(

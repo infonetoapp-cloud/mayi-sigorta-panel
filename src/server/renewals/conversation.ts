@@ -68,7 +68,7 @@ export async function readRenewalConversation(
   return {
     renewal,
     branches: branches ? { available: branches.available, types: branches.types } : null,
-    // An out-of-scope private task and an absent task have the same public representation.
+    // Parent and task permissions determine whether the linked follow-up is available.
     followup: task
       ? {
           renewalId: task.renewalId,

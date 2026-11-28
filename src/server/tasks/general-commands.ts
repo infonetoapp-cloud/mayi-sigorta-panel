@@ -67,15 +67,14 @@ function readGate(ctx: Ctx, taskId: string) {
       AND m.id=? AND m.user_id=? AND m.type=? AND m.permission_version=?
       AND m.status='ACTIVE' AND u.status='ACTIVE' AND a.status='ACTIVE'
       AND EXISTS(SELECT 1 FROM auth_identities ai WHERE ai.id=? AND ai.user_id=u.id AND ai.status='ACTIVE')
-      AND (m.type='OWNER' OR t.assignee_membership_id=m.id)
-      AND ${scope('m', 'task.read', 't.assignee_membership_id=m.id')}
+      AND ${scope('m', 'task.read', '1=1')}
       AND ${scope('m', 'customer.read', 'c.assignee_membership_id=m.id')}
       AND (p.id IS NULL OR ${scope('m', 'policy.read', 'p.assignee_membership_id=m.id OR c.assignee_membership_id=m.id')})
       AND (s.id IS NULL OR ${scope('m', 'quote.read', 'c.assignee_membership_id=m.id')}) AND ${sensitive('m')}`,
     args: [m.agencyId, taskId, m.id, ctx.userId, m.type, m.permissionVersion, ctx.identityId],
   };
 }
-const updateGate = `${scope('m', 'task.update', 't.assignee_membership_id=m.id')} AND ${sensitive('m', true)}`;
+const updateGate = `${scope('m', 'task.update', '1=1')} AND ${sensitive('m', true)}`;
 const assignGate = `m.type='OWNER' AND ${sensitive('m', true)}`;
 async function load(db: D1Database, ctx: Ctx, taskId: string) {
   const g = readGate(ctx, taskId);
@@ -110,7 +109,7 @@ async function authorize(db: D1Database, ctx: Ctx, row: Row, kind?: Kind) {
         taskAssigneeMembershipId: row.assigneeMembershipId,
         policyAssigneeMembershipId: row.policyAssignee,
         parentReadAuthorized: true,
-        isCollection: true,
+        sharedFollowup: true,
       },
     ],
   ];
@@ -125,7 +124,7 @@ async function authorize(db: D1Database, ctx: Ctx, row: Row, kind?: Kind) {
         taskAssigneeMembershipId: row.assigneeMembershipId,
         policyAssigneeMembershipId: row.policyAssignee,
         parentReadAuthorized: true,
-        isCollection: true,
+        sharedFollowup: true,
       },
     ]);
   for (const [action, resource] of permissions) {

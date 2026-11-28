@@ -55,11 +55,9 @@ const interactionFollowupTask = `COALESCE(
      AND a.action='renewal.interaction.created' AND a.outcome='SUCCESS'
      AND a.target_type='renewal_opportunities' AND a.target_id=r.id)
 )`;
-function taskRead(task: 't' | 'planned') {
-  return `(m.type='OWNER' OR (${task}.assignee_membership_id=m.id AND EXISTS(
+const taskRead = `(m.type='OWNER' OR EXISTS(
     SELECT 1 FROM membership_permissions g WHERE g.membership_id=m.id
-      AND g.permission_code='task.read' AND g.scope IN ('AGENCY','ASSIGNED'))))`;
-}
+      AND g.permission_code='task.read' AND g.scope IN ('AGENCY','ASSIGNED')))`;
 function openTask(task: 't' | 'planned') {
   return `${task}.status='OPEN' AND ${task}.assignee_membership_id IS r.assignee_membership_id
     AND ${activeRenewal}`;
@@ -68,18 +66,16 @@ function taskContext(task: 't' | 'planned' | 'source') {
   return `json_object('renewalId',r.id,'renewalVersion',r.version,
     'taskId',${task}.id,'taskVersion',${task}.version,'dueAt',${task}.due_at)`;
 }
-function canUpdateTask(task: 't' | 'planned') {
-  return `(m.type='OWNER' OR
-    (${task}.assignee_membership_id=m.id AND EXISTS(SELECT 1 FROM membership_permissions g
+const canUpdateTask = `(m.type='OWNER' OR
+    EXISTS(SELECT 1 FROM membership_permissions g
       WHERE g.membership_id=m.id AND g.permission_code='task.update'
-        AND g.scope IN ('AGENCY','ASSIGNED'))))`;
-}
+        AND g.scope IN ('AGENCY','ASSIGNED')))`;
 function editableTask(task: 't' | 'planned') {
-  return `CASE WHEN ${openTask(task)} AND ${canUpdateTask(task)} THEN ${taskContext(task)} END`;
+  return `CASE WHEN ${openTask(task)} AND ${canUpdateTask} THEN ${taskContext(task)} END`;
 }
 function restorableTask(task: 't' | 'planned') {
   return `CASE WHEN ${activeRenewal} AND ${task}.assignee_membership_id IS r.assignee_membership_id
-    AND ${renewalTaskRestorable(task)} AND ${canUpdateTask(task)} THEN ${taskContext(task)} END`;
+    AND ${renewalTaskRestorable(task)} AND ${canUpdateTask} THEN ${taskContext(task)} END`;
 }
 
 export async function listCustomerHistory(
@@ -148,7 +144,7 @@ export async function listCustomerHistory(
           'taskId',CASE WHEN ${openTask('t')} THEN t.id END,
           'edit',${editableTask('t')},
           'restore',${restorableTask('t')},
-          'planned',CASE WHEN planned.id IS NOT NULL AND ${taskRead('planned')} THEN json_object(
+          'planned',CASE WHEN planned.id IS NOT NULL THEN json_object(
             'dueAt',planned.due_at,
             'status',CASE WHEN ${renewalTaskCancelled('planned')} THEN 'CANCELLED' ELSE planned.status END,
             'cancelledTaskId',CASE WHEN ${renewalTaskCancelled('planned')} THEN planned.id END,
@@ -157,9 +153,8 @@ export async function listCustomerHistory(
             'restore',${restorableTask('planned')}
           ) END,
           'planFrom',CASE WHEN ${activeRenewal} AND source.assignee_membership_id IS r.assignee_membership_id
-            AND ${renewalPlanSource('source')} AND (m.type='OWNER' OR (
-              source.assignee_membership_id=m.id AND ${renewalPlanMemberGrants('m.id')}
-            )) THEN ${taskContext('source')} END
+            AND ${renewalPlanSource('source')} AND (m.type='OWNER' OR ${renewalPlanMemberGrants('m.id')})
+            THEN ${taskContext('source')} END
         )
         FROM tasks t
         LEFT JOIN tasks planned ON planned.agency_id=t.agency_id AND planned.id=(
@@ -181,7 +176,7 @@ export async function listCustomerHistory(
         JOIN tasks source ON source.agency_id=t.agency_id AND source.id=COALESCE(planned.id,t.id)
         WHERE t.agency_id=x.agency_id AND t.renewal_id=r.id AND t.customer_id=c.id
           AND t.kind='RENEWAL_FOLLOWUP' AND t.id=${interactionFollowupTask}
-          AND ${taskRead('t')}
+          AND ${taskRead}
         )
       FROM target c JOIN permitted_policies p ON p.agency_id=c.agency_id AND p.customer_id=c.id
       JOIN agency_memberships m ON m.agency_id=c.agency_id AND m.id=?

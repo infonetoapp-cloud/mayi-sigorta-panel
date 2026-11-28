@@ -380,6 +380,7 @@ export type RenewalStateCode =
   | 'VOIDED';
 
 export interface TodayTasksResponseData {
+  readonly sharedTaskId?: string;
   readonly items: readonly TodayTaskDto[];
   readonly unassignedItems: readonly TodayTaskDto[];
   readonly nextCursor: string | null;

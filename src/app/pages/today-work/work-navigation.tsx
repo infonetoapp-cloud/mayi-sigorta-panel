@@ -6,6 +6,7 @@ export interface WorkBookmark {
   taskId: string;
   queue: WorkQueue;
   fromOverview?: boolean;
+  followupQueueOrigin?: FollowupQueueOrigin;
   pageUrls: string[];
   pageScroll: number;
   queueScroll: number;
@@ -17,6 +18,10 @@ export interface WorkBookmark {
   appliedSearch?: string;
   queueBucket?: string;
   sections: Record<string, boolean>;
+}
+interface FollowupQueueOrigin {
+  to: string;
+  positionKey: string;
 }
 interface Store {
   entries: Map<string, WorkBookmark>;
@@ -60,7 +65,9 @@ export function useWorkReturnBookmark() {
   return bookmark && { key, bookmark };
 }
 export function useWorkReturnTarget() {
+  const queueReturn = useFollowupQueueReturn();
   const origin = useWorkReturnBookmark();
+  if (queueReturn) return queueReturn;
   if (!origin) return;
   const { bookmark, key } = origin;
   if (bookmark.returnFocus === 'closed-task')
@@ -70,8 +77,24 @@ export function useWorkReturnTarget() {
     .find((id) => bookmark.sections[workSectionLabels[id]]);
   return {
     to: workUrl(bookmark.taskId, bookmark.queue) + (section ? `&work=${section}` : ''),
-    state: { workContext: key },
+    state: { workContext: key, followupQueueOrigin: bookmark.followupQueueOrigin },
     label: bookmark.returnFocus === 'queue-row' ? 'Takibe dön' : 'Seçili takibe dön',
+  };
+}
+export function useFollowupQueueReturn() {
+  const route = useLocation();
+  const value = route.state?.followupQueueOrigin as Partial<FollowupQueueOrigin> | undefined;
+  if (
+    typeof value?.to !== 'string' ||
+    typeof value.positionKey !== 'string' ||
+    !/^\/(?:renewals|policies\/[A-Za-z0-9_-]+)?(?:\?[^#]*)?$/.test(value.to)
+  )
+    return undefined;
+  return {
+    to: value.to,
+    origin: { to: value.to, positionKey: value.positionKey },
+    state: { followupQueueOpen: true, listPositionKey: value.positionKey },
+    label: 'Takip kuyruğuna dön',
   };
 }
 export function ReturnToWork({ fallback = false }: { fallback?: boolean } = {}) {

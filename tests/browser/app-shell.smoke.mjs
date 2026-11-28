@@ -20,6 +20,106 @@ let stage = 'setup',
 const passwords = Array.from({ length: 3 }, () => randomBytes(24).toString('hex'));
 const profileEvidence = resolve('dist/release-audit/customer-profile');
 const profileOnly = process.argv.includes('--profile-only');
+const queueOnly = process.argv.includes('--queue-only');
+
+async function checkFollowupQueue(page, owner) {
+  const target = 'https://localhost:8443/renewals?vade=near';
+  for (const width of [1440, 390, 320]) {
+    stage = `followup-queue-${owner ? 'owner' : 'member'}-${width}`;
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(target);
+    const trigger = page.getByRole('button', { name: 'Takip kuyruğu', exact: true });
+    await trigger.click();
+    const drawer = page.getByRole('dialog', { name: 'Takip kuyruğu', exact: true });
+    await drawer.getByRole('search', { name: 'Takip araması' }).waitFor();
+    assert.equal(page.url(), target);
+    await drawer.locator('.overview-row').first().waitFor();
+    const bounds = await drawer.boundingBox();
+    assert.ok(bounds && bounds.x >= 0 && Math.abs(bounds.x + bounds.width - width) <= 1);
+    assert.equal(
+      await drawer.evaluate((element) => element.scrollWidth <= element.clientWidth),
+      true,
+    );
+    if (width === 1440) {
+      const customer = await drawer.locator('.overview-row-name strong').first().innerText();
+      await drawer.getByRole('searchbox').fill(customer);
+      await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            response.url().includes('/api/tasks/today') &&
+            new URL(response.url()).searchParams.get('q') === customer,
+        ),
+        drawer.getByRole('button', { name: 'Ara', exact: true }).click(),
+      ]);
+      await drawer
+        .getByRole('link', { name: /Görüşmeyi aç|Müşteri yanıtını aç|Teklifleri aç/ })
+        .first()
+        .click();
+      const back = page.getByRole('button', { name: 'Takip kuyruğuna dön', exact: true });
+      await back.waitFor();
+      await back.click();
+      await drawer.waitFor();
+      assert.equal(page.url(), target);
+    }
+    await page.keyboard.press('Escape');
+    await drawer.waitFor({ state: 'hidden' });
+    await page.waitForFunction(
+      () => document.activeElement?.getAttribute('data-list-return-target') === 'followup-queue',
+    );
+    assert.equal(
+      await page.getByRole('button', { name: '0–7 gün', exact: true }).getAttribute('aria-pressed'),
+      'true',
+    );
+    assert.equal(await page.getByText('İş yükü özeti', { exact: true }).count(), 0);
+  }
+  await page
+    .getByRole('navigation', { name: 'Bulunduğunuz bölüm' })
+    .getByRole('link', { name: 'Çalışma alanı', exact: true })
+    .click();
+  await page.waitForURL('https://localhost:8443/');
+  const overviewQueue = page.getByRole('button', { name: 'Tüm takipleri aç' });
+  await overviewQueue.click();
+  await page
+    .getByRole('dialog', { name: 'Takip kuyruğu' })
+    .getByRole('button', { name: 'Takip kuyruğunu kapat' })
+    .click();
+  assert.equal(new URL(page.url()).pathname, '/');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  for (const [path, parent, label] of [
+    ['/customers/demo-customer-0', '/customers', 'Müşteriler'],
+    ['/policies/demo-policy-0', '/policies', 'Poliçeler'],
+  ]) {
+    stage = `workspace-breadcrumb-${label}`;
+    await page.goto('https://localhost:8443' + path);
+    const breadcrumb = page.getByRole('navigation', { name: 'Bulunduğunuz bölüm' });
+    await breadcrumb.getByRole('link', { name: label + ' bölümüne dön' }).click();
+    await page.waitForURL('https://localhost:8443' + parent);
+    await breadcrumb.getByRole('link', { name: 'Çalışma alanı' }).click();
+    await page.waitForURL('https://localhost:8443/');
+  }
+  if (owner) {
+    stage = 'claim-drawer-mobile';
+    await page.setViewportSize({ width: 390, height: 900 });
+    const claims = 'https://localhost:8443/claims?status=WAITING';
+    await page.goto(claims);
+    const create = page.getByRole('button', { name: 'Yeni hasar kaydı', exact: true });
+    await create.click();
+    const drawer = page.getByRole('dialog', { name: 'Yeni dosya', exact: true });
+    await drawer.waitFor();
+    assert.equal(page.url(), claims);
+    await page.keyboard.press('Escape');
+    await drawer.waitFor({ state: 'hidden' });
+    await page.waitForFunction(
+      () => document.activeElement?.getAttribute('data-panel-trigger') === 'new',
+    );
+    assert.equal(page.url(), claims);
+    await page
+      .getByRole('navigation', { name: 'Bulunduğunuz bölüm' })
+      .getByRole('link', { name: 'Çalışma alanı' })
+      .click();
+    await page.waitForURL('https://localhost:8443/');
+  }
+}
 
 async function checkCustomerProfile(page) {
   const nav = page.getByRole('navigation', { name: 'Müşteri bölümleri' });
@@ -205,6 +305,12 @@ try {
       assert.deepEqual(failures, []);
       await context.close();
       break;
+    }
+    if (queueOnly) {
+      await checkFollowupQueue(page, index === 0);
+      assert.deepEqual(failures, []);
+      await context.close();
+      continue;
     }
     stage = `responsive-${index}`;
     assert.equal(
@@ -733,8 +839,12 @@ try {
     await page.getByRole('heading', { name: 'Deniz Yılmaz', exact: true }).waitFor();
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.getByRole('link', { name: 'Genel Bakış', exact: true }).click();
-    await page.getByRole('link', { name: 'Tüm takipleri aç', exact: true }).click();
-    await page.getByRole('button', { name: 'İş yükü özeti', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Tüm takipleri aç', exact: true }).click();
+    const queue = page.getByRole('dialog', { name: 'Takip kuyruğu' });
+    await queue.waitFor();
+    await queue.getByRole('button', { name: 'Takip kuyruğunu kapat' }).click();
+    await queue.waitFor({ state: 'hidden' });
+    assert.equal(await page.getByText('İş yükü özeti', { exact: true }).count(), 0);
     const work = await page.evaluate(async () =>
       (await globalThis.fetch('/api/tasks/today')).json(),
     );
@@ -797,7 +907,11 @@ try {
     assert.equal(failures.length, 0);
     await context.close();
   }
-  if (!profileOnly)
+  if (queueOnly)
+    console.info(
+      'FOLLOWUP_QUEUE_BROWSER PASS: owner and two members; 1440, 390 and 320 px; panel, task return, filters, focus and breadcrumbs.',
+    );
+  else if (!profileOnly)
     console.info(
       'FRONTEND_BROWSER_SMOKE PASS: 3 real logins; modern customer/company contacts; modern policy list/detail + filters + related reads; 1440/768/360; history/direct refresh/back-forward; policy creation with correct originating customer; private tasks; owner denial; logout/live policy revocation cleanup; CSP/runtime.',
     );

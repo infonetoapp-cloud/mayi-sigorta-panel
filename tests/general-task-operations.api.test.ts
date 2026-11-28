@@ -233,17 +233,21 @@ it('rejects stale snapshots, invalid payloads, missing CSRF and oversized notes 
   expect(await snapshot(id)).toEqual(before);
 });
 
-it('keeps MEMBER Task scope private despite AGENCY grants and rejects foreign agency access', async () => {
+it('lets a colleague edit a shared general follow-up without granting foreign agency access', async () => {
   const ownerTask = await task(),
     staffTask = await task('general-staff');
   expect(
     (await f.request(`/api/tasks/${ownerTask}/general-context`, 'GET', cookies['general-staff']))
       .status,
-  ).toBe(404);
-  expect([403, 404]).toContain(
-    (await post(ownerTask, 'reschedule', reschedule(), crypto.randomUUID(), 'general-staff'))
-      .status,
+  ).toBe(200);
+  const collaboration = await post(
+    ownerTask,
+    'reschedule',
+    reschedule(),
+    crypto.randomUUID(),
+    'general-staff',
   );
+  expect(collaboration.status, await collaboration.text()).toBe(200);
   expect(
     (await f.request(`/api/tasks/${staffTask}/general-context`, 'GET', cookies['general-foreign']))
       .status,
@@ -524,7 +528,7 @@ it('enforces HEALTH on policy-linked GENERAL Tasks and rechecks live authority i
   ).toBeNull();
 });
 
-it('returns only the earliest task visible to the worker for the exact customer', async () => {
+it('returns the earliest shared task for the exact customer and allows a customer without tasks', async () => {
   const nextId = 'private-task-profile';
   await f.db
     .prepare(
@@ -535,6 +539,14 @@ it('returns only the earliest task visible to the worker for the exact customer'
   const insert = f.db.prepare(
     "INSERT INTO tasks(id,agency_id,customer_id,kind,title,due_at,assignee_membership_id,actor_kind,created_by_user_id,created_by_membership_id) VALUES(?,'agency-auth-test',?,'GENERAL',?,?,?,'USER','general-owner','membership-general-owner')",
   );
+  const url = '/api/tasks/next?customerId=' + nextId;
+  const staffCookie = (await f.session('general-staff')).cookie;
+  const withoutFollowup = await f.request(url, 'GET', staffCookie);
+  expect(withoutFollowup.status).toBe(200);
+  expect(await withoutFollowup.json()).toMatchObject({
+    data: { task: null },
+  });
+  expect((await f.request('/api/customers/' + nextId, 'GET', staffCookie)).status).toBe(200);
   await f.db.batch([
     insert.bind(
       'profile-other-customer',
@@ -551,14 +563,12 @@ it('returns only the earliest task visible to the worker for the exact customer'
       'membership-general-owner',
     ),
   ]);
-  const url = '/api/tasks/next?customerId=' + nextId;
   const foreign = await f.request(url, 'GET', cookies['general-foreign']);
   expect(foreign.status).toBe(200);
   expect(await foreign.json()).toMatchObject({ data: { task: null } });
-  const staffCookie = (await f.session('general-staff')).cookie;
-  const privateTask = await f.request(url, 'GET', staffCookie);
-  expect(privateTask.status).toBe(200);
-  expect(await privateTask.json()).toMatchObject({ data: { task: null } });
+  const shared = await f.request(url, 'GET', staffCookie);
+  expect(shared.status).toBe(200);
+  expect(await shared.json()).toMatchObject({ data: { task: { taskId: 'profile-private' } } });
   await insert
     .bind(
       'profile-visible',
@@ -571,7 +581,9 @@ it('returns only the earliest task visible to the worker for the exact customer'
   const staff = await f.request(url, 'GET', staffCookie);
   expect(staff.status).toBe(200);
   expect(await staff.json()).toMatchObject({
-    data: { task: { taskId: 'profile-visible', title: 'Kendi takip işi', kind: 'GENERAL' } },
+    data: {
+      task: { taskId: 'profile-private', title: 'Başka çalışanın özel işi', kind: 'GENERAL' },
+    },
   });
   const owner = await f.request(url, 'GET', cookies['general-owner']);
   expect(owner.status).toBe(200);

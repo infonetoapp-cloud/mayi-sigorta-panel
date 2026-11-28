@@ -37,7 +37,7 @@ export function renewalTaskRestorable(task: 't' | 'planned') {
   return `(${renewalTaskCancelled(task)} AND ${latestClosedWithoutOpenTask(task)})`;
 }
 
-export function renewalPlanMemberGrants(membership: 'm.id' | 't.assignee_membership_id') {
+export function renewalPlanMemberGrants(membership: 'm.id' | '?') {
   return `(EXISTS(SELECT 1 FROM membership_permissions g WHERE g.membership_id=${membership}
       AND g.permission_code='task.update' AND g.scope IN ('AGENCY','ASSIGNED'))
     AND EXISTS(SELECT 1 FROM membership_permissions g WHERE g.membership_id=${membership}

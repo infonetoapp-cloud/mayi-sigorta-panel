@@ -23,8 +23,7 @@ export function generalTaskSelect(
     `t.kind='GENERAL'`,
     `t.status='OPEN'`,
     `c.archived_at IS NULL`,
-    scope('task.read', 't.assignee_membership_id=m.id'),
-    `(m.type='OWNER' OR t.assignee_membership_id=m.id)`,
+    scope('task.read', exactId || customerId ? '1=1' : 't.assignee_membership_id=m.id'),
     scope('customer.read', 'c.assignee_membership_id=m.id'),
     `(s.id IS NULL OR (s.result='OPEN' AND s.active_task_id=t.id AND ${scope('quote.read', 'c.assignee_membership_id=m.id')}))`,
     `(gp.id IS NULL OR ${scope('policy.read', 'gp.assignee_membership_id=m.id OR c.assignee_membership_id=m.id')})`,
@@ -38,6 +37,7 @@ export function generalTaskSelect(
     m.type,
     ctx.identityId,
   ];
+  if (!exactId && !customerId && m.type !== 'OWNER') where.push('t.assignee_membership_id=m.id');
   if (queue === 'UNASSIGNED') where.push('t.assignee_membership_id IS NULL');
   if (queue === 'WORK' && m.type === 'OWNER') where.push('t.assignee_membership_id IS NOT NULL');
   const reassignment = `EXISTS(SELECT 1 FROM agency_memberships old JOIN users ou ON ou.id=old.user_id WHERE old.id=t.assignee_membership_id AND (old.status<>'ACTIVE' OR ou.status<>'ACTIVE'))`;

@@ -75,6 +75,7 @@ export const workTimezone = z
 export const taskQueueReadSchema = z
   .object({
     items: z.array(row),
+    sharedTaskId: id.optional(),
     unassignedItems: z.array(row),
     nextCursor: id.nullable(),
     hasMore: z.boolean(),

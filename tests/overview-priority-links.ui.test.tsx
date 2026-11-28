@@ -97,9 +97,12 @@ it('opens the existing authorized workflow for each priority task type', async (
   expect(
     other.getByRole('link', { name: /Teklif takibi.*Teklif çalışmasını aç/ }).getAttribute('href'),
   ).toBe('/sales-cases/sale%2Fone');
-  const renewal = within(screen.getByRole('region', { name: 'Öncelikli yenilemeler' }));
   expect(
-    renewal.getByRole('link', { name: /Yenileme takibi.*Görüşmeyi aç/ }).getAttribute('href'),
+    other.getByRole('link', { name: /Yenileme takibi.*Görüşmeyi aç/ }).getAttribute('href'),
   ).toBe('/today-work?task=renewal%2Fone&queue=WORK&work=communication');
+  expect(other.getAllByRole('listitem')).toHaveLength(3);
+  expect(screen.getByText('Bana atanan yenileme').nextElementSibling?.textContent).toBe('1');
+  expect(screen.getByText('Bana atanan takip').nextElementSibling?.textContent).toBe('3');
+  expect(screen.queryByRole('region', { name: 'Öncelikli yenilemeler' })).toBeNull();
   expect(screen.queryByRole('link', { name: 'İşletim durumu' })).toBeNull();
 });

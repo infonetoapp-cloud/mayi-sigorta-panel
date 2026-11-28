@@ -37,7 +37,7 @@ const otherSections = [
 ] as const;
 const sections = [...mainSections, ...otherSections];
 
-function PolicyPage({ id }: { id: string }) {
+function PolicyPage({ id, owner }: { id: string; owner: boolean }) {
   const location = useLocation();
   const workOrigin = useWorkReturnBookmark();
   const [params] = useSearchParams();
@@ -227,6 +227,7 @@ function PolicyPage({ id }: { id: string }) {
             <PolicyManagementSection
               key={`management:${id}`}
               policy={policy}
+              owner={owner}
               onUpdated={acceptUpdated}
             />
           ) : (
@@ -257,7 +258,7 @@ function PolicyPage({ id }: { id: string }) {
     </div>
   );
 }
-export default function PolicyDetailPage() {
+export default function PolicyDetailPage({ owner = false }: { owner?: boolean }) {
   const { policyId = '' } = useParams();
-  return <PolicyPage key={policyId} id={policyId} />;
+  return <PolicyPage key={policyId} id={policyId} owner={owner} />;
 }

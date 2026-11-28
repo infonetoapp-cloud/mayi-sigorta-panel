@@ -7,6 +7,7 @@ import { useCustomerResource } from './customers/customer-resource';
 import { taskQueueReadSchema } from './today-work/task-queue-read-schema';
 import { WorkStatus, workActionHref, workActionLabel } from './today-work/work-presentation';
 import { workUrl } from './today-work/work-navigation';
+import { FollowupQueueButton } from './today-work/FollowupQueueButton';
 
 const calendarDay = new Intl.DateTimeFormat('tr-TR', { dateStyle: 'full', timeZone: 'UTC' });
 type WorkAccess = Pick<
@@ -88,7 +89,7 @@ export default function OverviewPage({ owner }: { owner: boolean }) {
   const otherTasks = data?.items.filter((task) => task.kind === 'GENERAL') ?? [];
   const counts = !owner
     ? [
-        { label: 'Bana atanan takip', value: otherTasks.length },
+        { label: 'Bana atanan takip', value: data?.items.length ?? 0 },
         { label: 'Bana atanan yenileme', value: renewals.length },
       ]
     : [
@@ -111,7 +112,7 @@ export default function OverviewPage({ owner }: { owner: boolean }) {
         description={
           owner
             ? data && calendarDay.format(new Date(data.todayLocalDate + 'T00:00:00Z'))
-            : 'Bana atanan takipler ve yenilemeler'
+            : 'Müşteri ve yenileme takipleriniz'
         }
         action={
           <Button asChild>
@@ -158,35 +159,37 @@ export default function OverviewPage({ owner }: { owner: boolean }) {
         )}
         {data && (
           <>
-            <section className="overview-panel" aria-labelledby="overview-renewals">
-              <h2 id="overview-renewals" className="overview-section-title">
-                Öncelikli yenilemeler
-              </h2>
-              {renewals.length ? (
-                <OverviewRows tasks={renewals.slice(0, 6)} data={data} />
-              ) : (
-                <p className="overview-feedback">Görüntülenecek yenileme takibi yok.</p>
-              )}
-            </section>
+            {owner && (
+              <section className="overview-panel" aria-labelledby="overview-renewals">
+                <h2 id="overview-renewals" className="overview-section-title">
+                  Öncelikli yenilemeler
+                </h2>
+                {renewals.length ? (
+                  <OverviewRows tasks={renewals.slice(0, 6)} data={data} />
+                ) : (
+                  <p className="overview-feedback">Görüntülenecek yenileme takibi yok.</p>
+                )}
+              </section>
+            )}
             <section className="overview-panel" aria-labelledby="overview-other">
               <h2 id="overview-other" className="overview-section-title">
                 {owner ? 'Diğer müşteri takipleri' : 'Bana atanan takipler'}
               </h2>
-              {otherTasks.length ? (
-                <OverviewRows tasks={otherTasks.slice(0, 6)} data={data} />
+              {(owner ? otherTasks : data.items).length ? (
+                <OverviewRows tasks={owner ? otherTasks.slice(0, 6) : data.items} data={data} />
               ) : (
-                <p className="overview-feedback">Görüntülenecek başka müşteri takibi yok.</p>
+                <p className="overview-feedback">
+                  {owner
+                    ? 'Görüntülenecek başka müşteri takibi yok.'
+                    : 'Size atanmış açık takip yok.'}
+                </p>
               )}
             </section>
           </>
         )}
         {error?.status !== 403 && (
           <div className="overview-queue-footer">
-            <Button asChild variant="outline">
-              <Link to="/today-work">
-                Tüm takipleri aç <ArrowRight aria-hidden="true" />
-              </Link>
-            </Button>
+            <FollowupQueueButton owner={owner} label="Tüm takipleri aç" />
             {data?.hasMore && <span>Daha fazla takip var.</span>}
           </div>
         )}

@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { beforeAll, afterAll, describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { localAuthFixture } from './support/local-auth-fixture';
 import { createFullPersonnelGrants, FULL_PERSONNEL_TEMPLATE } from '../src/shared/permissions';
 let f: Awaited<ReturnType<typeof localAuthFixture>>;
@@ -29,6 +30,40 @@ async function command(cookie: string, body: unknown, key = crypto.randomUUID())
   );
 }
 describe('F-27 personnel atomic commands', () => {
+  it('gives the team access to customer cards regardless of customer assignment', async () => {
+    const legacy = await f.seed('personnel-assigned-scope');
+    const missing = await f.seed('personnel-without-customer-grant');
+    await f.db
+      .prepare(
+        `INSERT INTO membership_permissions (id,membership_id,permission_code,scope)
+        VALUES('legacy-customer-scope',?,'customer.read','ASSIGNED')`,
+      )
+      .bind(legacy.membershipId)
+      .run();
+    const sql = readFileSync('db/migrations/0042_shared_customer_visibility.sql', 'utf8');
+    await f.db.batch(
+      sql.split('--> statement-breakpoint').map((part) => f.db.prepare(part.trim())),
+    );
+
+    const session = await f.session(owner.id, true);
+    const response = await command(session.cookie, {
+      kind: 'permissions',
+      targetId: legacy.membershipId,
+      expectedVersion: 2,
+      reason: 'Synthetic shared access',
+      grants: [],
+    });
+    expect(response.status, await response.clone().text()).toBe(200);
+    for (const member of [legacy, missing]) {
+      const stored = await f.db
+        .prepare(
+          "SELECT scope FROM membership_permissions WHERE membership_id=? AND permission_code='customer.read'",
+        )
+        .bind(member.membershipId)
+        .first();
+      expect(stored).toEqual({ scope: 'AGENCY' });
+    }
+  });
   it('OWNER can grant and revoke explicit SENSITIVE-only permissions with implicit NORMAL dependencies', async () => {
     const coowner = await f.seed('sensitive-coowner', 'OWNER');
     const session = await f.session(owner.id, true);
