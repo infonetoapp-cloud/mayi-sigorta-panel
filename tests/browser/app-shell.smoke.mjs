@@ -21,6 +21,115 @@ const passwords = Array.from({ length: 3 }, () => randomBytes(24).toString('hex'
 const profileEvidence = resolve('dist/release-audit/customer-profile');
 const profileOnly = process.argv.includes('--profile-only');
 const queueOnly = process.argv.includes('--queue-only');
+const offerOnly = process.argv.includes('--customer-offer-only');
+
+async function checkCustomerOfferContext(page, index) {
+  const width = [1440, 390, 320][index];
+  const origin = 'https://localhost:8443';
+  const note = 'Temsilî son görüşme için primin kontrol edilmesi istendi.';
+  await page.setViewportSize({ width, height: 844 });
+  if (index === 0) {
+    stage = 'customer-offer-seed-conversation';
+    const renewal = await demo.db
+      .prepare("SELECT id FROM renewal_opportunities WHERE expiring_policy_id='demo-policy-0'")
+      .first();
+    assert.ok(renewal?.id);
+    await demo.db
+      .prepare(
+        `INSERT INTO renewal_interactions
+        (id,agency_id,renewal_id,customer_id,outcome,channel,note,occurred_at,actor_user_id,actor_membership_id)
+        VALUES('offer-context-note','demo-agency',?,'demo-customer-0','NOTE','OTHER',?,?,'demo-user-owner','demo-member-owner')`,
+      )
+      .bind(renewal.id, note, new Date().toISOString())
+      .run();
+  }
+  stage = `customer-offer-create-${width}`;
+  await page.goto(origin + '/customers/new');
+  await page.getByLabel('Ad', { exact: true }).fill('Teklif');
+  await page.getByLabel('Soyad', { exact: true }).fill(`Provası ${width}`);
+  await page.getByLabel('Sigorta şirketi (zorunlu)', { exact: true }).selectOption('demo-insurer');
+  await page.getByLabel('Şirket müşteri no (zorunlu)', { exact: true }).fill(`OFFER-${width}`);
+  await page.getByRole('button', { name: 'Kaydet ve teklif tutarı gir', exact: true }).click();
+  await page.getByRole('heading', { name: 'Yeni teklif', exact: true }).waitFor();
+  assert.match(page.url(), /\/customers\/[^/?]+\?section=sales&offer=new$/u);
+  await page.getByRole('heading', { name: `Teklif Provası ${width}`, exact: true }).waitFor();
+  const offer = page.getByRole('form', { name: 'Teklif kaydı' });
+  await offer.getByText('Anadolu Sigorta', { exact: true }).waitFor();
+  await offer.getByLabel('Branş', { exact: true }).selectOption('demo-branch');
+  const due = new Date(Date.now() + 86400000).toISOString().slice(0, 16);
+  await offer.getByLabel('Takip zamanı (İstanbul)', { exact: true }).fill(due);
+  const amount = offer.getByLabel('Teklif tutarı (TL)');
+  await amount.fill('12.500,50');
+
+  stage = `customer-offer-context-${width}`;
+  const trigger = offer.getByRole('button', { name: 'Poliçe ve görüşme özeti' });
+  await trigger.click();
+  const panel = page.getByRole('dialog', { name: 'Poliçe ve görüşme özeti' });
+  await panel.getByText('Görüntülenebilen görüşme kaydı yok.', { exact: true }).waitFor();
+  await panel.getByText('Görüntülenebilen poliçe kaydı yok.', { exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await panel.waitFor({ state: 'hidden' });
+  await page.waitForFunction(
+    () => globalThis.document.activeElement?.textContent?.trim() === 'Poliçe ve görüşme özeti',
+  );
+  assert.equal(await amount.inputValue(), '12.500,50');
+  assert.equal(await offer.getByLabel('Takip zamanı (İstanbul)').inputValue(), due);
+  assert.equal(await offer.getByLabel('Branş', { exact: true }).inputValue(), 'demo-branch');
+
+  stage = `customer-offer-save-${width}`;
+  const createCasePattern = '**/api/customers/*/sales-cases';
+  const attempts = [];
+  if (index === 0)
+    await page.route(createCasePattern, async (route) => {
+      const request = route.request();
+      if (request.method() !== 'POST') return route.continue();
+      attempts.push({ key: request.headers()['idempotency-key'], body: request.postData() });
+      if (attempts.length !== 1) return route.continue();
+      const committed = await route.fetch();
+      assert.equal(committed.status(), 201);
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          success: false,
+          error: { code: 'TEST_LOST_RESPONSE', message: 'Temsilî bağlantı kesintisi.' },
+        }),
+      });
+    });
+  await offer.getByRole('button', { name: 'Tutarı kaydet', exact: true }).click();
+  if (index === 0) await offer.getByRole('button', { name: 'Kaydı tekrar kontrol et' }).click();
+  await offer.getByText('Teklif tutarı kaydedildi.', { exact: true }).waitFor();
+  if (index === 0) {
+    assert.deepEqual(attempts, [attempts[0], attempts[0]]);
+    await page.unroute(createCasePattern);
+  }
+  const history = await page.request.get(
+    new URL('/api' + new URL(page.url()).pathname + '/history', origin).href,
+  );
+  assert.equal(history.status(), 200);
+  const { data } = await history.json();
+  assert.equal(data.items.filter((row) => row.kind === 'PRICE').length, 1);
+  assert.equal(data.items.find((row) => row.kind === 'PRICE').amountMinor, 1250050);
+
+  stage = `customer-policy-context-${width}`;
+  await page.goto(origin + '/policies/new?customerId=demo-customer-0');
+  const policy = page.getByRole('form', { name: 'Poliçe sözleşme formu' });
+  const number = policy.getByLabel('Poliçe numarası', { exact: true });
+  const premium = policy.getByLabel('Brüt prim', { exact: true });
+  await number.fill(`TASLAK-${width}`);
+  await premium.fill('9876,54');
+  await policy.getByRole('button', { name: 'Poliçe ve görüşme özeti' }).click();
+  await panel.getByText(note, { exact: true }).waitFor();
+  await panel.getByText('Anadolu Sigorta · DEMO-0', { exact: true }).waitFor();
+  const bounds = await panel.boundingBox();
+  assert.ok(bounds && Math.abs(bounds.x + bounds.width - width) <= 1);
+  assert.equal(await panel.evaluate((element) => element.scrollWidth <= element.clientWidth), true);
+  await panel.getByRole('button', { name: 'Özeti kapat ve forma dön' }).click();
+  await panel.waitFor({ state: 'hidden' });
+  assert.equal(await number.inputValue(), `TASLAK-${width}`);
+  assert.equal(await premium.inputValue(), '9876,54');
+  await page.setViewportSize({ width: 1440, height: 1000 });
+}
 
 async function checkFollowupQueue(page, owner) {
   const target = 'https://localhost:8443/renewals?vade=near';
@@ -310,6 +419,12 @@ try {
     }
     if (queueOnly) {
       await checkFollowupQueue(page, index === 0);
+      assert.deepEqual(failures, []);
+      await context.close();
+      continue;
+    }
+    if (offerOnly) {
+      await checkCustomerOfferContext(page, index);
       assert.deepEqual(failures, []);
       await context.close();
       continue;
@@ -886,6 +1001,7 @@ try {
     assert.equal(new URL(page.url()).pathname, '/catalogs');
     await page.goForward();
     assert.equal(new URL(page.url()).pathname, '/');
+    await checkCustomerOfferContext(page, index);
     stage = `session-end-${index}`;
     if (index === 2) {
       await page.goto('https://localhost:8443/policies/' + savedPolicy.id);
@@ -912,6 +1028,10 @@ try {
   if (queueOnly)
     console.info(
       'FOLLOWUP_QUEUE_BROWSER PASS: owner and two members; 1440, 390 and 320 px; panel, task return, filters, focus and breadcrumbs.',
+    );
+  else if (offerOnly)
+    console.info(
+      'CUSTOMER_OFFER_CONTEXT PASS: 1440, 390 and 320 px; saved offer, authorized context and preserved form values.',
     );
   else if (!profileOnly)
     console.info(

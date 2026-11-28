@@ -146,6 +146,7 @@ export function SalesPricesSection({
   onAvailability,
   renewalHistory = false,
   quickEntry = false,
+  customerId,
   recordName,
   guardNavigation = true,
 }: {
@@ -158,6 +159,7 @@ export function SalesPricesSection({
   onAvailability?: (caseId: string, writable: boolean) => void;
   renewalHistory?: boolean;
   quickEntry?: boolean;
+  customerId?: string;
   recordName?: string;
   guardNavigation?: boolean;
 }) {
@@ -442,6 +444,7 @@ export function SalesPricesSection({
           )}
           <OfferAmountForm
             enabled={writable}
+            customerId={customerId}
             canOperate={() => !draft && !locked && !eventBlocked && canOperate()}
             resolveCase={resolveCase}
             onRisk={setQuickRisk}

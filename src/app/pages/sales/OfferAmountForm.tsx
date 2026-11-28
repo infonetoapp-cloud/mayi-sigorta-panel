@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   salesPriceCreateSchema,
   salesPricePageSchema,
@@ -7,6 +7,7 @@ import {
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { findAnadoluInsurer } from '../../lib/insurer-preference';
+import { CustomerFormContext } from '../customers/CustomerFormContext';
 import { readCustomerResource, useCustomerResource } from '../customers/customer-resource';
 import { priceInsurersSchema, priceMinor } from './price-input';
 import type { PriceRisk } from './SalesPricesSection';
@@ -44,6 +45,8 @@ export function OfferAmountForm({
   onRisk,
   onSaved,
   onContinue,
+  setup,
+  customerId,
 }: {
   enabled: boolean;
   canOperate: () => boolean;
@@ -51,6 +54,8 @@ export function OfferAmountForm({
   onRisk: (risk: PriceRisk) => void;
   onSaved: (caseId: string) => void;
   onContinue?: () => void;
+  setup?: ReactNode;
+  customerId?: string;
 }) {
   const id = useId();
   const [choice, setChoice] = useState(''),
@@ -180,6 +185,7 @@ export function OfferAmountForm({
   return (
     <form className="renewal-offer-form renewal-record-card" onSubmit={submit} aria-labelledby={id}>
       <h3 id={id}>Teklif kaydı</h3>
+      {enabled && customerId && <CustomerFormContext customerId={customerId} />}
       {saved && (
         <div className="sales-price-success today-next-step">
           <p role="status">{saved}</p>
@@ -213,6 +219,7 @@ export function OfferAmountForm({
       {insurers.data && !active.length && <p>Katalogda aktif sigorta şirketi bulunamadı.</p>}
       {(!saved || enabled) && (
         <fieldset disabled={locked || !enabled || !canOperate()}>
+          {setup}
           <div className="renewal-offer-entry">
             {preferred && selected ? (
               <div className="renewal-offer-default-company">

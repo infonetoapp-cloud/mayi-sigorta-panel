@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { customerPoliciesReturn } from '../customers/customer-history-navigation';
+import { CustomerFormContext } from '../customers/CustomerFormContext';
 import type { ApiResponse, PolicyDetailDto } from '../../../shared/types';
 import { getCsrfToken, invalidateCsrfToken } from '../../csrf';
 import { parseAppError } from '../../App';
@@ -417,6 +418,7 @@ export function PolicyForm({
               ? 'Müşteri bağlantısı değiştirilemez.'
               : 'Seçili müşteri için yeni sözleşme dönemi.'}
           </p>
+          <CustomerFormContext customerId={customer.id} />
           <fieldset disabled={locked}>
             <Card>
               <CardHeader>

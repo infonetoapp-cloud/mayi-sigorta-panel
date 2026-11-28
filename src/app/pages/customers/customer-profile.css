@@ -329,6 +329,55 @@
   overscroll-behavior: contain;
 }
 
+.customer-form-context {
+  display: grid;
+  gap: 1.5rem;
+}
+
+.customer-form-context h3 {
+  margin: 0 0 0.625rem;
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.customer-form-context ul {
+  display: grid;
+  gap: 0.625rem;
+  padding: 0;
+  list-style: none;
+}
+
+.customer-context-item {
+  display: grid;
+  gap: 0.375rem;
+  padding: 0.875rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.customer-context-item > div,
+.customer-context-item dl {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.customer-context-item :is(p, dl, dd) {
+  margin: 0;
+}
+
+.customer-context-item :is(small, dt) {
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}
+
+.customer-context-item dd {
+  font-weight: 650;
+}
+
 .customer-edit-dialog-form :is(fieldset, form) {
   min-inline-size: 0;
 }

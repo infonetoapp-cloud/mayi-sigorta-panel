@@ -731,6 +731,7 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
             key={`sales:${customer.id}`}
             customer={customer}
             profileSummaryReady={!coverage.loading && !next.loading}
+            startQuickOffer={params.get('offer') === 'new'}
           />
         )}
         {(vehiclesVisited || section === 'vehicles') && (

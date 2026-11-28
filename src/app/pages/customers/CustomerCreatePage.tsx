@@ -30,7 +30,7 @@ const initial = {
 };
 type Fields = typeof initial;
 interface Attempt {
-  next?: 'profile' | 'policy';
+  next?: 'profile' | 'policy' | 'offer';
   body: string;
   key: string;
 }
@@ -229,7 +229,7 @@ export default function CustomerCreatePage() {
       void navigate(
         current.next === 'policy'
           ? `/policies/new?customerId=${encodeURIComponent(envelope.data.id)}`
-          : `/customers/${encodeURIComponent(envelope.data.id)}`,
+          : `/customers/${encodeURIComponent(envelope.data.id)}${current.next === 'offer' ? '?section=sales&offer=new' : ''}`,
         { replace: true, state: { customerCreated: true } },
       );
     } catch {
@@ -302,10 +302,8 @@ export default function CustomerCreatePage() {
     const snapshot: Attempt =
       attempt.current?.body === body ? attempt.current : { body, key: crypto.randomUUID() };
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
-    snapshot.next =
-      submitter instanceof HTMLElement && submitter.dataset.next === 'policy'
-        ? 'policy'
-        : 'profile';
+    const next = submitter instanceof HTMLElement ? submitter.dataset.next : undefined;
+    snapshot.next = next === 'policy' || next === 'offer' ? next : 'profile';
     attempt.current = snapshot;
     void send(snapshot);
   }
@@ -524,6 +522,9 @@ export default function CustomerCreatePage() {
             <div className="customer-form-actions">
               <Button type="submit" disabled={locked}>
                 Müşteriyi kaydet
+              </Button>
+              <Button type="submit" data-next="offer" variant="outline" disabled={locked}>
+                Kaydet ve teklif tutarı gir
               </Button>
               <Button type="submit" data-next="policy" variant="outline" disabled={locked}>
                 Kaydet ve poliçe ekle
