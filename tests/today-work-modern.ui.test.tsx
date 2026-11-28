@@ -96,9 +96,11 @@ it('renders a mixed daily page and filters policy-free work by its real branch w
   );
   mount(false);
   const link = await screen.findByRole('link', { name: 'Poliçesiz yeni müşteri' });
-  expect(link.getAttribute('href')).toBe('/sales-cases/real-case');
+  expect(link.getAttribute('href')).toBe('/customers/c-new');
   fireEvent.change(screen.getByLabelText('Yüklü takiplerde ara'), { target: { value: 'Kasko' } });
-  expect(screen.getByRole('link', { name: 'İşi aç ›' })).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Teklif çalışmasını aç' }).getAttribute('href')).toBe(
+    '/sales-cases/real-case',
+  );
   expect(screen.queryByRole('button', { name: /Müşteri a/ })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Poliçelendir' })).toBeNull();
 });
@@ -143,19 +145,19 @@ it('restores a GENERAL daily return with its search, time filter and loaded page
   fireEvent.change(screen.getByLabelText('Yüklü takiplerde ara'), {
     target: { value: 'Genel müşteri' },
   });
-  fireEvent.change(screen.getByLabelText('Takip zamanı'), { target: { value: 'UPCOMING' } });
-  fireEvent.click(screen.getByRole('link', { name: 'İşi aç ›' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Yaklaşan' }));
+  fireEvent.click(screen.getByRole('link', { name: 'Görevi aç' }));
   await screen.findByRole('heading', { name: 'Gerçek genel takip' });
-  const back = screen.getByRole('link', { name: 'Seçili takibe dön' });
+  const back = screen.getByRole('link', { name: 'Takibe dön' });
   expect(back.getAttribute('href')).toContain('task=general-return');
   fireEvent.click(back);
   await screen.findByRole('link', { name: 'Genel müşteri' });
   expect((screen.getByLabelText('Yüklü takiplerde ara') as HTMLInputElement).value).toBe(
     'Genel müşteri',
   );
-  expect(
-    screen.getByLabelText('Takip zamanı').querySelector('option:checked')?.getAttribute('value'),
-  ).toBe('UPCOMING');
+  expect(screen.getByRole('button', { name: 'Yaklaşan' }).getAttribute('aria-pressed')).toBe(
+    'true',
+  );
   expect(screen.queryByRole('button', { name: /Müşteri a/ })).toBeNull();
   expect(reads.mock.calls.length).toBeGreaterThan(1);
 });
@@ -176,9 +178,9 @@ it('moves keyboard focus across general and renewal rows in their visible order'
     ),
   );
   mount(false);
-  const first = await screen.findByRole('button', { name: 'Müşteri a Takip a' });
+  const first = await screen.findByRole('link', { name: 'Müşteri a' });
   const between = screen.getByRole('link', { name: 'Müşteri g' });
-  const last = screen.getByRole('button', { name: 'Müşteri c Takip c' });
+  const last = screen.getByRole('link', { name: 'Müşteri c' });
   first.focus();
   fireEvent.keyDown(first, { key: 'ArrowDown' });
   expect(document.activeElement).toBe(between);
@@ -228,11 +230,11 @@ it('mounts the real today route and replaces private selection when the authenti
   expect(screen.queryByText('a@example.test')).toBeNull();
   await screen.findByRole('button', { name: /Müşteri employee-b/ });
   expect(screen.queryByText('a@example.test')).toBeNull();
-  expect(screen.getByRole('link', { name: 'Bugünkü İşler' }).getAttribute('aria-current')).toBe(
+  expect(screen.getByRole('link', { name: 'Yenilemeler' }).getAttribute('aria-current')).toBe(
     'page',
   );
 });
-it('keeps today navigation active for the explicit legacy compatibility route', () => {
+it('highlights renewals for the legacy follow-up address', () => {
   render(
     <MemoryRouter initialEntries={['/today-work/legacy']}>
       <Sidebar
@@ -245,7 +247,7 @@ it('keeps today navigation active for the explicit legacy compatibility route', 
       />
     </MemoryRouter>,
   );
-  expect(screen.getByRole('link', { name: 'Bugünkü İşler' }).getAttribute('aria-current')).toBe(
+  expect(screen.getByRole('link', { name: 'Yenilemeler' }).getAttribute('aria-current')).toBe(
     'page',
   );
 });
@@ -267,7 +269,7 @@ it('redirects old daily-work addresses into the single current workspace', async
       />
     </MemoryRouter>,
   );
-  await screen.findByRole('heading', { name: 'Bugünkü İşler' });
+  await screen.findByRole('heading', { name: 'Takip kuyruğu' });
   expect(screen.queryByText(/klasik çalışma alanı/i)).toBeNull();
   expect(screen.queryByText(/Modern iş kuyruğuna dön/)).toBeNull();
   await screen.findByRole('button', { name: /Müşteri a/ });
@@ -291,18 +293,50 @@ it('ends the current session when the reused statistics endpoint returns401', as
     document.removeEventListener('mayi-session-ended', ended);
   }
 });
-it('shows compact buckets and selects only loaded DTO data without a task detail fetch', async () => {
-  const f = vi.fn(async () => response(base));
+it('shows compact buckets and reads only the loaded task and its customer coverage', async () => {
+  const f = vi.fn(async (url: string) =>
+    url.endsWith('/coverage?types=all') ? response(null, 403) : response(base),
+  );
   vi.stubGlobal('fetch', f);
   mount();
   fireEvent.click(await screen.findByRole('button', { name: /Müşteri a/ }));
   const overview = screen.getByRole('region', { name: 'Seçili görev özeti' });
   expect(within(overview).getByText('a@example.test')).toBeTruthy();
-  expect(within(overview).getByText(/00:10/, { selector: 'dd' })).toBeTruthy();
+  expect(within(overview).getByText(/00:10/, { selector: 'time' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Diğer yenileme işlemleri' })).toBeNull();
   expect(screen.queryByRole('link', { name: /Klasik/ })).toBeNull();
-  expect(f.mock.calls).toHaveLength(1);
+  expect(f.mock.calls.map(([url]) => url)).toEqual([
+    '/api/tasks/today?limit=20&unified=true',
+    '/api/customers/c-a/coverage?types=all',
+  ]);
 });
+it.each([false, true])(
+  'shows the primary contact before opening the interaction form with company fallback %s',
+  async (fallback) => {
+    const principal = {
+      displayName: 'İrtibat Örneği',
+      role: 'Poliçe sorumlusu',
+      phone: fallback ? null : '000 000 00 42',
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url.endsWith('/coverage?types=all')
+          ? response(null, 403)
+          : response({ ...base, items: [{ ...task('a'), primaryContact: principal }] }),
+      ),
+    );
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: /Müşteri a/ }));
+    const summary = within(screen.getByRole('region', { name: 'Özet' }));
+    expect(summary.getByText('İrtibat Örneği')).toBeTruthy();
+    expect(summary.getByText('Poliçe sorumlusu')).toBeTruthy();
+    const link = summary.getByRole('link', {
+      name: fallback ? /Şirketi ara/ : /İrtibat Örneği numarasını ara/,
+    });
+    expect(link.getAttribute('href')).toBe(fallback ? 'tel:+905551112233' : 'tel:0000000042');
+  },
+);
 it('uses one unified cursor and retries the exact failed page', async () => {
   let failed = false;
   const f = vi.fn(async (url: string) => {
@@ -335,7 +369,7 @@ it('uses one unified cursor and retries the exact failed page', async () => {
   expect(screen.queryByRole('button', { name: /Müşteri malformed/ })).toBeNull();
   fireEvent.click(retry);
   await screen.findByRole('button', { name: /Müşteri d/ });
-  const urls = f.mock.calls.map(([u]) => u);
+  const urls = f.mock.calls.map(([u]) => u).filter((url) => url.startsWith('/api/tasks/'));
   expect(urls[1]).toBe(urls[2]);
   expect(urls.at(-1)).toContain('cursor=work-2');
   expect(urls.every((url) => url.includes('unified=true'))).toBe(true);
@@ -368,8 +402,10 @@ it.each([400, 401, 403, 404, 409])(
   },
 );
 it('shows assigned and unassigned work together without team selectors or automatic reassignment', async () => {
-  const f = vi.fn(async () =>
-    response({ ...base, items: [...base.items, ...base.unassignedItems] }),
+  const f = vi.fn(async (url: string) =>
+    url.endsWith('/coverage?types=all')
+      ? response(null, 403)
+      : response({ ...base, items: [...base.items, ...base.unassignedItems] }),
   );
   vi.stubGlobal('fetch', f);
   mount();
@@ -379,10 +415,10 @@ it('shows assigned and unassigned work together without team selectors or automa
   fireEvent.click(screen.getByRole('button', { name: /Müşteri u/ }));
   expect(screen.getByText('u@example.test')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Görev işlemleri' }));
-  expect(screen.getByRole('button', { name: 'Yeni takip planını aç' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Takibi tamamla' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Görev atama seçeneklerini aç' })).toBeNull();
   expect(screen.queryByText(/Görev atanmamış durumda/)).toBeNull();
-  expect(f).toHaveBeenCalledTimes(1);
+  expect(f.mock.calls.filter(([url]) => url.startsWith('/api/tasks/'))).toHaveLength(1);
 });
 it('ignores late401 paging after refresh without clearing the current session or new selection', async () => {
   let release!: (r: Response) => void;
@@ -408,9 +444,10 @@ it('ignores late401 paging after refresh without clearing the current session or
     document.removeEventListener('mayi-session-ended', ended);
   }
 });
-it('clears selection on refresh and retries the failed base URL, not an old next cursor', async () => {
+it('retries a refreshed queue from its base URL after leaving the selected task', async () => {
   let initial = 0;
   const f = vi.fn(async (url: string) => {
+    if (url.endsWith('/coverage?types=all')) return response(null, 403);
     if (url.includes('cursor='))
       return response({ ...base, items: [task('later')], hasMore: false, nextCursor: null });
     return ++initial === 2 ? response(null, 503) : response(base);
@@ -419,6 +456,7 @@ it('clears selection on refresh and retries the failed base URL, not an old next
   mount();
   fireEvent.click(await screen.findByRole('button', { name: 'Daha fazla iş yükle' }));
   fireEvent.click(await screen.findByRole('button', { name: /Müşteri later/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Görev listesine dön' }));
   fireEvent.click(screen.getByRole('button', { name: 'Listeyi yenile' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Aynı sayfayı yeniden dene' }));
   await screen.findByRole('button', { name: /Müşteri a/ });
@@ -437,9 +475,8 @@ it('filters only the loaded authorized queue without additional reads or changin
     target: { value: 'Müşteri b' },
   });
   expect(screen.queryByRole('button', { name: /Müşteri a/ })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: /Müşteri b/ }));
-  fireEvent.change(screen.getByLabelText('Takip zamanı'), { target: { value: 'OVERDUE' } });
-  expect(screen.getByText('b@example.test')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Geciken' }));
+  expect(screen.getByRole('button', { name: 'Geciken' }).getAttribute('aria-pressed')).toBe('true');
   expect(screen.queryByRole('button', { name: /Müşteri b/ })).toBeNull();
   expect(f.mock.calls).toHaveLength(1);
 });
@@ -476,15 +513,19 @@ it('submits an authorized queue search beyond loaded rows and keeps search focus
   fireEvent.submit(input.closest('form')!);
   await screen.findByRole('button', { name: /Müşteri a/ });
 });
-it('supports keyboard focus and switches selected overview without detail requests', async () => {
-  const f = vi.fn(async () => response(base));
+it('supports keyboard focus and reads customer coverage for the newly selected task', async () => {
+  const f = vi.fn(async (url: string) =>
+    url.endsWith('/coverage?types=all') ? response(null, 403) : response(base),
+  );
   vi.stubGlobal('fetch', f);
   mount();
   const a = await screen.findByRole('button', { name: /Müşteri a/ }),
     b = screen.getByRole('button', { name: /Müşteri b/ });
-  a.focus();
-  fireEvent.keyDown(a, { key: 'ArrowDown' });
-  expect(document.activeElement).toBe(b);
+  const customerA = screen.getByRole('link', { name: 'Müşteri a' });
+  const customerB = screen.getByRole('link', { name: 'Müşteri b' });
+  customerA.focus();
+  fireEvent.keyDown(customerA, { key: 'ArrowDown' });
+  expect(document.activeElement).toBe(customerB);
   fireEvent.click(b);
   await waitFor(() => expect(document.activeElement?.textContent).toBe('Müşteri b'));
   expect(screen.getByText('b@example.test')).toBeTruthy();
@@ -492,7 +533,11 @@ it('supports keyboard focus and switches selected overview without detail reques
   expect(screen.queryByText('b@example.test')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Görev listesine dön' }));
   expect(screen.queryByText('a@example.test')).toBeNull();
-  expect(f.mock.calls).toHaveLength(1);
+  expect(f.mock.calls.map(([url]) => url)).toEqual([
+    '/api/tasks/today?limit=20&unified=true',
+    '/api/customers/c-b/coverage?types=all',
+    '/api/customers/c-a/coverage?types=all',
+  ]);
 });
 it('does not offer privileged queues to a MEMBER even if unrelated capabilities appear', async () => {
   vi.stubGlobal(

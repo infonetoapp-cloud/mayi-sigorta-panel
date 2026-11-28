@@ -185,7 +185,7 @@ export function CustomerInsurerNumbers({
       await refresh(true);
     } catch {
       if (epoch === life.current)
-        setError('Sonuç doğrulanamadı. Aynı işlem anahtarıyla yeniden deneyin.');
+        setError('Müşteri numarasının kaydedildiğini doğrulayamadık. Aynı kaydı yeniden deneyin.');
     } finally {
       if (epoch === life.current) {
         lock.current = false;

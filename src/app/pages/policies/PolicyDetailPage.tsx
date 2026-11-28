@@ -6,12 +6,18 @@ import { PolicyAppendSection } from './PolicyAppendSection';
 import { PolicyManagementSection } from './PolicyManagementSection';
 import { PolicyLifecycleSection } from './PolicyLifecycleSection';
 import type { PolicyDetailDto } from '../../../shared/types';
+import { BackLink } from '../../components/layout/BackLink';
 import { PageHeader } from '../../components/layout/PageContainer';
 import { Button } from '../../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
 import { useCustomerResource } from '../customers/customer-resource';
+import {
+  customerHistoryReturn,
+  customerPoliciesReturn,
+  renewalRecordReturn,
+} from '../customers/customer-history-navigation';
 import { policyDetailFor } from './policy-read-schemas';
-import { ReturnToWork } from '../today-work/work-navigation';
+import { ReturnToWork, useWorkReturnBookmark } from '../today-work/work-navigation';
 import {
   policyDate,
   storedPolicyDate,
@@ -20,16 +26,20 @@ import {
   PolicyPeriodBadge,
   PolicyReadNotice,
 } from './policy-display';
-const sections = [
+const mainSections = [
   ['general', 'Poliçe bilgileri'],
   ['parties', 'Sigortalılar ve lehtarlar'],
-  ['amendments', 'Zeyiller'],
-  ['external-references', 'Dış referanslar'],
-  ['management', 'Sorumlu ve arşiv'],
+  ['amendments', 'Zeyiller (poliçe değişiklikleri)'],
 ] as const;
+const otherSections = [
+  ['external-references', 'Harici kayıt numaraları'],
+  ['management', 'Sorumlu, arşiv ve iptal'],
+] as const;
+const sections = [...mainSections, ...otherSections];
 
 function PolicyPage({ id }: { id: string }) {
   const location = useLocation();
+  const workOrigin = useWorkReturnBookmark();
   const [params] = useSearchParams();
   const section = sections.some(([key]) => key === params.get('section'))
     ? params.get('section')!
@@ -56,31 +66,62 @@ function PolicyPage({ id }: { id: string }) {
       ? back
       : '/policies';
   const listKey: unknown = location.state?.listPositionKey;
-  return (
-    <div className="customer-modern policy-modern">
-      <ReturnToWork />
+  const listState =
+    returnTo === back && typeof listKey === 'string' ? { listPositionKey: listKey } : undefined;
+  const profileReturn = customerPoliciesReturn(location.state, policy?.customer.id);
+  const historyReturn = customerHistoryReturn(location.state, policy?.customer.id);
+  const renewalReturn = renewalRecordReturn(location.state, id, 'policyId');
+  const otherSection = otherSections.some(([key]) => section === key);
+  function sectionLink([key, label]: (typeof sections)[number]) {
+    return (
       <Link
-        className="customer-back-link"
-        to={returnTo}
-        state={
-          returnTo === back && typeof listKey === 'string'
-            ? { listPositionKey: listKey }
-            : undefined
-        }
+        key={key}
+        to={key === 'general' ? `/policies/${encodeURIComponent(id)}` : `?section=${key}`}
+        state={location.state}
+        aria-current={section === key ? 'page' : undefined}
       >
-        ← Poliçe listesine dön
+        {label}
       </Link>
+    );
+  }
+  return (
+    <div className="customer-modern policy-modern policy-detail">
+      {profileReturn ? (
+        <BackLink to={profileReturn.to} state={profileReturn.state}>
+          Müşterinin poliçelerine dön
+        </BackLink>
+      ) : historyReturn ? (
+        <BackLink to={historyReturn.to} state={historyReturn.state}>
+          Müşteri geçmişine dön
+        </BackLink>
+      ) : workOrigin ? (
+        <ReturnToWork />
+      ) : renewalReturn ? (
+        <BackLink to={renewalReturn.to} state={renewalReturn.state}>
+          Yenilemeye dön
+        </BackLink>
+      ) : (
+        <BackLink to={returnTo} state={listState}>
+          Poliçe listesine dön
+        </BackLink>
+      )}
       <PolicyReadNotice {...state} />
       {policy && (
         <>
-          <PageHeader
-            title={policy.policyNumber}
-            description="Poliçe ayrıntıları ve tarihsel kayıtlar"
-            action={
-              <div className="customer-form-actions">
+          <div className="policy-detail-header">
+            <PageHeader
+              title={policy.policyNumber}
+              description={`${policy.customer.displayName} · ${policy.branch.name}`}
+              action={<PolicyPeriodBadge policy={policy} />}
+            />
+            {section === 'general' && (
+              <div className="policy-detail-actions">
                 {!policy.archivedAt && policy.status === 'ACTIVE' && (
                   <Button asChild>
-                    <Link to={`/policies/${encodeURIComponent(policy.id)}/edit`}>
+                    <Link
+                      to={`/policies/${encodeURIComponent(policy.id)}/edit`}
+                      state={location.state}
+                    >
                       Poliçeyi düzenle
                     </Link>
                   </Button>
@@ -96,37 +137,24 @@ function PolicyPage({ id }: { id: string }) {
                   </Link>
                 </Button>
               </div>
-            }
-          />
+            )}
+          </div>
           {location.state?.policySaved === policy.id && (
             <p role="status">Poliçe kaydedildi ve güncel detay doğrulandı.</p>
           )}
-          <div className="company-contact-badges">
-            <PolicyPeriodBadge policy={policy} />
-            <span className="catalog-row-detail">
-              Kayıt: <span>{policyStatusLabel[policy.status]}</span>
-            </span>
-            <span className="customer-badge">
-              {policy.archivedAt ? 'Arşivlenmiş' : 'Arşivlenmemiş'}
-            </span>
-          </div>
           {policy.archivedAt && (
             <p className="customer-legacy-hint">
+              {policy.status !== 'ACTIVE' ? `${policyStatusLabel[policy.status]} · ` : ''}
               Arşiv tarihi: {policyDate(policy.archivedAt)}
               {policy.archiveReason ? ` · ${policy.archiveReason}` : ''}
             </p>
           )}
-          <nav className="customer-section-nav" aria-label="Poliçe bölümleri">
-            {sections.map(([key, label]) => (
-              <Link
-                key={key}
-                to={key === 'general' ? `/policies/${encodeURIComponent(id)}` : `?section=${key}`}
-                state={location.state}
-                aria-current={section === key ? 'page' : undefined}
-              >
-                {label}
-              </Link>
-            ))}
+          <nav className="policy-detail-nav" aria-label="Poliçe bölümleri">
+            <div className="policy-detail-main-nav">{mainSections.map(sectionLink)}</div>
+            <details className="policy-detail-more" open={otherSection}>
+              <summary>Diğer işlemler</summary>
+              <div className="policy-detail-other-nav">{otherSections.map(sectionLink)}</div>
+            </details>
           </nav>
           {section === 'general' ? (
             <Card>
@@ -222,11 +250,13 @@ function PolicyPage({ id }: { id: string }) {
               visible={section === 'general'}
             />
           )}
-          <PolicyLifecycleSection
-            key={`lifecycle:${id}`}
-            policy={policy}
-            onUpdated={acceptUpdated}
-          />
+          {section === 'management' && (
+            <PolicyLifecycleSection
+              key={`lifecycle:${id}`}
+              policy={policy}
+              onUpdated={acceptUpdated}
+            />
+          )}
         </>
       )}
     </div>

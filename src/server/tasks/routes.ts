@@ -4,6 +4,8 @@ import { API_PREFIX } from '../../shared/constants';
 import { parseLocalSessionConfig } from '../auth/session';
 import { parseCsrfConfig } from '../config';
 import { SessionVerificationError } from '../auth/errors';
+import { authenticateOperationalRequest } from '../auth/operational-request';
+import { AuthHttpError } from '../auth/routes';
 import { createLocalSessionVerifier } from '../auth/session';
 import { createApplicationIdentityResolver, IdentityResolutionError } from '../auth/identity';
 import type { AppDependencies, Env } from '../index';
@@ -12,9 +14,12 @@ import { OptimisticConcurrencyError } from '../db/optimistic';
 import { verifyCsrfMutationGuard } from '../security/csrf';
 import {
   assignRenewalTask,
-  completeRenewalTaskWithReplacement,
+  cancelRenewalTask,
+  finishRenewalTask,
   listRenewalTaskAssignmentOptions,
   listTodayTasks,
+  rescheduleRenewalTask,
+  restoreRenewalTask,
 } from './service';
 import {
   TaskConstraintError,
@@ -137,6 +142,51 @@ export function registerTaskRoutes(
         );
       }
       return fail(c, 500, 'INTERNAL_ERROR', 'Beklenmeyen hata.');
+    }
+  });
+
+  app.get(`${API_PREFIX}/tasks/next`, async (c) => {
+    c.header('Cache-Control', 'private, no-store');
+    try {
+      const authenticated = await authenticateOperationalRequest(c.req.raw, c.env, dependencies);
+      const params = new URL(c.req.url).searchParams;
+      if (params.getAll('customerId').length !== 1)
+        return fail(c, 400, 'VALIDATION_ERROR', 'Geçersiz istek.');
+      const { customerId } = z
+        .object({
+          customerId: z
+            .string()
+            .min(1)
+            .max(128)
+            .regex(/^[A-Za-z0-9_.:-]+$/),
+        })
+        .strict()
+        .parse(c.req.query());
+      const page = await listTodayTasks(authenticated.context, c.env.DB, {
+        limit: 1,
+        unified: 'true',
+        customerId,
+      });
+      const next = page.items[0];
+      const task = next && {
+        taskId: next.taskId,
+        title: next.title,
+        dueAt: next.dueAt,
+        ...(next.kind === 'GENERAL'
+          ? { kind: 'GENERAL', caseId: next.caseId }
+          : { kind: 'RENEWAL_FOLLOWUP', renewalState: next.renewalState }),
+      };
+      return c.json({ success: true, data: { task: task ?? null, timezone: page.timezone } });
+    } catch (error) {
+      if (error instanceof AuthHttpError)
+        return c.json(
+          { success: false, error: { code: error.code, message: error.message } },
+          error.status,
+        );
+      if (error instanceof z.ZodError) return fail(c, 400, 'VALIDATION_ERROR', 'Geçersiz istek.');
+      if (error instanceof TaskForbiddenError)
+        return fail(c, 403, 'FORBIDDEN', 'Erişim reddedildi.');
+      return fail(c, 503, 'SERVICE_UNAVAILABLE', 'Sonraki takip alınamadı. Yeniden deneyin.');
     }
   });
 
@@ -311,90 +361,96 @@ export function registerTaskRoutes(
     }
   });
 
-  app.post(`${API_PREFIX}/renewals/:id/tasks/:taskId/complete`, async (c) => {
-    const authenticated = await authenticateAndResolve(c);
-    if ('error' in authenticated) return authenticated.error;
-    let csrfSecret: string;
-    try {
-      csrfSecret = parseCsrfConfig(c.env).CSRF_SECRET;
-    } catch {
-      return fail(c, 503, 'SERVICE_UNAVAILABLE', 'Hizmet şu anda kullanılamıyor.');
-    }
-    const csrf = await verifyCsrfMutationGuard(c.req.raw, {
-      authenticatedSubject: authenticated.principal.subject,
-      secret: csrfSecret,
-    });
-    if (!csrf.allowed) return fail(c, 403, csrf.code, csrf.message);
+  for (const [action, mutate] of [
+    ['complete', finishRenewalTask],
+    ['reschedule', rescheduleRenewalTask],
+    ['cancel', cancelRenewalTask],
+    ['restore', restoreRenewalTask],
+  ] as const)
+    app.post(`${API_PREFIX}/renewals/:id/tasks/:taskId/${action}`, async (c) => {
+      const authenticated = await authenticateAndResolve(c);
+      if ('error' in authenticated) return authenticated.error;
+      let csrfSecret: string;
+      try {
+        csrfSecret = parseCsrfConfig(c.env).CSRF_SECRET;
+      } catch {
+        return fail(c, 503, 'SERVICE_UNAVAILABLE', 'Hizmet şu anda kullanılamıyor.');
+      }
+      const csrf = await verifyCsrfMutationGuard(c.req.raw, {
+        authenticatedSubject: authenticated.principal.subject,
+        secret: csrfSecret,
+      });
+      if (!csrf.allowed) return fail(c, 403, csrf.code, csrf.message);
 
-    const idempotencyKey = c.req.header('Idempotency-Key');
-    if (
-      !idempotencyKey ||
-      idempotencyKey !== idempotencyKey.trim() ||
-      !/^[A-Za-z0-9_.:-]{1,128}$/.test(idempotencyKey)
-    ) {
-      return fail(c, 400, 'IDEMPOTENCY_KEY_REQUIRED', 'İşlem anahtarı geçersiz.');
-    }
-    const renewalId = c.req.param('id');
-    const taskId = c.req.param('taskId');
-    if (
-      renewalId.trim() === '' ||
-      renewalId !== renewalId.trim() ||
-      renewalId.length > 128 ||
-      taskId.trim() === '' ||
-      taskId !== taskId.trim() ||
-      taskId.length > 128
-    ) {
-      return fail(c, 400, 'VALIDATION_ERROR', 'Geçersiz istek.');
-    }
-
-    let raw: unknown;
-    try {
-      raw = await c.req.json();
-    } catch {
-      return fail(c, 400, 'VALIDATION_ERROR', 'Geçersiz JSON isteği.');
-    }
-    try {
-      const result = await completeRenewalTaskWithReplacement(
-        authenticated.context,
-        c.env.DB,
-        renewalId,
-        taskId,
-        raw,
-        idempotencyKey,
-      );
-      c.header('Cache-Control', 'private, no-store');
-      return c.json(
-        {
-          success: true,
-          data: result.data,
-          replayed: result.replayed,
-          timestamp: new Date().toISOString(),
-        },
-        200,
-      );
-    } catch (error) {
-      if (error instanceof z.ZodError) {
+      const idempotencyKey = c.req.header('Idempotency-Key');
+      if (
+        !idempotencyKey ||
+        idempotencyKey !== idempotencyKey.trim() ||
+        !/^[A-Za-z0-9_.:-]{1,128}$/.test(idempotencyKey)
+      ) {
+        return fail(c, 400, 'IDEMPOTENCY_KEY_REQUIRED', 'İşlem anahtarı geçersiz.');
+      }
+      const renewalId = c.req.param('id');
+      const taskId = c.req.param('taskId');
+      if (
+        renewalId.trim() === '' ||
+        renewalId !== renewalId.trim() ||
+        renewalId.length > 128 ||
+        taskId.trim() === '' ||
+        taskId !== taskId.trim() ||
+        taskId.length > 128
+      ) {
         return fail(c, 400, 'VALIDATION_ERROR', 'Geçersiz istek.');
       }
-      if (error instanceof TaskNotFoundError || error instanceof TaskReplayNotAuthorizedError) {
-        return fail(c, 404, 'NOT_FOUND', 'Kayıt bulunamadı.');
+
+      let raw: unknown;
+      try {
+        raw = await c.req.json();
+      } catch {
+        return fail(c, 400, 'VALIDATION_ERROR', 'Geçersiz JSON isteği.');
       }
-      if (error instanceof TaskForbiddenError) {
-        return fail(c, 404, 'NOT_FOUND', 'Kayıt bulunamadı.');
+      try {
+        const result = await mutate(
+          authenticated.context,
+          c.env.DB,
+          renewalId,
+          taskId,
+          raw,
+          idempotencyKey,
+        );
+        c.header('Cache-Control', 'private, no-store');
+        return c.json(
+          {
+            success: true,
+            data: result.data,
+            replayed: result.replayed,
+            timestamp: new Date().toISOString(),
+          },
+          200,
+        );
+      } catch (error) {
+        if (error instanceof z.ZodError) {
+          return fail(c, 400, 'VALIDATION_ERROR', 'Geçersiz istek.');
+        }
+        if (error instanceof TaskNotFoundError || error instanceof TaskReplayNotAuthorizedError) {
+          return fail(c, 404, 'NOT_FOUND', 'Kayıt bulunamadı.');
+        }
+        if (error instanceof TaskForbiddenError) {
+          return fail(c, 404, 'NOT_FOUND', 'Kayıt bulunamadı.');
+        }
+        if (error instanceof OptimisticConcurrencyError) {
+          return fail(c, 409, 'CONFLICT', 'Kayıt güncellendi; yeniden yükleyin.');
+        }
+        if (error instanceof IdempotencyConflictError) {
+          return fail(c, 409, error.code, 'İşlem anahtarı çakıştı.');
+        }
+        if (error instanceof TaskConstraintError) {
+          return fail(c, 409, error.code, 'Yeni takip görevi oluşturulamadı.');
+        }
+        if (error instanceof TaskValidationError) {
+          return fail(c, 400, error.code, 'Geçersiz istek.');
+        }
+        return fail(c, 500, 'INTERNAL_ERROR', 'Beklenmeyen hata.');
       }
-      if (error instanceof OptimisticConcurrencyError) {
-        return fail(c, 409, 'CONFLICT', 'Kayıt güncellendi; yeniden yükleyin.');
-      }
-      if (error instanceof IdempotencyConflictError) {
-        return fail(c, 409, error.code, 'İşlem anahtarı çakıştı.');
-      }
-      if (error instanceof TaskConstraintError) {
-        return fail(c, 409, error.code, 'Yeni takip görevi oluşturulamadı.');
-      }
-      if (error instanceof TaskValidationError) {
-        return fail(c, 400, error.code, 'Geçersiz istek.');
-      }
-      return fail(c, 500, 'INTERNAL_ERROR', 'Beklenmeyen hata.');
-    }
-  });
+    });
 }

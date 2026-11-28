@@ -7,6 +7,7 @@ import { CustomerReferenceField } from './CustomerReferenceField';
 import type { ApiResponse, CustomerDto, CustomerType } from '../../../shared/types';
 import { getCsrfToken, invalidateCsrfToken, parseAppError } from '../../App';
 import { PageHeader } from '../../components/layout/PageContainer';
+import { BackLink } from '../../components/layout/BackLink';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
@@ -413,9 +414,7 @@ export default function CustomerCreatePage() {
           </Button>
         </NavigationDecision>
       )}
-      <Link className="customer-back" to="/customers">
-        Müşteri listesine dön
-      </Link>
+      <BackLink to="/customers">Müşteri listesine dön</BackLink>
       <PageHeader
         title="Yeni müşteri"
         description="Bireysel veya kurumsal müşteri kaydını acentenizin ortak çalışma alanına ekleyin."

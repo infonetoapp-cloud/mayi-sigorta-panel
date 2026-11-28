@@ -1,3 +1,4 @@
+import { Plus } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   vehicleFieldsSchema,
@@ -47,9 +48,8 @@ export function CustomerVehicles({
     [validation, setValidation] = useState('');
   const write = useVehicleWrite(async () => {
     await onReload();
-    setAfter('');
-    setRows([]);
-    page.reload();
+    if (after) setAfter('');
+    else await page.refresh();
     setEditing(null);
     setValidation('');
   });
@@ -110,24 +110,26 @@ export function CustomerVehicles({
         <div className="customer-number-heading">
           <h2>Araçlar</h2>
           {!customer.archivedAt && (
-            <Button variant="outline" onClick={() => edit('new')}>
-              Araç ekle
+            <Button onClick={() => edit('new')}>
+              <Plus aria-hidden="true" /> Araç ekle
             </Button>
           )}
         </div>
-        <p>
-          Araç bilgilerini elle kaydedin. Buradaki değişiklikler eski poliçelerin araç bilgilerini
-          değiştirmez.
-        </p>
         {page.loading && <p role="status">Araçlar yükleniyor…</p>}
         {page.error && <p role="alert">{page.error.message}</p>}
         {!page.loading && !page.error && !rows.length && <p>Henüz araç kaydedilmedi.</p>}
         {rows.map((row) => (
           <article className="vehicle-card" key={row.id} aria-label={vehicleLabel(row.details)}>
             <div className="customer-number-heading">
-              <h3>
-                {vehicleLabel(row.details)} · {row.status === 'ACTIVE' ? 'Aktif' : 'Pasif'}
-              </h3>
+              <div className="customer-vehicle-title">
+                <h3>{vehicleLabel(row.details)}</h3>
+                <span
+                  className="record-status"
+                  data-tone={row.status === 'ACTIVE' ? 'success' : 'neutral'}
+                >
+                  {row.status === 'ACTIVE' ? 'Aktif' : 'Pasif'}
+                </span>
+              </div>
               {!customer.archivedAt && (
                 <Button
                   variant="outline"
@@ -157,6 +159,7 @@ export function CustomerVehicles({
         )}
         {editing && visible && (
           <CustomerEditDialog title={editing === 'new' ? 'Araç ekle' : 'Aracı düzenle'}>
+            {writeStatus}
             <form
               className="customer-edit-dialog-form"
               method="post"
@@ -164,7 +167,11 @@ export function CustomerVehicles({
               aria-label="Araç kaydı"
               onSubmit={submit}
             >
+              <p className="customer-form-note">
+                Alanlar isteğe bağlı. Mevcut poliçelerdeki araç bilgileri korunur.
+              </p>
               <VehicleFieldsEditor
+                compact
                 draft={draft}
                 onChange={setDraft}
                 disabled={write.locked || !!customer.archivedAt}
@@ -183,12 +190,15 @@ export function CustomerVehicles({
                 <Button type="submit" disabled={write.locked || !!customer.archivedAt}>
                   Aracı kaydet
                 </Button>
-                <Button variant="ghost" disabled={write.locked} onClick={() => setEditing(null)}>
+                <Button
+                  variant="outline"
+                  disabled={write.unresolved}
+                  onClick={() => setEditing(null)}
+                >
                   Vazgeç
                 </Button>
               </div>
             </form>
-            {writeStatus}
           </CustomerEditDialog>
         )}
         {!editing && writeStatus}

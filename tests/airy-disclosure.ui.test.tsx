@@ -69,8 +69,12 @@ it('starts with a compact workspace and never collapses a real communication dra
     </MemoryRouter>,
   );
   fireEvent.click(await screen.findByRole('button', { name: /Deneme/ }));
+  const toolbar = screen.getByRole('toolbar', { name: 'İşlem seçimi' });
+  const summary = screen.getByText('Müşteri ve poliçe ayrıntıları', { selector: 'summary' });
+  const panels = toolbar.closest('nav')?.nextElementSibling;
+  expect(summary.closest('details')?.open).toBe(false);
   expect(screen.queryByRole('button', { name: 'Teklif geçmişini aç' })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Yeni takip planını aç' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Takibi tamamla' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Yenilenmedi olarak sonuçlandır' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Teklifler' }));
   expect(screen.getByRole('button', { name: 'İletişim' }).getAttribute('aria-pressed')).toBe(
@@ -91,9 +95,13 @@ it('starts with a compact workspace and never collapses a real communication dra
   expect(disclosure.getAttribute('aria-pressed')).toBe('true');
   expect((screen.getByLabelText('İç not') as HTMLTextAreaElement).value).toBe('Kaybolmayan taslak');
   fireEvent.click(screen.getByRole('button', { name: 'Görev işlemleri' }));
-  expect(screen.getByText('İşlem korunuyor')).toBeTruthy();
+  expect(screen.getByRole('toolbar', { name: 'İşlem seçimi' })).toBe(toolbar);
+  expect(toolbar.closest('nav')?.nextElementSibling).toBe(panels);
+  expect(screen.getByText('Müşteri ve poliçe ayrıntıları', { selector: 'summary' })).toBe(summary);
+  const draftLabel = disclosure.getAttribute('aria-describedby');
+  expect(document.getElementById(draftLabel!)?.textContent).toBe('Taslak korunuyor');
   expect(screen.queryByRole('textbox', { name: 'İç not' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Yeni takip planını aç' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Yeni takip planla' }));
   fireEvent.change(screen.getByLabelText('Yeni takip zamanı (İstanbul)'), {
     target: { value: '2099-01-01T11:15' },
   });

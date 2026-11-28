@@ -1,14 +1,20 @@
 import { useEffect, useRef, type MouseEvent } from 'react';
 import { useLocation } from 'react-router';
 import { useWorkNavigation } from '../../pages/today-work/work-navigation';
+import { restoreWorkspaceOffset, scrollWorkspace, workspaceScrollTop } from './workspace-scroll';
 
 /** Restore the original list position after its current authorized page is rendered. */
-export function useListReturn(ready: boolean, requestIdentity?: string) {
+export function useListReturn(
+  ready: boolean,
+  requestIdentity?: string,
+  returnTarget?: string,
+  returnPositionKey?: string,
+) {
   const location = useLocation();
   const positions = useWorkNavigation()?.listPositions;
   const listUrl = location.pathname + location.search;
   const identity = requestIdentity ?? listUrl;
-  const from: unknown = location.state?.listPositionKey;
+  const from: unknown = returnPositionKey ?? location.state?.listPositionKey;
   const position =
     positions?.get(location.key) ?? (typeof from === 'string' ? positions?.get(from) : undefined);
   const restored = useRef<string>(undefined);
@@ -16,23 +22,31 @@ export function useListReturn(ready: boolean, requestIdentity?: string) {
   const tableRegion = useRef<HTMLDivElement>(null);
   const advanced = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
-    if (!ready || position?.url !== identity || restored.current === location.key) return;
+    const saved = position?.url === identity ? position : undefined;
+    const target = saved?.target ?? returnTarget;
+    if (!ready || !target || restored.current === location.key) return;
     const frame = requestAnimationFrame(() => {
       restored.current = location.key;
-      if (advanced.current) advanced.current.open = position.advancedOpen;
+      if (advanced.current && saved) advanced.current.open = saved.advancedOpen;
       const region = tableRegion.current;
-      const link = Array.from(
-        region?.querySelectorAll<HTMLAnchorElement>('a[data-list-return-target]') ?? [],
-      ).find((element) => element.dataset.listReturnTarget === position.target);
-      if (!region || !link) {
+      const record = Array.from(
+        (page.current ?? region)?.querySelectorAll<HTMLElement>('[data-list-return-target]') ?? [],
+      ).find((element) => element.dataset.listReturnTarget === target);
+      if (!record) {
         page.current?.querySelector<HTMLElement>('[data-page-title]')?.focus();
         return;
       }
-      link.focus({ preventScroll: true });
-      region.scrollLeft = position.tableScroll;
-      region.scrollTop = position.tableScrollTop;
-      if (scrollY !== position.pageScroll) scrollTo(0, position.pageScroll);
-      const bounds = link.getBoundingClientRect();
+      record.focus({ preventScroll: true });
+      if (saved) {
+        if (region) {
+          region.scrollLeft = saved.tableScroll;
+          region.scrollTop = saved.tableScrollTop;
+        }
+        scrollWorkspace(saved.pageScroll);
+      }
+      restoreWorkspaceOffset(record, saved?.rowTop);
+      if (!region?.contains(record)) return;
+      const bounds = record.getBoundingClientRect();
       const viewport = region.getBoundingClientRect();
       if (
         bounds.top < Math.max(0, viewport.top) ||
@@ -40,11 +54,11 @@ export function useListReturn(ready: boolean, requestIdentity?: string) {
         bounds.left < Math.max(0, viewport.left) ||
         bounds.right > Math.min(innerWidth, viewport.right)
       )
-        link.scrollIntoView({ block: 'center', inline: 'nearest' });
+        record.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     });
     return () => cancelAnimationFrame(frame);
-  }, [identity, location.key, position, ready]);
-  function rememberPosition(event: MouseEvent<HTMLAnchorElement>) {
+  }, [identity, location.key, position, ready, returnTarget]);
+  function rememberPosition(event: MouseEvent<HTMLElement>) {
     const target = event.currentTarget.dataset.listReturnTarget;
     if (
       !target ||
@@ -60,7 +74,8 @@ export function useListReturn(ready: boolean, requestIdentity?: string) {
     positions.set(location.key, {
       url: identity,
       target,
-      pageScroll: scrollY,
+      pageScroll: workspaceScrollTop(),
+      rowTop: event.currentTarget.getBoundingClientRect().top,
       tableScroll: tableRegion.current?.scrollLeft ?? 0,
       tableScrollTop: tableRegion.current?.scrollTop ?? 0,
       advancedOpen: advanced.current?.open ?? false,

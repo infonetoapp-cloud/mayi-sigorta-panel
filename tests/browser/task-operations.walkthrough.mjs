@@ -74,7 +74,7 @@ export async function taskOperationsWalkthrough(page, index, mark, demo) {
     return route.fulfill({ response: r });
   });
   try {
-    await page.getByRole('button', { name: 'Yeni takip planını aç', exact: true }).click();
+    await page.getByRole('checkbox', { name: 'Yeni takip planla', exact: true }).check();
     mark('task-opened-plan-' + index);
     const date = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10),
       local = date + 'T11:15';
@@ -176,7 +176,7 @@ export async function taskOperationsWalkthrough(page, index, mark, demo) {
   await page.goto('https://localhost:8443/today-work');
   await page.locator('.today-task-row').first().click();
   await openWorkspaceSections(page);
-  await page.getByRole('button', { name: 'Yeni takip planını aç', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Takibi tamamla', exact: true }).waitFor();
   assert.equal(
     await page.getByRole('button', { name: 'Görev atama seçeneklerini aç', exact: true }).count(),
     0,

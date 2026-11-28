@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type { ApiResponse } from '../../../shared/types';
 import { Button } from '../../components/ui/button';
+import { RecordEditorLayout } from '../../components/layout/RecordEditorLayout';
 import { getCsrfToken, invalidateCsrfToken } from '../../csrf';
 import { parseAppError } from '../../App';
 import { CustomerReadError, readCustomerResource } from '../customers/customer-resource';
@@ -151,6 +152,8 @@ export function QuoteSentOperation(props: Props) {
     epoch = useRef(0),
     controllers = useRef(new Set<AbortController>()),
     heading = useRef<HTMLHeadingElement>(null);
+  const editorId = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
   const dirty = opened || !!target,
     unresolved = !!attempt || !!proof || (busy && dirty);
   useEffect(() => {
@@ -372,6 +375,17 @@ export function QuoteSentOperation(props: Props) {
     });
   }
   const locked = busy || !!attempt || !!proof;
+  function closeEditor() {
+    if (locked) return;
+    props.onRisk({ dirty: false, unresolved: false });
+    setOpened(false);
+    setTarget(null);
+    setConfirmed(false);
+    setNeedsCompare(false);
+    setComparison(null);
+    setError('');
+    requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
+  }
   const choices = props.renewalOpen ? (props.history?.quotes.filter((q) => eligible(q)) ?? []) : [];
   // Initial receipt proof was exact and remains immutable. A bounded current page is not a full event archive.
   const verifiedCurrent =
@@ -407,6 +421,7 @@ export function QuoteSentOperation(props: Props) {
     <section className="quote-sent-operation" aria-label="Teklif gönderildi beyanı">
       {!opened && choices.length > 0 && (
         <Button
+          ref={trigger}
           variant="outline"
           disabled={props.blocked}
           onClick={() => {
@@ -474,59 +489,68 @@ export function QuoteSentOperation(props: Props) {
         </>
       )}
       {target && (
-        <form
-          className="interaction-form quote-send-form"
-          aria-label="Gönderildi durum kaydı"
-          onSubmit={submit}
+        <RecordEditorLayout
+          id={editorId}
+          title="Teklif verildi bilgisini kaydet"
+          titleRef={heading}
+          back="Teklif belgelerine dön"
+          onBack={closeEditor}
+          locked={locked}
+          context={<p>{visible ? target.label : 'Teklif ayrıntıları gizlendi.'}</p>}
         >
-          <h4 ref={heading} tabIndex={-1}>
-            Seçili teklif için gönderildi beyanı
-          </h4>
-          <p>{explanation}</p>
-          <p>Teklifi görebilmek değiştirme yetkisi vermez; işlem yetkiniz ayrıca kontrol edilir.</p>
-          {visible ? (
-            <>
-              <p>
-                {target.label}. Gönderildi kaydı aşağıdaki fiyat içindir; fiyat daha sonra
-                güncellenirse bu kayıt önceki fiyatın geçmişinde korunur.
-              </p>
-              {summary(target.version)}
-            </>
-          ) : (
-            <p>
-              Yetkili kayıt yeniden doğrulanana kadar seçimin ayrıntıları gizlidir. Özgün hedef
-              bellekte korunur.
-            </p>
-          )}
-          {comparison && visible && (
-            <aside aria-label="Önceki ve güncel teklif karşılaştırması">
-              <p>
-                Önceki seçim: sürüm {target.version.version_number}, kayıt sürümü{' '}
-                {target.openingCas}. Güncel teklif:{' '}
-                {quoteStatuses[comparison.status] ?? 'Bilinmeyen durum'}, kayıt sürümü
-                {comparison.version}, güncel sürüm{' '}
-                {current(comparison)?.version_number ?? 'mevcut değil'}.
-              </p>
-              {current(comparison) && summary(current(comparison)!)}
-              <p>İstek otomatik gönderilmez; uygunsa yeniden açık onay gerekir.</p>
-            </aside>
-          )}
-          <label className="interaction-confirm">
-            <input
-              type="checkbox"
-              checked={confirmed}
-              disabled={locked || props.blocked || needsCompare || !canSubmit || !visible}
-              onChange={(event) => setConfirmed(event.target.checked)}
-            />
-            Seçili sürümü dış kanaldan ilettiğimi ve gönderildi kaydını onaylıyorum
-          </label>
-          <Button
-            type="submit"
-            disabled={locked || props.blocked || needsCompare || !canSubmit || !visible}
+          <form
+            className="interaction-form quote-send-form"
+            aria-label="Gönderildi durum kaydı"
+            onSubmit={submit}
           >
-            Gönderildi kaydını onayla
-          </Button>
-        </form>
+            <p>{explanation}</p>
+            <p>
+              Teklifi görebilmek değiştirme yetkisi vermez; işlem yetkiniz ayrıca kontrol edilir.
+            </p>
+            {visible ? (
+              <>
+                <p>
+                  {target.label}. Gönderildi kaydı aşağıdaki fiyat içindir; fiyat daha sonra
+                  güncellenirse bu kayıt önceki fiyatın geçmişinde korunur.
+                </p>
+                {summary(target.version)}
+              </>
+            ) : (
+              <p>
+                Yetkili kayıt yeniden doğrulanana kadar seçimin ayrıntıları gizlidir. Özgün hedef
+                bellekte korunur.
+              </p>
+            )}
+            {comparison && visible && (
+              <aside aria-label="Önceki ve güncel teklif karşılaştırması">
+                <p>
+                  Önceki seçim: sürüm {target.version.version_number}, kayıt sürümü{' '}
+                  {target.openingCas}. Güncel teklif:{' '}
+                  {quoteStatuses[comparison.status] ?? 'Bilinmeyen durum'}, kayıt sürümü
+                  {comparison.version}, güncel sürüm{' '}
+                  {current(comparison)?.version_number ?? 'mevcut değil'}.
+                </p>
+                {current(comparison) && summary(current(comparison)!)}
+                <p>İstek otomatik gönderilmez; uygunsa yeniden açık onay gerekir.</p>
+              </aside>
+            )}
+            <label className="interaction-confirm">
+              <input
+                type="checkbox"
+                checked={confirmed}
+                disabled={locked || props.blocked || needsCompare || !canSubmit || !visible}
+                onChange={(event) => setConfirmed(event.target.checked)}
+              />
+              Seçili sürümü dış kanaldan ilettiğimi ve gönderildi kaydını onaylıyorum
+            </label>
+            <Button
+              type="submit"
+              disabled={locked || props.blocked || needsCompare || !canSubmit || !visible}
+            >
+              Gönderildi kaydını onayla
+            </Button>
+          </form>
+        </RecordEditorLayout>
       )}
       {attempt && (
         <Button disabled={busy || props.blocked} onClick={() => void transmit(attempt)}>
@@ -543,19 +567,8 @@ export function QuoteSentOperation(props: Props) {
           Gönderildi kaydı için güncel teklifi karşılaştır
         </Button>
       )}
-      {opened && !locked && (
-        <Button
-          variant="outline"
-          onClick={() => {
-            props.onRisk({ dirty: false, unresolved: false });
-            setOpened(false);
-            setTarget(null);
-            setConfirmed(false);
-            setNeedsCompare(false);
-            setComparison(null);
-            setError('');
-          }}
-        >
+      {opened && !target && !locked && (
+        <Button variant="outline" onClick={closeEditor}>
           Gönderildi seçimini açıkça kapat
         </Button>
       )}

@@ -4,6 +4,8 @@ import type { ApiResponse, CustomerNoteDto, CustomerNotesPage } from '../../shar
 
 interface Props {
   onRiskChange?: (risk: { dirty: boolean; unresolved: boolean }) => void;
+  onSaved?: () => void;
+  composerOnly?: boolean;
   presentation?: 'page';
   customerId: string;
   archived: boolean;
@@ -23,6 +25,8 @@ const formatter = new Intl.DateTimeFormat('tr-TR', {
 // The customer-keyed mount in App prevents drafts and pending results crossing profiles.
 export function CustomerNotesSection({
   onRiskChange,
+  onSaved,
+  composerOnly = false,
   presentation,
   customerId,
   archived,
@@ -167,6 +171,7 @@ export function CustomerNotesSection({
       attempt.current = null;
       setDraft('');
       setSaved(true);
+      onSaved?.();
       await load(null);
     } catch {
       if (view !== generation.current) return;
@@ -205,11 +210,11 @@ export function CustomerNotesSection({
         <button type="button" onClick={() => void load(null)}>
           Notları göster
         </button>
-      ) : (
+      ) : !composerOnly ? (
         <button type="button" disabled={loading || busy} onClick={() => void load(null)}>
           Notları yenile
         </button>
-      )}
+      ) : null}
       {loading && <p role="status">Notlar yükleniyor…</p>}
       {readError && (
         <p role="alert">
@@ -270,8 +275,10 @@ export function CustomerNotesSection({
         </form>
       )}
       {archived && <p>Arşivlenmiş müşteriye yeni not eklenemez.</p>}
-      {opened && !loading && !readError && !items.length && <p>Henüz müşteri notu yok.</p>}
-      {!!items.length && (
+      {!composerOnly && opened && !loading && !readError && !items.length && (
+        <p>Henüz müşteri notu yok.</p>
+      )}
+      {!composerOnly && !!items.length && (
         <>
           <small>En yeni not önce · Türkiye saati</small>
           <ol aria-label="Müşteri not geçmişi">
@@ -285,7 +292,7 @@ export function CustomerNotesSection({
           </ol>
         </>
       )}
-      {cursor && !readError && (
+      {!composerOnly && cursor && !readError && (
         <button type="button" disabled={loading || busy} onClick={() => void load(cursor)}>
           Daha eski notlar
         </button>

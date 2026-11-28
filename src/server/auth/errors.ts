@@ -14,3 +14,8 @@ export class SessionVerificationError extends Error {
     return { name: this.name, code: this.code, message: this.message };
   }
 }
+
+/** A rejected session is distinct from a failed attempt to verify its authority. */
+export function isSessionRejection(error: unknown): boolean {
+  return error instanceof SessionVerificationError && error.code !== 'CONFIGURATION_ERROR';
+}

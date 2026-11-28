@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router';
 import TodayWorkPage from '../src/app/pages/today-work/TodayWorkPage';
 import { openWorkspaceSection } from './support/workspace-disclosures';
 import type { TodayTaskDto, TodayTasksResponseData } from '../src/shared/types';
+import { linkedInteractionNoteId } from '../src/shared/renewal-interaction';
 import {
   localOccurrence,
   canonicalOccurrence,
@@ -44,26 +45,46 @@ function fixture(
     if (!init?.method && url !== '/api/renewals/r/interactions') return response(empty);
     if (init?.method === 'POST') {
       const body = JSON.parse(String(init.body));
-      current = {
-        ...current,
-        interactions: [
-          {
-            id: 'saved',
-            outcome: body.outcome,
-            channel: body.channel,
-            occurred_at: body.occurredAt,
-            note: body.note,
-            company_contact_id: body.companyContactId,
-            author_name: 'Kayıt Yazarı',
-          },
-        ],
+      const row = {
+        id: 'saved',
+        outcome: body.outcome,
+        channel: body.channel,
+        occurred_at: body.occurredAt,
+        note: body.outcome === 'NOTE' ? body.note : null,
+        company_contact_id: body.companyContactId,
+        author_name: 'Kayıt Yazarı',
       };
+      const linked =
+        body.outcome !== 'NOTE' && body.note
+          ? [
+              {
+                ...row,
+                id: linkedInteractionNoteId(row.id),
+                note: body.note,
+                outcome: 'NOTE',
+                channel: 'OTHER',
+              },
+            ]
+          : [];
+      current = { ...current, interactions: [row, ...linked] };
       return response(
         {
           interactionId: 'saved',
           renewalId: 'r',
           outcome: body.outcome,
           occurredAt: body.occurredAt,
+          ...(body.followup && {
+            followup: {
+              renewalId: 'r',
+              completedTaskId: body.followup.taskId,
+              completedTaskVersion: body.followup.expectedTaskVersion + 1,
+              replacementTaskId: 'replacement',
+              replacementTaskVersion: 1,
+              renewalVersion: body.followup.expectedRenewalVersion,
+              replacementDueAt: body.followup.replacementDueAt,
+              completedAt: '2026-10-18T09:00:00.000Z',
+            },
+          }),
         },
         201,
       );
@@ -76,6 +97,21 @@ function fixture(
 function mount(id = 'r', risk = vi.fn()) {
   return render(<RenewalInteractionsSection renewalId={id} onRiskChange={risk} />);
 }
+it('opens the form from bundled history without an extra request and still refreshes on demand', async () => {
+  const fetcher = fixture();
+  render(
+    <RenewalInteractionsSection renewalId="r" onRiskChange={vi.fn()} initialHistory={empty} />,
+  );
+  const add = screen.getByRole('button', { name: 'İletişim kaydı ekle' });
+  expect(fetcher).not.toHaveBeenCalled();
+  fireEvent.click(add);
+  expect(screen.getByRole('region', { name: 'İletişim kaydı ekle' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+  fireEvent.click(screen.getByRole('button', { name: 'İletişim geçmişini yenile' }));
+  await waitFor(() =>
+    expect(fetcher).toHaveBeenCalledWith('/api/renewals/r/interactions', expect.anything()),
+  );
+});
 async function draft(outcome = 'NOTE', channel = 'OTHER') {
   fireEvent.click(await screen.findByRole('button', { name: 'İletişim kaydı ekle' }));
   fireEvent.change(screen.getByLabelText('Görüşme sonucu'), { target: { value: outcome } });
@@ -119,6 +155,51 @@ it('reads history without loading quotes or personnel and preserves missing hist
   expect(f.mock.calls.map(([url]) => url)).toEqual(['/api/renewals/r/interactions']);
   expect(screen.getByText(/WhatsApp açıldı; gerçek temas değildir/)).toBeTruthy();
 });
+it('shows the historical contact on the matching conversation row, separately from its author', async () => {
+  const occurred = '2026-10-17T21:30:00.000Z';
+  fixture(undefined, {
+    ...empty,
+    customerType: 'COMPANY',
+    companyContacts: [
+      { id: 'primary', displayName: 'Güncel Ana İrtibat', role: null, isPrimary: true },
+    ],
+    interactions: [
+      {
+        id: 'conversation',
+        outcome: 'CONTACT_CONFIRMED',
+        channel: 'PHONE',
+        occurred_at: occurred,
+        company_contact_id: 'previous',
+        company_contact_name: 'Önceki İrtibat',
+        author_name: 'Kayıt Yazarı',
+      },
+      {
+        id: linkedInteractionNoteId('conversation'),
+        outcome: 'NOTE',
+        channel: 'OTHER',
+        occurred_at: occurred,
+        company_contact_id: 'previous',
+        company_contact_name: 'Önceki İrtibat',
+        note: 'Görüşmeye bağlı not',
+      },
+      {
+        id: 'other',
+        outcome: 'NOTE',
+        channel: 'OTHER',
+        occurred_at: occurred,
+        note: 'İrtibatsız kayıt',
+      },
+    ],
+  });
+  mount();
+  const name = await screen.findByText('Önceki İrtibat', { exact: true });
+  const row = name.closest('li');
+  expect(row).toBeTruthy();
+  expect(within(row!).getByText('Görüşmeye bağlı not')).toBeTruthy();
+  expect(within(row!).getByText('Kaydeden: Kayıt Yazarı')).toBeTruthy();
+  expect(within(row!).queryByText('İrtibatsız kayıt')).toBeNull();
+  expect(screen.queryByText('Güncel Ana İrtibat')).toBeNull();
+});
 it('creates a note with OTHER/null contact, no invented CAS, then verifies authorized readback', async () => {
   const f = fixture();
   const risk = vi.fn();
@@ -138,6 +219,39 @@ it('creates a note with OTHER/null contact, no invented CAS, then verifies autho
   expect(f.mock.calls.filter(([u, i]) => u.endsWith('/interactions') && !i?.method)).toHaveLength(
     2,
   );
+});
+it('checks the attached note without reposting', async () => {
+  const note = 'Bağlı not';
+  let wrote = false;
+  let missing = true;
+  const f = fixture((url, init) => {
+    if (init?.method === 'POST') wrote = true;
+    if (url.endsWith('/interactions') && !init?.method && wrote && missing)
+      return response({
+        ...empty,
+        interactions: [
+          {
+            id: 'saved',
+            channel: 'PHONE',
+            outcome: 'ATTEMPT_NO_RESPONSE',
+            occurred_at: '2026-10-17T21:30:00.000Z',
+            note: null,
+          },
+        ],
+      });
+    return undefined;
+  });
+  render(<RenewalInteractionsSection renewalId="r" onRiskChange={vi.fn()} />);
+  await draft('ATTEMPT_NO_RESPONSE', 'PHONE');
+  fireEvent.change(screen.getByLabelText('Not (isteğe bağlı)'), { target: { value: note } });
+  fireEvent.click(screen.getByRole('button', { name: 'İletişim kaydını kaydet' }));
+  const retry = await screen.findByRole('button', {
+    name: 'Kaydedilen iletişim geçmişini yeniden oku',
+  });
+  missing = false;
+  fireEvent.click(retry);
+  await screen.findByText(note);
+  expect(f.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
 });
 it.each([
   ['CONTACT_CONFIRMED', 'PHONE'],
@@ -163,7 +277,7 @@ it('requires actual contact confirmation rather than treating a call attempt as 
   await screen.findByRole('alert');
   expect(f.mock.calls.some(([, i]) => i?.method === 'POST')).toBe(false);
 });
-it('requires an explicit authorized company contact and never selects the first one automatically', async () => {
+it('requires an explicit active selection when the company has no primary contact', async () => {
   const f = fixture(undefined, {
     ...empty,
     customerType: 'COMPANY',
@@ -171,19 +285,47 @@ it('requires an explicit authorized company contact and never selects the first 
   });
   mount();
   await draft();
-  expect((screen.getByLabelText('Şirket yetkilisi') as unknown as HTMLSelectElement).value).toBe(
-    '',
-  );
+  expect((screen.getByLabelText('İrtibat kişisi') as unknown as HTMLSelectElement).value).toBe('');
   fireEvent.click(screen.getByRole('button', { name: 'İletişim kaydını kaydet' }));
   await screen.findByRole('alert');
   expect(f.mock.calls.some(([, i]) => i?.method)).toBe(false);
-  fireEvent.change(screen.getByLabelText('Şirket yetkilisi'), { target: { value: 'contact' } });
+  fireEvent.change(screen.getByLabelText('İrtibat kişisi'), { target: { value: 'contact' } });
   fireEvent.click(screen.getByRole('button', { name: 'İletişim kaydını kaydet' }));
   await screen.findByText('İletişim kaydı kaydedildi ve geçmiş güncellendi.');
   expect(
     JSON.parse(String(f.mock.calls.find(([, i]) => i?.method)![1]!.body)).companyContactId,
   ).toBe('contact');
 });
+it.each(['primary', 'other'])(
+  'opens with the primary contact and saves an explicit %s choice',
+  async (choice) => {
+    const f = fixture(undefined, {
+      ...empty,
+      customerType: 'COMPANY',
+      companyContacts: [
+        { id: 'other', displayName: 'Örnek Temsilci', role: 'Finans', isPrimary: false },
+        { id: 'primary', displayName: 'Deneme İrtibat', role: 'Poliçe', isPrimary: true },
+      ],
+    });
+    mount();
+    await draft();
+    const contact = screen.getByLabelText('İrtibat kişisi') as unknown as HTMLSelectElement;
+    expect(contact.value).toBe('primary');
+    expect(contact.selectedOptions[0]?.textContent).toContain('Ana irtibat');
+    if (choice === 'other') fireEvent.change(contact, { target: { value: choice } });
+    expect(contact.value).toBe(choice);
+    fireEvent.click(screen.getByRole('button', { name: 'İletişim kaydını kaydet' }));
+    await screen.findByText('İletişim kaydı kaydedildi ve geçmiş güncellendi.');
+    expect(
+      JSON.parse(String(f.mock.calls.find(([, i]) => i?.method === 'POST')![1]!.body))
+        .companyContactId,
+    ).toBe(choice);
+    fireEvent.click(screen.getByRole('button', { name: 'İletişim kaydı ekle' }));
+    expect((screen.getByLabelText('İrtibat kişisi') as unknown as HTMLSelectElement).value).toBe(
+      'primary',
+    );
+  },
+);
 it.each([503, 429])(
   'prevents double submit and permits only exact timestamp/body/key retry after %i',
   async (status) => {
@@ -301,19 +443,19 @@ it('does not replace a company contact removed by the authorized conflict refres
     if (u.endsWith('/interactions') && conflict)
       return response({
         ...company,
-        companyContacts: [{ id: 'new', displayName: 'Yeni Yetkili', role: null }],
+        companyContacts: [{ id: 'new', displayName: 'Yeni Yetkili', role: null, isPrimary: true }],
       });
     return undefined;
   }, company);
   mount();
   await draft();
-  fireEvent.change(screen.getByLabelText('Şirket yetkilisi'), { target: { value: 'old' } });
+  fireEvent.change(screen.getByLabelText('İrtibat kişisi'), { target: { value: 'old' } });
   fireEvent.click(screen.getByRole('button', { name: 'İletişim kaydını kaydet' }));
   fireEvent.click(
     await screen.findByRole('button', { name: 'Güncel iletişim bilgilerini karşılaştır' }),
   );
   await screen.findByLabelText('Güncel bilgileri inceledim, taslağı yeniden göndermek istiyorum');
-  expect((screen.getByLabelText('Şirket yetkilisi') as unknown as HTMLSelectElement).value).toBe(
+  expect((screen.getByLabelText('İrtibat kişisi') as unknown as HTMLSelectElement).value).toBe(
     'old',
   );
   fireEvent.click(
@@ -427,6 +569,66 @@ const queue: TodayTasksResponseData = {
   now: '2026-10-18T00:00:00.000Z',
   todayLocalDate: '2026-10-18',
 };
+it.each([true, false])(
+  'saves the result and note with a single request, follow-up selected: %s',
+  async (planned) => {
+    const note = 'Bir sonraki görüşmede poliçe kapsamı konuşulacak.';
+    const end = '2099-10-19T08:00:00.000Z';
+    let replaced = false;
+    const f = fixture((url, init) => {
+      if (url.startsWith('/api/tasks/today'))
+        return response(
+          replaced ? { ...queue, items: [{ ...queueTask('b'), dueAt: end }] } : queue,
+        );
+      if (url === '/api/renewals/r/interactions' && init?.method === 'POST')
+        replaced = !!JSON.parse(String(init.body)).followup;
+      return undefined;
+    });
+    render(
+      <MemoryRouter>
+        <TodayWorkPage owner />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: /Kuyruk a/ }));
+    await draft('ATTEMPT_NO_RESPONSE', 'PHONE');
+    fireEvent.change(screen.getByLabelText('Not (isteğe bağlı)'), { target: { value: note } });
+    const toggle = screen.getByRole('checkbox', { name: 'Sonraki takibi planla' });
+    const save = screen.getByRole('button', { name: 'İletişim kaydını kaydet' });
+    const posts = () => f.mock.calls.filter(([, init]) => init?.method === 'POST');
+    expect(screen.queryByLabelText('Yeni takip zamanı (İstanbul)')).toBeNull();
+    fireEvent.click(toggle);
+    const time = screen.getByLabelText('Yeni takip zamanı (İstanbul)');
+    expect(time.closest('form')).toBe(save.closest('form'));
+    fireEvent.click(save);
+    await screen.findByText('Sonraki takip için ileri bir tarih ve saat seçin.');
+    expect(posts()).toHaveLength(0);
+    fireEvent.change(time, { target: { value: '2099-10-19T11:00' } });
+    if (!planned) fireEvent.click(toggle);
+    fireEvent.click(save);
+    if (planned) {
+      await screen.findByText(/Sonraki takip .* için planlandı/);
+      expect(screen.queryByLabelText('Yeni takip zamanı (İstanbul)')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Takibi tamamla ve planla' })).toBeNull();
+    } else {
+      const history = await screen.findByRole('list', { name: 'İletişim geçmişi' });
+      expect(within(history).getAllByRole('listitem')).toHaveLength(1);
+      expect(within(history).getByText(note)).toBeTruthy();
+    }
+    expect(posts().map(([url]) => url)).toEqual(['/api/renewals/r/interactions']);
+    const payload = JSON.parse(String(posts()[0]![1]!.body));
+    expect(payload).toMatchObject({ outcome: 'ATTEMPT_NO_RESPONSE', note });
+    expect(payload.followup).toEqual(
+      planned
+        ? {
+            taskId: 'a',
+            expectedRenewalVersion: 1,
+            expectedTaskVersion: 1,
+            replacementDueAt: end,
+          }
+        : undefined,
+    );
+  },
+);
 it('guards dirty navigation, retains submitted interaction attempts and ignores POST401 after unmount', async () => {
   let release!: (r: Response) => void;
   const deferred = new Promise<Response>((resolve) => {
@@ -459,10 +661,16 @@ it('guards dirty navigation, retains submitted interaction attempts and ignores 
     fireEvent.click(screen.getByRole('button', { name: 'İletişim kaydını kaydet' }));
     await waitFor(() => expect(posted).toBe(true));
     fireEvent.click(screen.getByRole('button', { name: /Kuyruk b/ }));
-    expect(screen.getByText(/Sonuçlandırma\/iletişim işleminin sonucu doğrulanmadan/)).toBeTruthy();
+    expect(
+      screen.getByText(
+        'Bu takipteki işlemin sonucu doğrulanmadı. Listeye dönmeden önce sonucu kontrol edin.',
+      ),
+    ).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Ayrılmayı onayla' })).toBeNull();
     expect(
-      within(screen.getByRole('region', { name: 'Seçili görev özeti' })).getByText('Kuyruk a'),
+      within(screen.getByRole('region', { name: 'Seçili görev özeti' })).getByRole('heading', {
+        name: 'Kuyruk a',
+      }),
     ).toBeTruthy();
     expect((screen.getByLabelText('İç not') as HTMLTextAreaElement).value).toBe('Taslak not');
     fireEvent.click(screen.getByRole('button', { name: 'Görev listesine dön' }));

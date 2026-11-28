@@ -1,26 +1,31 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link, useParams } from 'react-router';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { CalendarClock, ChevronRight } from 'lucide-react';
+import { Link, useLocation, useParams } from 'react-router';
 import {
   generalTaskContextSchema,
   generalTaskCommandResultSchema,
   type GeneralTaskCommandResult,
 } from '../../../shared/task-general';
 import type { ApiResponse } from '../../../shared/types';
+import { istanbulToday } from '../../../shared/customer-profile';
 import { Button } from '../../components/ui/button';
-import { Card, CardHeader, CardTitle, CardContent } from '../../components/ui/card';
+import { RecordStatus } from '../../components/ui/record-status';
+import { BackLink } from '../../components/layout/BackLink';
 import { PageHeader } from '../../components/layout/PageContainer';
+import { RecordEditorLayout } from '../../components/layout/RecordEditorLayout';
 import { CustomerNumberGuard } from '../customers/CustomerNumberGuard';
 import { readCustomerResource, useCustomerResource } from '../customers/customer-resource';
 import { getCsrfToken, invalidateCsrfToken } from '../../csrf';
-import { canonicalOccurrence } from './interaction-model';
-import { ReturnToWork } from './work-navigation';
+import { canonicalOccurrence, localOccurrence } from './interaction-model';
+import { useWorkReturnTarget } from './work-navigation';
+import { WorkStatus } from './work-presentation';
 import { SalesIssueSection } from '../sales/SalesIssueSection';
 
 type Kind = 'reschedule' | 'complete';
 type Attempt = { kind: Kind; body: string; key: string; result?: GeneralTaskCommandResult };
 const labels = {
   reschedule: 'Takip zamanını değiştir',
-  complete: 'İşi tamamla',
+  complete: 'Takibi tamamla',
 };
 const reasons = {
   reschedule: [
@@ -42,11 +47,26 @@ const date = (value: string) =>
     timeStyle: 'short',
   }).format(new Date(value));
 function GeneralTask({ id }: { id: string }) {
+  const route = useLocation();
+  const workReturn = useWorkReturnTarget();
+  const editorId = useId();
   const record = useCustomerResource<unknown>(
     `/api/tasks/${encodeURIComponent(id)}/general-context`,
   );
   const decoded = generalTaskContextSchema.safeParse(record.data);
   const current = decoded.success && decoded.data.taskId === id ? decoded.data : null;
+  const salesReturn =
+    current?.caseId && route.state?.salesOriginCaseId === current.caseId
+      ? {
+          to: `/sales-cases/${encodeURIComponent(current.caseId)}`,
+          state: route.state?.salesOriginState,
+          label: 'Teklif çalışmasına dön',
+        }
+      : undefined;
+  const returnTarget = salesReturn ??
+    workReturn ?? { to: '/', label: 'Genel Bakış’a dön', state: undefined };
+  const dueDay = current ? localOccurrence(current.dueAt).slice(0, 10) : '';
+  const today = istanbulToday();
   const [mode, setMode] = useState<Kind | null>(null),
     [due, setDue] = useState(''),
     [reason, setReason] = useState('CALL_AGAIN'),
@@ -63,6 +83,10 @@ function GeneralTask({ id }: { id: string }) {
     live = useRef(true),
     errorRef = useRef<HTMLParagraphElement>(null),
     formHeading = useRef<HTMLHeadingElement>(null);
+  const completeTrigger = useRef<HTMLButtonElement>(null);
+  const rescheduleTrigger = useRef<HTMLButtonElement>(null);
+  const resultHeading = useRef<HTMLHeadingElement>(null);
+  const returnFocus = useRef<Kind | null>(null);
   useEffect(() => {
     live.current = true;
     return () => {
@@ -76,6 +100,12 @@ function GeneralTask({ id }: { id: string }) {
     if (mode) formHeading.current?.focus();
   }, [mode]);
   const locked = busy || !!pending;
+  useEffect(() => {
+    if (mode || locked || record.loading || !returnFocus.current) return;
+    const trigger = returnFocus.current === 'complete' ? completeTrigger : rescheduleTrigger;
+    (trigger.current ?? resultHeading.current)?.focus();
+    returnFocus.current = null;
+  }, [mode, locked, record.loading]);
   async function send(attempt: Attempt) {
     if (writing.current) return;
     writing.current = true;
@@ -137,6 +167,7 @@ function GeneralTask({ id }: { id: string }) {
       record.reload();
       if (live.current) {
         setPending(null);
+        returnFocus.current = attempt.kind;
         setMode(null);
         setDue('');
         setNotes('');
@@ -157,8 +188,14 @@ function GeneralTask({ id }: { id: string }) {
     setError('');
     setConflict(false);
     setReason(kind === 'complete' ? 'COMPLETED' : 'CALL_AGAIN');
-    setDue('');
+    setDue(kind === 'reschedule' && current ? localOccurrence(current.dueAt).slice(0, 16) : '');
     setNotes('');
+  }
+  function close() {
+    if (locked) return;
+    returnFocus.current = mode;
+    setMode(null);
+    setError('');
   }
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -179,18 +216,43 @@ function GeneralTask({ id }: { id: string }) {
     void send(attempt);
   }
   return (
-    <div className="customer-modern crm-workspace general-task-page">
+    <div className="customer-modern general-task-page">
       <CustomerNumberGuard
         protectSearch
         dirty={mode !== null || issueRisk.dirty}
         unresolved={locked || issueRisk.unresolved}
         label="Müşteri takibi"
+        returnTarget={{ to: returnTarget.to, state: returnTarget.state ?? {} }}
       />
-      <ReturnToWork fallback />
-      <PageHeader
-        title="Müşteri takibi"
-        description="Görüşmeyi planlayın veya tamamlanan takibi kapatın"
-      />
+      {!mode && (
+        <>
+          <BackLink to={returnTarget.to} state={returnTarget.state}>
+            {returnTarget.label}
+          </BackLink>
+          <PageHeader
+            title="Müşteri takibi"
+            description={current ? `${current.customerName} · ${current.title}` : undefined}
+            status={
+              current &&
+              (current.status === 'COMPLETED' ? (
+                <RecordStatus tone="success">Tamamlandı</RecordStatus>
+              ) : (
+                <WorkStatus
+                  bucket={dueDay < today ? 'OVERDUE' : dueDay === today ? 'TODAY' : 'UPCOMING'}
+                />
+              ))
+            }
+            action={
+              current?.canComplete &&
+              !issueActive && (
+                <Button ref={completeTrigger} onClick={() => open('complete')}>
+                  Takibi tamamla
+                </Button>
+              )
+            }
+          />
+        </>
+      )}
       {message && (
         <p role="status" className="policy-lifecycle-summary">
           {message}
@@ -225,161 +287,156 @@ function GeneralTask({ id }: { id: string }) {
         </div>
       )}
       {busy && <p role="status">Takip kaydı doğrulanıyor…</p>}
-      {current && (
-        <Card>
-          <CardHeader>
-            <CardTitle>{current.customerName}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <h2>{current.title}</h2>
-            <dl className="customer-info-grid">
-              <div>
-                <dt>Takip zamanı · İstanbul</dt>
-                <dd>{date(current.dueAt)}</dd>
-              </div>
-              <div>
-                <dt>Durum</dt>
-                <dd>{current.status === 'COMPLETED' ? 'Tamamlandı' : 'Takipte'}</dd>
-              </div>
-            </dl>
-            <div className="customer-form-actions">
-              <Button asChild variant="outline">
-                <Link to={`/customers/${encodeURIComponent(current.customerId)}`}>
-                  Müşteri kartı
+      {current && !mode && (
+        <>
+          <dl className="general-task-facts">
+            <div>
+              <dt>
+                <CalendarClock aria-hidden="true" size={17} /> Takip zamanı · İstanbul
+              </dt>
+              <dd>
+                <time dateTime={current.dueAt}>{date(current.dueAt)}</time>
+              </dd>
+            </div>
+          </dl>
+          <section className="general-task-operations" aria-labelledby={editorId + '-operations'}>
+            <h2 id={editorId + '-operations'} ref={resultHeading} tabIndex={-1}>
+              İşlemler
+            </h2>
+            {current.canReschedule && !issueActive && (
+              <Button ref={rescheduleTrigger} variant="ghost" onClick={() => open('reschedule')}>
+                {labels.reschedule} <ChevronRight aria-hidden="true" size={16} />
+              </Button>
+            )}
+            <Button asChild variant="ghost">
+              <Link to={`/customers/${encodeURIComponent(current.customerId)}`}>
+                Müşteri profilini aç <ChevronRight aria-hidden="true" size={16} />
+              </Link>
+            </Button>
+            {current.caseId && !salesReturn && (
+              <Button asChild variant="ghost">
+                <Link to={`/sales-cases/${encodeURIComponent(current.caseId)}`}>
+                  Teklif çalışmasını aç <ChevronRight aria-hidden="true" size={16} />
                 </Link>
               </Button>
-              {current.caseId && (
-                <Button asChild variant="outline">
-                  <Link to={`/sales-cases/${encodeURIComponent(current.caseId)}`}>
-                    Teklif çalışmasını aç
-                  </Link>
-                </Button>
-              )}
-            </div>
-            {current.caseId && current.status === 'OPEN' && (
-              <SalesIssueSection
-                caseId={current.caseId}
-                expectedTaskId={current.taskId}
-                canOperate={() => !mode && !locked}
-                onRisk={setIssueRisk}
-                onChanged={(result) => {
-                  setIssueRisk({ dirty: false, unresolved: false });
-                  setIssuedPolicyId(result.policyId);
-                  record.reload();
-                }}
-              />
             )}
-            {!mode && !issueActive && (
-              <div className="customer-form-actions">
-                {current.canReschedule && (
-                  <Button onClick={() => open('reschedule')}>{labels.reschedule}</Button>
-                )}
-                {current.canComplete && (
-                  <Button variant="outline" onClick={() => open('complete')}>
-                    {labels.complete}
-                  </Button>
-                )}
+          </section>
+          {current.caseId && current.status === 'OPEN' && (
+            <SalesIssueSection
+              caseId={current.caseId}
+              expectedTaskId={current.taskId}
+              canOperate={() => !mode && !locked}
+              onRisk={setIssueRisk}
+              onChanged={(result) => {
+                setIssueRisk({ dirty: false, unresolved: false });
+                setIssuedPolicyId(result.policyId);
+                record.reload();
+              }}
+            />
+          )}
+        </>
+      )}
+      {current && mode && (
+        <RecordEditorLayout
+          id={editorId}
+          title={labels[mode]}
+          titleRef={formHeading}
+          back="Müşteri takibine dön"
+          onBack={close}
+          locked={locked}
+          context={
+            <>
+              <p>{current.customerName}</p>
+              <p>{current.title}</p>
+            </>
+          }
+        >
+          <form
+            className="customer-edit-form sales-case-form"
+            aria-label={labels[mode]}
+            method="post"
+            action={`/api/tasks/${encodeURIComponent(id)}/${mode}`}
+            onSubmit={submit}
+          >
+            {conflict && (
+              <div className="policy-lifecycle-summary">
+                <p>Taslağınız korundu. Kaydetmeden önce güncel takibi kontrol edin.</p>
+                <Button
+                  variant="outline"
+                  disabled={locked}
+                  onClick={() => {
+                    record.reload();
+                    setConflict(false);
+                  }}
+                >
+                  Güncel takibi kontrol et
+                </Button>
               </div>
             )}
-            {mode && (
-              <form
-                className="customer-edit-form sales-case-form"
-                aria-label={labels[mode]}
-                method="post"
-                action={`/api/tasks/${encodeURIComponent(id)}/${mode}`}
-                onSubmit={submit}
-              >
-                <h2 tabIndex={-1} ref={formHeading}>
-                  {labels[mode]}
-                </h2>
-                {conflict && (
-                  <div className="policy-lifecycle-summary">
-                    <p>Taslağınız korundu. Kaydetmeden önce güncel takibi kontrol edin.</p>
-                    <Button
-                      variant="outline"
-                      disabled={locked}
-                      onClick={() => {
-                        record.reload();
-                        setConflict(false);
-                      }}
-                    >
-                      Güncel takibi kontrol et
-                    </Button>
-                  </div>
-                )}
-                <fieldset disabled={locked || conflict}>
-                  <legend>Takip bilgileri</legend>
-                  {mode === 'reschedule' && (
-                    <>
-                      <label htmlFor="general-due">Yeni takip zamanı · İstanbul (zorunlu)</label>
-                      <input
-                        id="general-due"
-                        name="dueAt"
-                        type="datetime-local"
-                        required
-                        value={due}
-                        onChange={(e) => {
-                          setDue(e.target.value);
-                          setError('');
-                        }}
-                      />
-                    </>
-                  )}
-                  <fieldset className="general-task-options">
-                    <legend>{mode === 'complete' ? 'Tamamlama nedeni' : 'Takip nedeni'}</legend>
-                    {reasons[mode].map(([value, label]) => (
-                      <label key={value}>
-                        <input
-                          type="radio"
-                          name="reasonCode"
-                          value={value}
-                          required
-                          checked={reason === value}
-                          onChange={() => setReason(value!)}
-                        />
-                        <span>{label}</span>
-                      </label>
-                    ))}
-                  </fieldset>
-                  <label htmlFor="general-notes">Kısa not (isteğe bağlı)</label>
-                  <textarea
-                    id="general-notes"
-                    name="notes"
-                    maxLength={500}
-                    rows={3}
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                  />
-                  <div className="policy-lifecycle-summary">
-                    <strong>{current.customerName}</strong>
-                    <p>
-                      {mode === 'complete'
-                        ? 'Bu müşteri takibi tamamlandı olarak kaydedilecek.'
-                        : canonicalOccurrence(due)
-                          ? 'Yeni takip: ' + date(canonicalOccurrence(due)!)
-                          : 'Yeni takip zamanını seçin.'}
-                    </p>
-                  </div>
-                </fieldset>
-                <div className="customer-form-actions">
-                  <Button type="submit" disabled={locked || conflict}>
-                    {mode === 'complete' ? 'Tamamlandığını kaydet' : 'Takip zamanını kaydet'}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    disabled={locked}
-                    onClick={() => {
-                      setMode(null);
+            <fieldset disabled={locked || conflict}>
+              <legend>Takip bilgileri</legend>
+              {mode === 'reschedule' && (
+                <>
+                  <label htmlFor="general-due">Yeni takip zamanı · İstanbul (zorunlu)</label>
+                  <input
+                    id="general-due"
+                    name="dueAt"
+                    type="datetime-local"
+                    required
+                    value={due}
+                    onChange={(e) => {
+                      setDue(e.target.value);
                       setError('');
                     }}
-                  >
-                    Vazgeç
-                  </Button>
-                </div>
-              </form>
-            )}
-          </CardContent>
-        </Card>
+                  />
+                </>
+              )}
+              <fieldset className="general-task-options">
+                <legend>{mode === 'complete' ? 'Tamamlama nedeni' : 'Takip nedeni'}</legend>
+                {reasons[mode].map(([value, label]) => (
+                  <label key={value}>
+                    <input
+                      type="radio"
+                      name="reasonCode"
+                      value={value}
+                      required
+                      checked={reason === value}
+                      onChange={() => setReason(value!)}
+                    />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </fieldset>
+              <label htmlFor="general-notes">Kısa not (isteğe bağlı)</label>
+              <textarea
+                id="general-notes"
+                name="notes"
+                maxLength={500}
+                rows={3}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+              />
+              <div className="policy-lifecycle-summary">
+                <strong>{current.customerName}</strong>
+                <p>
+                  {mode === 'complete'
+                    ? 'Bu müşteri takibi tamamlandı olarak kaydedilecek.'
+                    : canonicalOccurrence(due)
+                      ? 'Yeni takip: ' + date(canonicalOccurrence(due)!)
+                      : 'Yeni takip zamanını seçin.'}
+                </p>
+              </div>
+            </fieldset>
+            <div className="customer-form-actions record-editor-actions">
+              <Button type="submit" disabled={locked || conflict}>
+                {mode === 'complete' ? 'Tamamlandığını kaydet' : 'Takip zamanını kaydet'}
+              </Button>
+              <Button variant="outline" disabled={locked} onClick={close}>
+                Vazgeç
+              </Button>
+            </div>
+          </form>
+        </RecordEditorLayout>
       )}
     </div>
   );

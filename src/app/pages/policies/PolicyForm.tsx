@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
+import { customerPoliciesReturn } from '../customers/customer-history-navigation';
 import type { ApiResponse, PolicyDetailDto } from '../../../shared/types';
 import { getCsrfToken, invalidateCsrfToken } from '../../csrf';
 import { parseAppError } from '../../App';
@@ -42,6 +43,8 @@ export function PolicyForm({
   onLockChange?: (locked: boolean) => void;
 }) {
   const navigate = useNavigate();
+  const location = useLocation();
+  const profileReturn = customerPoliciesReturn(location.state, customer.id);
   const [draft, setDraft] = useState<PolicyDraft>(() =>
     policy
       ? policyDraft(policy)
@@ -110,7 +113,7 @@ export function PolicyForm({
         throw new CustomerReadError(502, 'INVALID_RESPONSE');
       void navigate(`/policies/${encodeURIComponent(current.id)}`, {
         replace: true,
-        state: { policySaved: current.id },
+        state: { ...location.state, policySaved: current.id },
       });
     } catch (cause) {
       if (epoch !== generation.current) return;
@@ -198,9 +201,7 @@ export function PolicyForm({
     } catch {
       if (epoch === generation.current) {
         setPending(attempt);
-        setError(
-          'İşlemin sonucu belirsiz. Form kilitlendi; aynı body ve işlem anahtarıyla yeniden deneyin. Sayfayı yenilemeyin.',
-        );
+        setError('Poliçe kaydını doğrulayamadık. Sayfayı yenilemeden aynı kaydı yeniden deneyin.');
       }
     } finally {
       saving.current = false;
@@ -559,8 +560,15 @@ export function PolicyForm({
                 : 'Poliçeyi oluştur'}
             </Button>
             <Button asChild variant="outline">
-              <Link to={policy ? `/policies/${encodeURIComponent(policy.id)}` : '/policies'}>
-                Poliçelere dön
+              <Link
+                to={
+                  policy
+                    ? `/policies/${encodeURIComponent(policy.id)}`
+                    : (profileReturn?.to ?? '/policies')
+                }
+                state={policy ? location.state : profileReturn?.state}
+              >
+                {profileReturn ? 'Vazgeç' : 'Poliçelere dön'}
               </Link>
             </Button>
           </div>

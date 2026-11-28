@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { expectHistoricalMigrationBlob } from './support/migration-evidence';
 const checkpoint = 'd4c386b0e825e88394cd401036144562cd5b105d';
 const migration = '0020_local_authentication.sql';
 const files = readdirSync('db/migrations')
@@ -114,9 +115,7 @@ describe('0020 additive native D1 migration acceptance', () => {
       for (const n of readdirSync(dir).filter(
         (n) => /^\d{4}_/.test(n) && Number(n.slice(0, 4)) <= 19,
       )) {
-        const committed = spawnSync('git', ['show', `${checkpoint}:${dir}/${n}`]);
-        expect(committed.status).toBe(0);
-        expect(readFileSync(resolve(dir, n))).toEqual(committed.stdout);
+        expectHistoricalMigrationBlob(`${dir}/${n}`, checkpoint);
         count++;
       }
     expect(count).toBe(39);

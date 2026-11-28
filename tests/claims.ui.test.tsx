@@ -86,27 +86,33 @@ it('uses a required update note, preserves leading zero identifiers and verifies
   expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body)).fields.fileNumber).toBe('000/001');
   expect(fetcher.mock.calls[1]![0]).toBe('/api/claims/h1?verifyVersion=2');
 });
-it('retries exactly the frozen request after a lost response without creating another operation key', async () => {
-  let posts = 0;
-  const fetcher = vi.fn(async (_u: string, i?: RequestInit) => {
-    if (i?.method === 'POST') {
-      if (++posts === 1) throw Error('lost');
-      return reply({ claimId: 'h1', version: 2 });
-    }
-    return reply(updated);
-  });
-  vi.stubGlobal('fetch', fetcher);
-  const done = mount();
-  fill();
-  fireEvent.click(screen.getByRole('button', { name: 'Güncellemeyi kaydet' }));
-  const retry = await screen.findByRole('button', { name: 'Aynı kaydı güvenle yeniden dene' });
-  await waitFor(() => expect(retry.hasAttribute('disabled')).toBe(false));
-  fireEvent.click(retry);
-  await waitFor(() => expect(done).toHaveBeenCalledOnce());
-  const calls = fetcher.mock.calls.filter(([, i]) => i?.method === 'POST');
-  expect(calls[0]![1]?.body).toBe(calls[1]![1]?.body);
-  expect(calls[0]![1]?.headers).toEqual(calls[1]![1]?.headers);
-});
+it.each(['network error', '503 response'])(
+  'retries exactly the frozen request after %s without creating another operation key',
+  async (failure) => {
+    let posts = 0;
+    const fetcher = vi.fn(async (_u: string, i?: RequestInit) => {
+      if (i?.method === 'POST') {
+        if (++posts === 1) {
+          if (failure === '503 response') return reply(null, 503);
+          throw Error('connection lost');
+        }
+        return reply({ claimId: 'h1', version: 2 });
+      }
+      return reply(updated);
+    });
+    vi.stubGlobal('fetch', fetcher);
+    const done = mount();
+    fill();
+    fireEvent.click(screen.getByRole('button', { name: 'Güncellemeyi kaydet' }));
+    const retry = await screen.findByRole('button', { name: 'Aynı kaydı güvenle yeniden dene' });
+    await waitFor(() => expect(retry.hasAttribute('disabled')).toBe(false));
+    fireEvent.click(retry);
+    await waitFor(() => expect(done).toHaveBeenCalledOnce());
+    const calls = fetcher.mock.calls.filter(([, i]) => i?.method === 'POST');
+    expect(calls[0]![1]?.body).toBe(calls[1]![1]?.body);
+    expect(calls[0]![1]?.headers).toEqual(calls[1]![1]?.headers);
+  },
+);
 it.each(['missing proof', 'malformed history', 'wrong policy'] as const)(
   'retains an accepted operation and retries only its history read after %s',
   async (failure) => {
@@ -262,9 +268,9 @@ it('hides writes for read-only users and uses server-filtered records without in
       <ClaimsPage />
     </MemoryRouter>,
   );
-  await screen.findByRole('button', { name: 'Örnek Müşteri' });
+  await screen.findByRole('rowheader', { name: /Örnek Müşteri/ });
   expect(screen.queryByRole('button', { name: 'Yeni hasar kaydı' })).toBeNull();
-  expect(screen.getByText('Bu sayfada 1 dosya')).toBeTruthy();
+  expect(screen.getByRole('table', { name: 'Hasar dosyaları' })).toBeTruthy();
   fireEvent.change(screen.getByLabelText('Müşteri, dosya veya poliçe no ara'), {
     target: { value: 'Örnek' },
   });
@@ -306,18 +312,28 @@ it('preserves customer, policy, selected file and exact cursors on malformed lis
     </MemoryRouter>,
   );
   fireEvent.click(await screen.findByRole('button', { name: 'Listeyi yeniden yükle' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Örnek Müşteri' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Dosyayı aç' }));
+  expect(screen.queryByRole('form', { name: 'Hasar filtreleri' })).toBeNull();
   const retryDetail = await screen.findByRole('button', { name: 'Hasar dosyasını yeniden yükle' });
   expect(screen.queryByText('Başka dosya')).toBeNull();
   fireEvent.click(retryDetail);
   fireEvent.click(await screen.findByRole('button', { name: 'Önceki kayıtlar' }));
   const retryHistory = await screen.findByRole('button', { name: 'Hasar dosyasını yeniden yükle' });
-  expect(screen.getByRole('button', { name: 'Örnek Müşteri' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Hasar listesine dön' })).toBeTruthy();
   fireEvent.click(retryHistory);
   await screen.findByText('Hasar dosyası oluşturuldu.');
-  fireEvent.click(screen.getByRole('button', { name: 'Detayı kapat' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Durum veya not ekle' }));
+  const update = screen.getByRole('form', { name: 'Hasar kaydını güncelle' });
+  expect(update.querySelector('details')?.open).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
   await waitFor(() =>
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Örnek Müşteri' })),
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'Durum veya not ekle' }),
+    ),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Hasar listesine dön' }));
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Dosyayı aç' })),
   );
   expect(screen.getByRole('button', { name: 'İlk sayfa' })).toBeTruthy();
   const requests = fetcher.mock.calls.map(([path]) => path);
@@ -328,6 +344,7 @@ it('preserves customer, policy, selected file and exact cursors on malformed lis
   expect(requests.filter((path) => path.startsWith('/api/claims/h1'))).toEqual([
     '/api/claims/h1',
     '/api/claims/h1',
+    '/api/claims/h1?before=1',
     '/api/claims/h1?before=1',
     '/api/claims/h1?before=1',
   ]);

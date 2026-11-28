@@ -132,21 +132,26 @@ function workspace(quoteStatus = 200) {
   );
   return fetcher;
 }
-it('opens quotes on selection and preserves independently authorized communication/task sections when quote read is denied', async () => {
+function openOfferDocuments() {
+  const summary = screen.getByText('Teklif belgeleri ve önceki işlemler');
+  const details = summary.closest('details')!;
+  if (!details.open) {
+    details.open = true;
+    fireEvent(details, new Event('toggle'));
+  }
+}
+it('loads previous quotes on demand and preserves independently authorized communication/task sections when quote read is denied', async () => {
   const f = workspace(403);
   fireEvent.click(await screen.findByRole('button', { name: /Seçili Sentetik Müşteri/ }));
   openWorkspaceSections();
   await screen.findByText('Bağımsız izinli iletişim');
-  expect(f.mock.calls.filter(([u]) => /\/quotes(?:\?.*)?$/.test(u))).toHaveLength(1);
+  expect(f.mock.calls.filter(([u]) => /\/quotes(?:\?.*)?$/.test(u))).toHaveLength(0);
   openWorkspaceSection('Teklifler');
-  {
-    const read = screen.queryByRole('button', { name: 'Teklif geçmişini aç' });
-    if (read) fireEvent.click(read);
-  }
+  openOfferDocuments();
   await screen.findByText(/Teklif geçmişine erişilemiyor/);
   expect(screen.getByText('Bağımsız izinli iletişim')).toBeTruthy();
   openWorkspaceSection('Görev işlemleri');
-  fireEvent.click(screen.getByRole('button', { name: 'Yeni takip planını aç' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Yeni takip planla' }));
   expect(screen.getByLabelText('Yeni takip zamanı (İstanbul)')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Yeni teklif' })).toBeNull();
 });
@@ -159,10 +164,7 @@ it('preserves the communication draft, then pins an uncertain quote attempt thro
   fireEvent.change(screen.getByLabelText('Görüşme sonucu'), { target: { value: 'NOTE' } });
   fireEvent.change(screen.getByLabelText('İç not'), { target: { value: 'Silinmeyecek taslak' } });
   openWorkspaceSection('Teklifler');
-  {
-    const read = screen.queryByRole('button', { name: 'Teklif geçmişini aç' });
-    if (read) fireEvent.click(read);
-  }
+  openOfferDocuments();
   fireEvent.click(await screen.findByRole('button', { name: 'Yeni teklif' }));
   await screen.findByText(/İletişim\/görev taslağını açıkça kapatın/);
   expect(screen.queryByRole('form', { name: 'Yeni teklif formu' })).toBeNull();
@@ -170,23 +172,22 @@ it('preserves the communication draft, then pins an uncertain quote attempt thro
     'Silinmeyecek taslak',
   );
   openWorkspaceSection('İletişim');
-  fireEvent.click(screen.getByRole('button', { name: 'Formu kapat ve taslağı bırak' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Görüşmelere dön' }));
   openWorkspaceSection('Teklifler');
   fireEvent.click(screen.getByRole('button', { name: 'Yeni teklif' }));
   submit();
   await screen.findByRole('button', { name: 'Aynı teklif isteğini yeniden dene' });
-  for (const name of ['Listeyi yenile', 'Görev listesine dön']) {
-    fireEvent.click(screen.getByRole('button', { name }));
-    await screen.findByText(/Teklif işleminin belirsiz sonucu/);
-  }
+  expect(screen.queryByRole('button', { name: 'Listeyi yenile' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Görev listesine dön' }));
+  await screen.findByText('Listeye dönmeden önce teklif kaydının sonucunu kontrol edin.');
   expect(screen.queryByText(/Klasik çalışma alanı/)).toBeNull();
   expect(screen.getByRole('button', { name: 'Aynı teklif isteğini yeniden dene' })).toBeTruthy();
   expect(screen.queryByText('Hedefi değiştirmeden önce')).toBeNull();
   expect(f.mock.calls.filter(([, i]) => i?.method)).toHaveLength(1);
   openWorkspaceSection('Görev işlemleri');
-  expect(
-    screen.getByRole('button', { name: 'Yeni takip planını aç' }).closest('fieldset')?.disabled,
-  ).toBe(true);
+  expect(screen.getByRole('button', { name: 'Takibi tamamla' }).closest('fieldset')?.disabled).toBe(
+    true,
+  );
 });
 it('validates quote money exactly, preserves default expiry precision and rejects invalid dates/installments', () => {
   const initial = quoteDraft(defaults);
@@ -237,10 +238,7 @@ it('does not silently lose an unresolved quote through a sidebar link or browser
     fireEvent.click(await screen.findByRole('button', { name: /Seçili Sentetik Müşteri/ }));
     openWorkspaceSections();
     openWorkspaceSection('Teklifler');
-    {
-      const read = screen.queryByRole('button', { name: 'Teklif geçmişini aç' });
-      if (read) fireEvent.click(read);
-    }
+    openOfferDocuments();
     fireEvent.click(await screen.findByRole('button', { name: 'Yeni teklif' }));
     submit();
     await screen.findByRole('button', { name: 'Aynı teklif isteğini yeniden dene' });

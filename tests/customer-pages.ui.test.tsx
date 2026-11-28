@@ -52,6 +52,43 @@ it('opens only the selected customer in management without fetching the director
   expect(fetcher.mock.calls).toHaveLength(1);
   expect(fetcher).toHaveBeenCalledWith('/api/customers/a', expect.anything());
 });
+it('shows the active primary contact in the company profile summary with a direct call link', async () => {
+  const record = customer('a');
+  const contact = {
+    id: 'direct-contact',
+    agencyId: record.agencyId,
+    customerId: record.id,
+    firstName: 'Deneme',
+    lastName: 'İrtibat',
+    role: 'Poliçe sorumlusu',
+    email: null,
+    phone: '+90 (555) 010-02-03',
+    isPrimary: true,
+    status: 'ACTIVE',
+    version: 1,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  };
+  const company = {
+    ...record,
+    type: 'COMPANY',
+    phone: '+90 212 010 02 03',
+    contacts: [
+      contact,
+      { ...contact, id: 'inactive', firstName: 'Eski', isPrimary: false, status: 'INACTIVE' },
+    ],
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => (url === '/api/customers/a' ? reply(company) : reply(null, 403))),
+  );
+  profile();
+  const call = await screen.findByRole('link', { name: /Deneme İrtibat numarasını ara/ });
+  expect(call.getAttribute('href')).toBe('tel:+905550100203');
+  expect(screen.getByText('Poliçe sorumlusu')).toBeTruthy();
+  expect(screen.queryByText('Eski İrtibat')).toBeNull();
+  expect(screen.queryByRole('link', { name: company.phone })).toBeNull();
+});
 it('edits contact fields in a dialog and displays the confirmed email once', async () => {
   let current = customer('a');
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
@@ -138,7 +175,7 @@ it('retries the exact failed cursor and restarts filtering without old page reco
     '/api/customers?limit=20&include=coverage&cursor=next',
   ]);
   expect(screen.queryByRole('link', { name: 'Ahmet Müşteri' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Ara' }));
+  fireEvent.submit(screen.getByRole('form', { name: 'Müşteri filtreleri' }));
   await screen.findByRole('link', { name: 'Ahmet Müşteri' });
   expect(requests.at(-1)).toBe('/api/customers?limit=20&include=coverage');
 });
@@ -146,7 +183,81 @@ function HistoryBack() {
   const navigate = useNavigate();
   return <button onClick={() => void navigate(-1)}>Tarayıcı geri</button>;
 }
-it('fetches only the new customer query, and refreshes once when the same search is repeated', async () => {
+it('keeps one-page lists compact and places identifier search inside the filters', async () => {
+  const fetcher = vi.fn(async () =>
+    reply({ items: [customer('a')], nextCursor: null, hasMore: false }),
+  );
+  vi.stubGlobal('fetch', fetcher);
+  render(
+    <MemoryRouter>
+      <CustomerListPage />
+    </MemoryRouter>,
+  );
+  await screen.findByRole('link', { name: 'Ahmet Müşteri' });
+  expect(screen.queryByRole('navigation', { name: 'Müşteri listesi sayfaları' })).toBeNull();
+  expect(screen.queryByRole('link', { name: /TCKN|VKN/ })).toBeNull();
+  const filters = screen.getByText('Filtreler', { selector: 'summary' });
+  fireEvent.click(filters);
+  const identityTrigger = screen.getByRole('button', { name: 'Kimlik numarasıyla ara' });
+  fireEvent.click(identityTrigger);
+  expect(screen.getByLabelText('Numara türü')).toBeTruthy();
+  expect(screen.getByRole('dialog', { name: 'Kimlik numarasıyla ara' })).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Ahmet Müşteri' })).toBeTruthy();
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Kimlik aramasını kapat' }));
+  expect(screen.getByRole('link', { name: 'Ahmet Müşteri' })).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(identityTrigger));
+});
+it('returns from an identity result to the filtered list and clears the identity search', async () => {
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === '/api/auth/csrf-token') return reply({ token: 'synthetic-csrf' });
+    if (url === '/api/customers/search-sensitive') {
+      expect(init?.method).toBe('POST');
+      expect(JSON.parse(String(init?.body))).toEqual({
+        identityType: 'VKN',
+        identityValue: '0000000000',
+      });
+      return reply([customer('a')]);
+    }
+    if (url.startsWith('/api/customers?'))
+      return reply({ items: [customer('a')], nextCursor: null, hasMore: false });
+    if (url === '/api/customers/a') return reply(customer('a'));
+    return reply(null, 403);
+  });
+  vi.stubGlobal('fetch', fetcher);
+  render(
+    <MemoryRouter initialEntries={['/customers']}>
+      <WorkNavigationProvider>
+        <CustomerListContextProvider>
+          <Routes>
+            <Route path="/customers" element={<CustomerListPage />} />
+            <Route path="/customers/:customerId" element={<CustomerProfilePage />} />
+          </Routes>
+        </CustomerListContextProvider>
+      </WorkNavigationProvider>
+    </MemoryRouter>,
+  );
+  await screen.findByRole('link', { name: 'Ahmet Müşteri' });
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Müşteri ara' }), {
+    target: { value: 'Ahmet' },
+  });
+  await screen.findByRole('link', { name: 'Ahmet Müşteri' });
+  fireEvent.click(screen.getByRole('button', { name: 'Kimlik numarasıyla ara' }));
+  fireEvent.change(screen.getByLabelText('Numara türü'), { target: { value: 'VKN' } });
+  fireEvent.change(screen.getByLabelText('Kimlik numarası'), { target: { value: '0000000000' } });
+  fireEvent.click(screen.getByRole('button', { name: /^Ara$/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Profili aç' }));
+  fireEvent.click(await screen.findByRole('link', { name: 'Müşteri listesine dön' }));
+  const trigger = await screen.findByRole('button', { name: 'Kimlik numarasıyla ara' });
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+  expect(screen.getByRole<HTMLInputElement>('searchbox', { name: 'Müşteri ara' }).value).toBe(
+    'Ahmet',
+  );
+  fireEvent.click(trigger);
+  expect(screen.getByLabelText<HTMLInputElement>('Kimlik numarası').value).toBe('');
+  expect(screen.queryByRole('button', { name: 'Profili aç' })).toBeNull();
+});
+it('searches without submission and refreshes once when the same search is submitted', async () => {
   const fetcher = vi.fn(async (_url: string) =>
     reply({ items: [customer('a')], nextCursor: null, hasMore: false }),
   );
@@ -158,15 +269,47 @@ it('fetches only the new customer query, and refreshes once when the same search
   );
   await screen.findByRole('link', { name: 'Ahmet Müşteri' });
   fireEvent.change(screen.getByLabelText('Müşteri ara'), { target: { value: 'İpek Şahin' } });
-  const search = screen.getByRole('button', { name: 'Ara' });
-  fireEvent.click(search);
+  expect(screen.queryByRole('link', { name: 'Ahmet Müşteri' })).toBeNull();
   await screen.findByRole('link', { name: 'Ahmet Müşteri' });
   expect(fetcher).toHaveBeenCalledTimes(2);
   const target = fetcher.mock.calls[1]![0];
   expect(new URLSearchParams(target.split('?')[1]).get('search')).toBe('İpek Şahin');
-  fireEvent.click(search);
+  fireEvent.submit(screen.getByRole('form', { name: 'Müşteri filtreleri' }));
   await screen.findByRole('link', { name: 'Ahmet Müşteri' });
   expect(fetcher.mock.calls.slice(1).map(([url]) => url)).toEqual([target, target]);
+});
+it('discards a superseded search response even if fetch ignores the abort signal', async () => {
+  let resolveOld!: (response: Response) => void;
+  let oldSignal: AbortSignal | null | undefined;
+  const page = (customerId: string) =>
+    reply({ items: [customer(customerId)], nextCursor: null, hasMore: false });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const term = new URL(url, 'https://panel.example.test').searchParams.get('search');
+      if (term === 'İpek') {
+        oldSignal = init?.signal;
+        return new Promise<Response>((resolve) => {
+          resolveOld = resolve;
+        });
+      }
+      return page(term === 'Işıl' ? 'b' : 'a');
+    }),
+  );
+  render(
+    <MemoryRouter>
+      <CustomerListPage />
+    </MemoryRouter>,
+  );
+  await screen.findByRole('link', { name: 'Ahmet Müşteri' });
+  const search = screen.getByLabelText('Müşteri ara');
+  fireEvent.change(search, { target: { value: 'İpek' } });
+  await waitFor(() => expect(resolveOld).toBeTypeOf('function'));
+  fireEvent.change(search, { target: { value: 'Işıl' } });
+  await screen.findByRole('link', { name: 'Ayşe Müşteri' });
+  await act(async () => resolveOld(page('a')));
+  expect(oldSignal?.aborted).toBe(true);
+  expect(screen.queryByRole('link', { name: 'Ahmet Müşteri' })).toBeNull();
 });
 it('restores the filtered second page and the exact profile link through both return paths', async () => {
   const requests: string[] = [];
@@ -203,21 +346,22 @@ it('restores the filtered second page and the exact profile link through both re
     </MemoryRouter>,
   );
   await screen.findByRole('link', { name: 'Ahmet Müşteri' });
+  fireEvent.click(screen.getByText('Filtreler', { selector: 'summary' }));
   fireEvent.focus(screen.getByLabelText('Referans kişi'));
   await screen.findByRole('option', { name: 'Abdurrahman' });
   fireEvent.change(screen.getByLabelText('Referans kişi'), { target: { value: 'm1' } });
   fireEvent.change(screen.getByLabelText('Müşteri ara'), { target: { value: 'Müşteri' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Ara' }));
+  fireEvent.submit(screen.getByRole('form', { name: 'Müşteri filtreleri' }));
   await screen.findByRole('link', { name: 'Ahmet Müşteri' });
   fireEvent.click(screen.getByRole('button', { name: 'Sonraki sayfa' }));
-  const action = () => screen.getByRole('link', { name: 'Ayşe Müşteri profilini aç' });
-  await screen.findByRole('link', { name: 'Ayşe Müşteri profilini aç' });
+  const action = () => screen.getByRole('link', { name: 'Ayşe Müşteri' });
+  await screen.findByRole('link', { name: 'Ayşe Müşteri' });
   vi.stubGlobal('scrollY', 160);
   fireEvent.click(action());
   await screen.findByRole('heading', { name: 'Ayşe Müşteri' });
   vi.stubGlobal('scrollY', 0);
   fireEvent.click(screen.getByRole('link', { name: 'Müşteri listesine dön' }));
-  await screen.findByRole('link', { name: 'Ayşe Müşteri profilini aç' });
+  await screen.findByRole('link', { name: 'Ayşe Müşteri' });
   await waitFor(() => expect(document.activeElement).toBe(action()));
   expect(scroll).toHaveBeenCalledWith(0, 160);
   expect(screen.getByLabelText('Müşteri ara').getAttribute('value')).toBe('Müşteri');
@@ -246,7 +390,7 @@ it('shows empty and permission-denied lists without reflecting server diagnostic
   );
   await screen.findByRole('heading', { name: 'Müşteri bulunamadı' });
   fetcher.mockImplementation(async () => reply(null, 403));
-  fireEvent.click(screen.getByRole('button', { name: 'Ara' }));
+  fireEvent.submit(screen.getByRole('form', { name: 'Müşteri filtreleri' }));
   await screen.findByRole('heading', { name: 'Erişim izni gerekli' });
   expect(screen.queryByText('unsafe SQL diagnostic')).toBeNull();
 });
@@ -264,7 +408,7 @@ it.each([401, 403])(
     );
     await screen.findByRole('link', { name: 'Ahmet Müşteri' });
     fetcher.mockImplementation(async () => reply(null, status));
-    fireEvent.click(screen.getByRole('button', { name: 'Ara' }));
+    fireEvent.submit(screen.getByRole('form', { name: 'Müşteri filtreleri' }));
     await screen.findByRole('heading', {
       name: status === 403 ? 'Erişim izni gerekli' : 'Müşteriler yüklenemedi',
     });
@@ -290,12 +434,25 @@ it('uses the same notes mutation key/body on an uncertain write in the full-page
             ? reply(null, 503)
             : reply(note, 201)
           : reply({ items: [note], nextCursor: null, canCreate: true })
-        : reply(customer('a')),
+        : url.endsWith('/history')
+          ? reply({
+              items: [
+                {
+                  kind: 'NOTE',
+                  id: note.id,
+                  occurredAt: note.createdAt,
+                  content: note.content,
+                  label: note.authorName,
+                },
+              ],
+              nextCursor: null,
+            })
+          : reply(customer('a')),
   );
   vi.stubGlobal('fetch', fetcher);
   profile();
-  fireEvent.click(await screen.findByRole('link', { name: 'Müşteri notları' }));
-  await screen.findByText('Kaydeden: Tarihsel Ayşe');
+  fireEvent.click(await screen.findByRole('link', { name: 'Not ekle' }));
+  await screen.findByText('Tarihsel Ayşe');
   expect(screen.getByText('15 Eki 2026 00:30')).toBeTruthy();
   fireEvent.change(screen.getByLabelText('Yeni müşteri notu'), { target: { value: note.content } });
   fireEvent.click(screen.getByRole('button', { name: 'Notu kaydet' }));
@@ -327,9 +484,10 @@ it('shows bounded server-paged customers with profile links and server search/ty
   expect((await screen.findByRole('link', { name: 'Ahmet Müşteri' })).getAttribute('href')).toBe(
     '/customers/a',
   );
+  fireEvent.click(screen.getByText('Filtreler', { selector: 'summary' }));
   fireEvent.change(screen.getByLabelText('Müşteri türü'), { target: { value: 'COMPANY' } });
   fireEvent.change(screen.getByLabelText('Müşteri ara'), { target: { value: 'Deniz' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Ara' }));
+  fireEvent.submit(screen.getByRole('form', { name: 'Müşteri filtreleri' }));
   await screen.findByRole('link', { name: 'Ahmet Müşteri' });
   expect(requests.at(-1)).toContain('search=Deniz');
   expect(requests.at(-1)).toContain('type=COMPANY');

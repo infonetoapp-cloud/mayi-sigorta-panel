@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type {
   ApiResponse,
   PolicyDetailDto,
@@ -12,6 +12,7 @@ import { readPolicyDetail } from './policy-read-schemas';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
+import { RecordEditorLayout } from '../../components/layout/RecordEditorLayout';
 import { policyDate, policyMoney, PolicyReadNotice } from './policy-display';
 import { parseMoneyInput, MONEY_INPUT_HELP } from '../../lib/monetary';
 type Kind = 'amendments' | 'external-references';
@@ -60,10 +61,10 @@ export function PolicyAppendSection({
   const url = `/api/policies/${encodeURIComponent(policy.id)}/${kind}`;
   const initial = useCustomerResource<Row[]>(url),
     isAmendment = kind === 'amendments';
-  const title = isAmendment ? 'Zeyiller' : 'Dış referanslar',
-    addLabel = isAmendment ? 'Zeyil ekle' : 'Dış referans ekle',
-    saveLabel = isAmendment ? 'Zeyili kaydet' : 'Referansı kaydet',
-    successLabel = isAmendment ? 'Zeyil eklendi.' : 'Dış referans eklendi.';
+  const title = isAmendment ? 'Zeyiller (poliçe değişiklikleri)' : 'Harici kayıt numaraları',
+    addLabel = isAmendment ? 'Zeyil ekle' : 'Harici kayıt numarası ekle',
+    saveLabel = isAmendment ? 'Zeyili kaydet' : 'Kayıt numarasını kaydet',
+    successLabel = isAmendment ? 'Zeyil eklendi.' : 'Harici kayıt numarası eklendi.';
   const [draft, setDraft] = useState<Draft>(empty),
     [errors, setErrors] = useState<Partial<Draft>>({}),
     [open, setOpen] = useState(false),
@@ -77,6 +78,9 @@ export function PolicyAppendSection({
   const [pending, setPending] = useState<Attempt | null>(null),
     [error, setError] = useState(''),
     [success, setSuccess] = useState('');
+  const editorId = useId();
+  const addButton = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
   const epoch = useRef(0),
     saving = useRef(false),
     readers = useRef(new Set<AbortController>()),
@@ -91,8 +95,14 @@ export function PolicyAppendSection({
     [],
   );
   useEffect(() => {
-    if (open) heading.current?.focus();
-  }, [open]);
+    if (open && !returnFocus.current) {
+      heading.current?.focus();
+      returnFocus.current = true;
+    } else if (!open && !busy && returnFocus.current) {
+      addButton.current?.focus();
+      returnFocus.current = false;
+    }
+  }, [open, busy]);
   const rows = snapshot?.rows ?? initial.data,
     current = snapshot?.policy ?? policy,
     archived = policy.archivedAt != null || current.archivedAt != null;
@@ -243,7 +253,7 @@ export function PolicyAppendSection({
     let payload: Record<string, unknown>;
     if (isAmendment) {
       if (!v.externalReference || v.externalReference.length > 200)
-        invalid.externalReference = 'Dış zeyil referansı zorunludur; en fazla 200 karakter.';
+        invalid.externalReference = 'Zeyil numarası zorunludur (en fazla 200 karakter).';
       if (!validDate(v.effectiveDate)) invalid.effectiveDate = 'Geçerli YYYY-MM-DD tarihi girin.';
       if (!v.description || v.description.length > 2000)
         invalid.description = 'Açıklama zorunludur; en fazla 2000 karakter.';
@@ -271,9 +281,9 @@ export function PolicyAppendSection({
       };
     } else {
       if (!v.sourceNamespace || v.sourceNamespace.length > 100)
-        invalid.sourceNamespace = 'Kaynak ad alanı zorunludur; en fazla 100 karakter.';
+        invalid.sourceNamespace = 'Kaynak adı zorunludur (en fazla 100 karakter).';
       if (!v.externalKey || v.externalKey.length > 200)
-        invalid.externalKey = 'Dış anahtar zorunludur; en fazla 200 karakter.';
+        invalid.externalKey = 'O sistemdeki kayıt numarası zorunludur (en fazla 200 karakter).';
       payload = { sourceNamespace: v.sourceNamespace, externalKey: v.externalKey };
     }
     setErrors(invalid);
@@ -287,9 +297,7 @@ export function PolicyAppendSection({
           row.externalKey === v.externalKey,
       )
     ) {
-      setError(
-        'Bu kaynak ve dış anahtar güncel listede zaten mevcut. İkinci kayıt gönderilmedi; taslağı düzeltin veya vazgeçin.',
-      );
+      setError('Bu kaynak ve kayıt numarası listede zaten var. Numarayı düzeltin veya vazgeçin.');
       return;
     }
     void send({
@@ -337,11 +345,25 @@ export function PolicyAppendSection({
   const preview = draft.premiumDifference.trim()
     ? signedMinor(draft.premiumDifference.trim())
     : null;
+  function closeEditor() {
+    setOpen(false);
+    setDraft(empty);
+    setComparison(null);
+    setNeedsComparison(false);
+    setError('');
+  }
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{title}</CardTitle>
-      </CardHeader>
+    <Card className={open && !hidden ? 'policy-editor-workspace' : undefined}>
+      {!open && (
+        <CardHeader>
+          <CardTitle>{title}</CardTitle>
+          <p className="customer-legacy-hint">
+            {isAmendment
+              ? 'Poliçe kesildikten sonra yapılan değişiklikleri burada saklayın.'
+              : 'Poliçeyi başka bir sistemde de bulabilmek için sistemin adını ve oradaki kayıt numarasını yazın.'}
+          </p>
+        </CardHeader>
+      )}
       <CardContent>
         <PolicyReadNotice
           loading={!snapshot && initial.loading}
@@ -371,6 +393,7 @@ export function PolicyAppendSection({
           <>
             {!archived && !open && (
               <Button
+                ref={addButton}
                 disabled={locked}
                 onClick={() => {
                   setOpen(true);
@@ -386,84 +409,84 @@ export function PolicyAppendSection({
               </Button>
             )}
             {open && (
-              <form
-                className="policy-contract-form customer-edit-form"
-                aria-label={isAmendment ? 'Yeni zeyil formu' : 'Yeni dış referans formu'}
-                noValidate
-                onSubmit={submit}
+              <RecordEditorLayout
+                id={editorId}
+                title={addLabel}
+                titleRef={heading}
+                back={isAmendment ? 'Zeyillere dön' : 'Harici kayıt numaralarına dön'}
+                onBack={closeEditor}
+                locked={busy || !!pending || needsRead}
+                context={
+                  <p>
+                    {current.policyNumber} · {current.insurer.name}
+                  </p>
+                }
               >
-                <h3 ref={heading} tabIndex={-1}>
-                  {addLabel}
-                </h3>
-                <fieldset disabled={locked}>
-                  <div className="customer-form-grid">
-                    {isAmendment ? (
-                      <>
-                        {field('externalReference', 'Dış zeyil referansı', 'text', 200)}
-                        {field('effectiveDate', 'Geçerlilik tarihi', 'date')}
-                        {field('description', 'Açıklama', 'text', 2000)}
-                        {field('premiumDifference', 'Prim farkı')}
-                        {field('currency', 'ISO para birimi', 'text', 3)}
-                      </>
-                    ) : (
-                      <>
-                        {field('sourceNamespace', 'Kaynak ad alanı', 'text', 100)}
-                        {field('externalKey', 'Dış anahtar', 'text', 200)}
-                      </>
-                    )}
+                <form
+                  className="policy-contract-form policy-append-form"
+                  aria-label={isAmendment ? 'Yeni zeyil formu' : 'Yeni harici kayıt numarası formu'}
+                  noValidate
+                  onSubmit={submit}
+                >
+                  <fieldset disabled={locked}>
+                    <div className="customer-form-grid">
+                      {isAmendment ? (
+                        <>
+                          {field('externalReference', 'Zeyil numarası', 'text', 200)}
+                          {field('effectiveDate', 'Geçerlilik tarihi', 'date')}
+                          {field('premiumDifference', 'Prim farkı')}
+                          {field('currency', 'Para birimi (ör. TRY)', 'text', 3)}
+                          <div className="policy-append-description">
+                            {field('description', 'Açıklama', 'text', 2000)}
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          {field('sourceNamespace', 'Kaynak adı', 'text', 100)}
+                          {field('externalKey', 'O sistemdeki kayıt numarası', 'text', 200)}
+                        </>
+                      )}
+                    </div>
+                  </fieldset>
+                  {isAmendment ? (
+                    <p className="customer-legacy-hint">
+                      Prim değiştiyse farkı ve para birimini girin. Ör. 250,50 veya -250,50.{' '}
+                      {preview !== null && draft.currency
+                        ? `Önizleme: ${policyMoney(Number(preview), draft.currency)}`
+                        : ''}
+                    </p>
+                  ) : null}
+                  {comparison && (
+                    <aside className="company-contact-comparison" role="status">
+                      <strong>Karşılaştırılan poliçe sürümü: {comparison.policy.version}</strong>
+                      <p>
+                        Güncel listedeki kayıtları taslağınızla karşılaştırın. Aynı referans varsa
+                        yeniden eklemeyin; yeni işlem için açıkça onaylayın.
+                      </p>
+                      <p>
+                        {isAmendment
+                          ? `${draft.externalReference} · ${draft.effectiveDate} · ${draft.description}`
+                          : `${draft.sourceNamespace} · ${draft.externalKey}`}
+                      </p>
+                    </aside>
+                  )}
+                  <div className="customer-form-actions record-editor-actions">
+                    <Button type="submit" disabled={locked}>
+                      {comparison ? 'Karşılaştırdım, kaydet' : saveLabel}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      disabled={busy || !!pending || needsRead}
+                      onClick={closeEditor}
+                    >
+                      Vazgeç
+                    </Button>
                   </div>
-                </fieldset>
-                {isAmendment ? (
-                  <p className="customer-legacy-hint">
-                    Prim farkı isteğe bağlıdır; para birimiyle birlikte girin. Noktalı ondalık
-                    kullanın: 12.34, -0.50 veya 0; binlik ayırıcı/başta + işareti yok. Bu kayıt yeni
-                    dönem, yenileme veya iptal değildir; poliçenin özgün brüt primini değiştirmez.{' '}
-                    {preview !== null && draft.currency
-                      ? `Önizleme: ${policyMoney(Number(preview), draft.currency)}`
-                      : ''}
-                  </p>
-                ) : (
-                  <p className="customer-legacy-hint">
-                    Yalnız dış kaynak kimliği kaydedilir; dış sistemlerle otomatik senkronizasyon
-                    yapılmaz.
-                  </p>
-                )}
-                {comparison && (
-                  <aside className="company-contact-comparison" role="status">
-                    <strong>Karşılaştırılan poliçe sürümü: {comparison.policy.version}</strong>
-                    <p>
-                      Güncel listedeki kayıtları taslağınızla karşılaştırın. Aynı referans varsa
-                      yeniden eklemeyin; yeni işlem için açıkça onaylayın.
-                    </p>
-                    <p>
-                      {isAmendment
-                        ? `${draft.externalReference} · ${draft.effectiveDate} · ${draft.description}`
-                        : `${draft.sourceNamespace} · ${draft.externalKey}`}
-                    </p>
-                  </aside>
-                )}
-                <div className="customer-form-actions">
-                  <Button type="submit" disabled={locked}>
-                    {comparison ? 'Karşılaştırdım, kaydet' : saveLabel}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    disabled={busy || !!pending || needsRead}
-                    onClick={() => {
-                      setOpen(false);
-                      setDraft(empty);
-                      setComparison(null);
-                      setNeedsComparison(false);
-                      setError('');
-                    }}
-                  >
-                    Vazgeç
-                  </Button>
-                </div>
-              </form>
+                </form>
+              </RecordEditorLayout>
             )}
-            {rows && !rows.length && <p>Bu bölümde kayıt bulunmuyor.</p>}
-            <ul className="customer-related-list">
+            {(!open || comparison) && rows && !rows.length && <p>Bu bölümde kayıt bulunmuyor.</p>}
+            <ul className="customer-related-list" hidden={open && !comparison}>
               {rows?.map((row) => (
                 <li key={row.id}>
                   {'effectiveDate' in row ? (

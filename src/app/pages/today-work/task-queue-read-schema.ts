@@ -6,6 +6,23 @@ const id = z.string().min(1);
 const nullableText = z.string().nullable();
 const timestamp = z.iso.datetime({ offset: true });
 const version = z.number().int().positive();
+const primaryContact = z
+  .object({ displayName: id, role: nullableText, phone: nullableText })
+  .optional();
+export function renewalFollowupContextFor(renewalId: string) {
+  return z
+    .object({
+      renewalId: id,
+      taskId: id,
+      taskVersion: version,
+      renewalVersion: version,
+      dueAt: timestamp.optional(),
+      needsReassignment: z.boolean().optional(),
+      primaryContact,
+    })
+    .refine((task) => task.renewalId === renewalId)
+    .nullable();
+}
 const common = {
   taskId: id,
   customerId: id,
@@ -31,6 +48,7 @@ const row = z.union([
     renewalId: id,
     customerEmail: nullableText,
     customerPhone: nullableText,
+    primaryContact,
     policyId: id.nullable(),
     policyNumber: nullableText,
     policyEndDate: nullableText,
@@ -43,7 +61,7 @@ const row = z.union([
   }),
 ]);
 
-const timezone = z
+export const workTimezone = z
   .string()
   .min(1)
   .refine((value) => {
@@ -65,7 +83,7 @@ export const taskQueueReadSchema = z
     canSeeUnassigned: z.boolean(),
     canSeeReassignment: z.boolean().optional(),
     canAssign: z.boolean(),
-    timezone,
+    timezone: workTimezone,
     todayLocalDate: z.iso.date(),
     now: timestamp,
   })

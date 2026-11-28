@@ -67,10 +67,12 @@ it('shows compact real types and exact count in a customer row without per-row p
   expect(within(row).getByText('+1')).toBeTruthy();
   expect(fetcher.mock.calls).toHaveLength(1);
 });
-it('shows linked named policies in the profile policy section', async () => {
+it('shows coverage counts without repeating policy links in the policy section', async () => {
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (url: string) => reply(url.endsWith('/coverage') ? coverage : profileFixture(url))),
+    vi.fn(async (url: string) =>
+      reply(url.endsWith('/coverage?types=all') ? coverage : profileFixture(url)),
+    ),
   );
   render(
     <MemoryRouter initialEntries={['/customers/a']}>
@@ -82,11 +84,7 @@ it('shows linked named policies in the profile policy section', async () => {
   fireEvent.click(await screen.findByRole('link', { name: 'Poliçeler ve yenilemeler' }));
   const summary = await screen.findByRole('region', { name: 'Sigorta özeti' });
   expect(await within(summary).findByText('25 yürürlükte poliçe')).toBeTruthy();
-  expect(
-    within(summary)
-      .getByRole('link', { name: /Kasko Ürünü.*Sentetik Sigorta.*SENTETIK-1/ })
-      .getAttribute('href'),
-  ).toBe('/policies/p-1');
+  expect(within(summary).queryByRole('link', { name: /SENTETIK-1/ })).toBeNull();
   expect(within(summary).getByText(/Süresi dolmuş: 2/)).toBeTruthy();
 });
 function SeedReturnContext() {
@@ -115,7 +113,9 @@ it.each([false, true])(
     };
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (url: string) => reply(url.endsWith('/coverage') ? value : profileFixture(url))),
+      vi.fn(async (url: string) =>
+        reply(url.endsWith('/coverage?types=all') ? value : profileFixture(url)),
+      ),
     );
     render(
       <MemoryRouter initialEntries={['/customers/a?section=policies']}>
@@ -137,7 +137,7 @@ it.each([false, true])(
 it('does not label a failed summary as zero coverage and retries only its read', async () => {
   let calls = 0;
   const fetcher = vi.fn(async (url: string) =>
-    url.endsWith('/coverage')
+    url.endsWith('/coverage?types=all')
       ? ++calls === 1
         ? reply(null, 503)
         : reply(coverage)
@@ -163,10 +163,12 @@ it('never renders a late coverage summary for a previously selected customer', a
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) =>
-      url === '/api/customers/a/coverage'
+      url === '/api/customers/a/coverage?types=all'
         ? pending
         : reply(
-            url.endsWith('/coverage') ? { ...coverage, activePolicyCount: 1 } : profileFixture(url),
+            url.endsWith('/coverage?types=all')
+              ? { ...coverage, activePolicyCount: 1 }
+              : profileFixture(url),
           ),
     ),
   );
@@ -201,7 +203,7 @@ it('keeps the Phase1 Task return through complete related policy pagination', as
             }
           : url.includes('/renewals')
             ? { items: [], nextCursor: null }
-            : url.endsWith('/coverage')
+            : url.endsWith('/coverage?types=all')
               ? coverage
               : customer,
       ),
@@ -255,7 +257,7 @@ it('contains malformed successful reads in each section and retries the exact pa
       });
     if (url.includes('/renewals'))
       return reply({ items: broken ? null : [renewal], nextCursor: null });
-    if (url.endsWith('/coverage'))
+    if (url.endsWith('/coverage?types=all'))
       return reply(broken ? { ...coverage, policies: [null] } : coverage);
     return reply(customer);
   });
@@ -275,16 +277,16 @@ it('contains malformed successful reads in each section and retries the exact pa
   const policyRetry = await screen.findByRole('button', { name: 'Poliçeleri yeniden dene' });
   const renewalsRetry = await screen.findByRole('button', { name: 'Yenilemeleri yeniden dene' });
   const coverageRetry = await screen.findByRole('button', { name: 'Poliçe özetini yeniden dene' });
-  expect(screen.queryByRole('link', { name: 'RELATED-1' })).toBeNull();
+  expect(screen.queryByRole('link', { name: /RELATED-1/ })).toBeNull();
   expect(screen.queryByText('Görüntülenebilir yenileme bulunamadı.')).toBeNull();
 
   broken = false;
   fireEvent.click(policyRetry);
-  await screen.findByRole('link', { name: 'RELATED-1' });
-  expect(screen.getByText(/Tarih kontrolü gerekiyor/)).toBeTruthy();
+  await screen.findByRole('link', { name: /RELATED-1/ });
+  expect(screen.getAllByText(/Tarih kontrolü gerekiyor/).length).toBeGreaterThan(0);
   expect(fetcher.mock.calls.filter(([url]) => url.includes('/renewals'))).toHaveLength(1);
   fireEvent.click(renewalsRetry);
-  await screen.findByRole('link', { name: 'RENEWAL-1' });
+  await screen.findByRole('link', { name: /RENEWAL-1/ });
   fireEvent.click(coverageRetry);
   await screen.findByText('25 yürürlükte poliçe');
   const reads = fetcher.mock.calls.map(([url]) => url);
@@ -296,10 +298,10 @@ it('contains malformed successful reads in each section and retries the exact pa
     '/api/customers/a/renewals?cursor=renewal-page',
     '/api/customers/a/renewals?cursor=renewal-page',
   ]);
-  expect(reads.filter((url) => url.endsWith('/coverage'))).toHaveLength(2);
+  expect(reads.filter((url) => url.endsWith('/coverage?types=all'))).toHaveLength(2);
   fireEvent.click(screen.getByRole('button', { name: 'Sonraki poliçeler' }));
-  await screen.findByRole('link', { name: 'RELATED-1' });
-  expect(screen.getByRole('link', { name: 'RENEWAL-1' })).toBeTruthy();
+  await screen.findByRole('link', { name: /RELATED-1/ });
+  expect(screen.getByRole('link', { name: /RENEWAL-1/ })).toBeTruthy();
   expect(fetcher.mock.calls.filter(([url]) => url.includes('/renewals'))).toHaveLength(2);
   expect(fetcher.mock.calls.every(([, request]) => !request?.method)).toBe(true);
 });
@@ -308,7 +310,7 @@ it('restores private search, customer filter and cursor after returning from a p
     reply(
       url.includes('/api/customers?')
         ? { items: [customer], nextCursor: 'second', hasMore: true }
-        : url.endsWith('/coverage')
+        : url.endsWith('/coverage?types=all')
           ? coverage
           : customer,
     ),
@@ -330,11 +332,12 @@ it('restores private search, customer filter and cursor after returning from a p
   fireEvent.change(await screen.findByLabelText('Müşteri ara'), {
     target: { value: 'sentetik@example.invalid' },
   });
+  fireEvent.click(screen.getByText('Filtreler', { selector: 'summary' }));
   fireEvent.change(screen.getByLabelText('Müşteri türü'), { target: { value: 'INDIVIDUAL' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Ara' }));
+  fireEvent.submit(screen.getByRole('form', { name: 'Müşteri filtreleri' }));
   await screen.findByRole('link', { name: 'Sentetik müşteri' });
   fireEvent.click(screen.getByRole('button', { name: 'Sonraki sayfa' }));
-  await screen.findByText('Sayfa 2 · Her sayfada en fazla 20 kayıt');
+  await screen.findByText('2. sayfa');
   fireEvent.click(await screen.findByRole('link', { name: 'Sentetik müşteri' }));
   await screen.findByRole('heading', { name: 'Sentetik müşteri' });
   fireEvent.click(screen.getByRole('link', { name: 'Müşteri listesine dön' }));
@@ -344,7 +347,7 @@ it('restores private search, customer filter and cursor after returning from a p
   expect((screen.getByLabelText('Müşteri türü') as unknown as HTMLSelectElement).value).toBe(
     'INDIVIDUAL',
   );
-  await screen.findByText('Sayfa 2 · Her sayfada en fazla 20 kayıt');
+  await screen.findByText('2. sayfa');
   expect(
     fetcher.mock.calls.filter(([url]) => url.includes('/api/customers?')).at(-1)?.[0],
   ).toContain('cursor=second');

@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { FilePenLine } from 'lucide-react';
 
 /** Native top-layer decision: does not unmount the underlying draft or alter its request. */
 export function NavigationDecision({
@@ -25,6 +26,9 @@ export function NavigationDecision({
         onStay();
       }}
     >
+      <span className="navigation-decision-icon" aria-hidden="true">
+        <FilePenLine size={24} />
+      </span>
       {children}
     </dialog>
   );

@@ -5,11 +5,32 @@ import { createAuthorizationEvaluator } from '../auth/authorization';
 import { createApplicationIdentityResolver, IdentityResolutionError } from '../auth/identity';
 import { SessionVerificationError } from '../auth/errors';
 import { createLocalSessionVerifier, parseLocalSessionConfig } from '../auth/session';
-import { monitorStatus, OPERATIONAL_FRESHNESS_MS, type Decision } from '../backup-monitor/evidence';
+import { dailyBackupReadiness, type Decision } from '../backup-monitor/evidence';
 import { readPublishedBackupObservation } from '../backup-monitor/status-reader';
 
 const expectedMigrations = journal.entries.map(({ tag }) => `${tag}.sql`);
 export const OPS_READINESS_PATH = '/api/ops/readiness';
+
+async function readDocumentWork(db: D1Database, agencyId: string) {
+  return db
+    .prepare(
+      `WITH agency(id) AS (VALUES (?)), clock(now, cutoff) AS (
+       SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now'), strftime('%Y-%m-%dT%H:%M:%fZ','now','-15 minutes')
+     ) SELECT
+       COALESCE(MAX(j.status IN ('QUEUED','RETRY_WAIT','RUNNING')),0) AS pending,
+       COALESCE(MAX(j.status='DEAD'
+         OR (j.status IN ('QUEUED','RETRY_WAIT') AND j.available_at<clock.cutoff)
+         OR (j.status='RUNNING' AND j.lease_expires_at<=clock.now)),0) AS attention,
+       (SELECT MAX(r.completed_at) FROM background_job_runs r
+        JOIN background_jobs done ON done.agency_id=r.agency_id AND done.id=r.job_id
+        WHERE r.agency_id=(SELECT id FROM agency) AND r.status='SUCCEEDED'
+          AND done.job_type IN ('DOCUMENT_BACKUP','DOCUMENT_RECONCILE')) AS latest
+     FROM background_jobs j CROSS JOIN clock
+     WHERE j.agency_id=(SELECT id FROM agency) AND j.job_type IN ('DOCUMENT_BACKUP','DOCUMENT_RECONCILE')`,
+    )
+    .bind(agencyId)
+    .first<{ pending: 0 | 1; attention: 0 | 1; latest: string | null }>();
+}
 
 async function probe<T>(read: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const controller = new AbortController();
@@ -84,29 +105,19 @@ export function registerOpsReadiness(app: Hono<{ Bindings: Env }>, deps: AppDepe
       probe(() =>
         db
           .prepare(
-            'SELECT 1 AS pending FROM renewal_generation_cursors WHERE agency_id=? AND continuation_json IS NOT NULL',
+            `SELECT continuation_json IS NOT NULL AS pending, last_successful_local_date
+             FROM renewal_generation_cursors WHERE agency_id=?`,
           )
           .bind(agencyId)
-          .first<number>('pending'),
+          .first<{ pending: number; last_successful_local_date: string | null }>(),
       ),
       probe((signal) =>
         deps.readBackupObservation
           ? deps.readBackupObservation(signal)
-          : readPublishedBackupObservation(c.env.OPS_BACKUP_STATUS, signal),
+          : readPublishedBackupObservation(c.env.OPS_BACKUP_STATUS),
       ),
       probe(async () =>
-        documentWorkerEnabled || documentScheduleEnabled
-          ? db
-              .prepare(
-                `SELECT MAX(r.completed_at) AS latest
-               FROM background_job_runs r
-               JOIN background_jobs j ON j.agency_id=r.agency_id AND j.id=r.job_id
-               WHERE r.agency_id=? AND r.status='SUCCEEDED'
-                 AND j.job_type IN ('DOCUMENT_BACKUP','DOCUMENT_RECONCILE')`,
-              )
-              .bind(agencyId)
-              .first<string>('latest')
-          : null,
+        documentWorkerEnabled || documentScheduleEnabled ? readDocumentWork(db, agencyId) : null,
       ),
     ] as const);
     const now = Date.now();
@@ -120,11 +131,17 @@ export function registerOpsReadiness(app: Hono<{ Bindings: Env }>, deps: AppDepe
           ? 'OK'
           : 'MISMATCH';
     const renewals =
-      renewalRead.status === 'rejected' ? 'UNKNOWN' : renewalRead.value === 1 ? 'PENDING' : 'IDLE';
+      renewalRead.status === 'rejected'
+        ? 'UNKNOWN'
+        : renewalRead.value?.pending === 1
+          ? 'PENDING'
+          : 'IDLE';
+    const renewalLastCompletedDate =
+      renewalRead.status === 'fulfilled'
+        ? (renewalRead.value?.last_successful_local_date ?? null)
+        : null;
     const evidence: Decision | null = backupRead.status === 'fulfilled' ? backupRead.value : null;
-    const observed = monitorStatus(evidence, now, OPERATIONAL_FRESHNESS_MS);
-    const backup =
-      observed === 'HEALTHY' ? 'OK' : observed === 'BACKUP_STALE' ? 'STALE' : 'UNKNOWN';
+    const { status: backup, nextScheduledAt } = dailyBackupReadiness(evidence, now);
     const exportAt = evidence?.exportAt;
     const backupAgeMinutes =
       backup !== 'UNKNOWN' &&
@@ -134,13 +151,24 @@ export function registerOpsReadiness(app: Hono<{ Bindings: Env }>, deps: AppDepe
       exportAt <= now
         ? Math.floor((now - exportAt) / 60_000)
         : null;
-    const documentJobs = documentWorkerEnabled || documentScheduleEnabled ? 'UNKNOWN' : 'INACTIVE';
+    const documentWork = documentRead.status === 'fulfilled' ? documentRead.value : null;
+    const documentJobs =
+      !documentWorkerEnabled && !documentScheduleEnabled
+        ? 'INACTIVE'
+        : !documentWork
+          ? 'UNKNOWN'
+          : documentWork.attention
+            ? 'ATTENTION'
+            : documentWork.pending
+              ? 'PENDING'
+              : 'IDLE';
     const ready =
       database === 'OK' &&
       schema === 'OK' &&
       renewals !== 'UNKNOWN' &&
-      backup === 'OK' &&
-      documentJobs !== 'UNKNOWN';
+      (backup === 'OK' || backup === 'PENDING') &&
+      documentJobs !== 'UNKNOWN' &&
+      documentJobs !== 'ATTENTION';
     return c.json(
       {
         success: ready,
@@ -148,13 +176,21 @@ export function registerOpsReadiness(app: Hono<{ Bindings: Env }>, deps: AppDepe
           database,
           schema,
           renewals,
+          renewalLastCompletedDate,
           backup,
           backupAgeMinutes,
+          backupNextScheduledAt: new Date(nextScheduledAt).toISOString(),
+          backupCompletedAt:
+            backup !== 'UNKNOWN' && evidence?.completeAt !== undefined
+              ? new Date(evidence.completeAt).toISOString()
+              : null,
+          backupObservationConfigured: !!c.env.OPS_BACKUP_STATUS,
+          backupEvidenceMismatch: evidence?.reason === 'EVIDENCE_INCOHERENT',
           documentJobs,
           documentAccessEnabled,
           documentWorkerEnabled,
           documentScheduleEnabled,
-          documentLastSuccessAt: documentRead.status === 'fulfilled' ? documentRead.value : null,
+          documentLastSuccessAt: documentWork?.latest ?? null,
           checkedAt: new Date(now).toISOString(),
         },
       },

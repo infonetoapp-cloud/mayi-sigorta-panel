@@ -17,7 +17,7 @@ export function QuoteComparisonTable({
   names: Record<string, string>;
   disabled: boolean;
   canRevise: boolean;
-  onRevise: (quote: QuoteRecord) => void;
+  onRevise: (quote: QuoteRecord, trigger: HTMLButtonElement) => void;
 }) {
   return (
     <div className="quote-comparison-scroll">
@@ -63,9 +63,16 @@ export function QuoteComparisonTable({
                 </td>
                 <td data-label="Durum">
                   <span
-                    className="work-quote-status"
-                    data-status={quote.status}
-                    data-expired={!!expired}
+                    className="record-status"
+                    data-tone={
+                      quote.status === 'ACCEPTED'
+                        ? 'success'
+                        : quote.status === 'REJECTED'
+                          ? 'danger'
+                          : expired || quote.status === 'SENT'
+                            ? 'waiting'
+                            : 'neutral'
+                    }
                   >
                     {quoteStatuses[quote.status] ?? quote.status}
                   </span>
@@ -83,7 +90,8 @@ export function QuoteComparisonTable({
                         variant="outline"
                         size="sm"
                         disabled={disabled || !current}
-                        onClick={() => onRevise(quote)}
+                        data-quote-action={quote.id}
+                        onClick={(event) => onRevise(quote, event.currentTarget)}
                         aria-label={`Teklif ${index + 1} için revizyon`}
                       >
                         Fiyatı güncelle

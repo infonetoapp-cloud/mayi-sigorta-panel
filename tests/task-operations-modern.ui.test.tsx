@@ -121,7 +121,8 @@ it('requires explicit replacement/confirmation and posts only opening dual CAS w
   expect(read).toHaveBeenCalled();
 });
 function plan() {
-  fireEvent.click(screen.getByRole('button', { name: 'Yeni takip planını aç' }));
+  const optionalPlan = screen.queryByRole('checkbox', { name: 'Yeni takip planla' });
+  fireEvent.click(optionalPlan ?? screen.getByRole('button', { name: 'Yeni takip planını aç' }));
   fireEvent.change(screen.getByLabelText('Yeni takip zamanı (İstanbul)'), {
     target: { value: '2026-10-19T11:00:00' },
   });
@@ -388,7 +389,7 @@ it.each([401, 403])(
     expect(fetcher.mock.calls.length).toBeGreaterThanOrEqual(2);
   },
 );
-it('integrates the interaction draft guard and holds the operation key against queue refresh while unresolved', async () => {
+it('integrates the interaction draft guard and holds the operation key when returning to the queue while unresolved', async () => {
   let posts = 0;
   vi.stubGlobal(
     'fetch',
@@ -426,11 +427,11 @@ it('integrates the interaction draft guard and holds the operation key against q
   expect(posts).toBe(0);
   expect((screen.getByLabelText('İç not') as HTMLTextAreaElement).value).toBe('Kaybolmamalı');
   openWorkspaceSection('İletişim');
-  fireEvent.click(screen.getByRole('button', { name: 'Formu kapat ve taslağı bırak' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Görüşmelere dön' }));
   openWorkspaceSection('Görev işlemleri');
   submit();
   await screen.findByRole('button', { name: 'Aynı tamamlama isteğini yeniden dene' });
-  fireEvent.click(screen.getByRole('button', { name: 'Listeyi yenile' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Görev listesine dön' }));
   await screen.findByText(/Görev işleminin sonucu çözülmeden/);
   expect(screen.getByRole('button', { name: 'Aynı tamamlama isteğini yeniden dene' })).toBeTruthy();
   expect(posts).toBe(1);

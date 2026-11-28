@@ -1,8 +1,7 @@
 import {
-  CalendarCheck,
+  CalendarRange,
   Wallet,
   FolderOpen,
-  RefreshCw,
   LayoutDashboard,
   Users,
   FileCheck2,
@@ -20,10 +19,10 @@ export const navigation = [
     description: 'Gününüzü planlayın, çalışma alanınıza hızlıca geçin.',
   },
   {
-    path: '/today-work',
-    label: 'Bugünkü İşler',
-    icon: CalendarCheck,
-    description: 'Takiplerinizi ve günlük görevlerinizi yönetin.',
+    path: '/renewals',
+    label: 'Yenilemeler',
+    icon: CalendarRange,
+    description: 'Açık ve tamamlanan müşteri yenilemeleri.',
   },
   {
     path: '/customers',
@@ -32,22 +31,16 @@ export const navigation = [
     description: 'Acente müşterileri ve ortak müşteri geçmişi.',
   },
   {
-    path: '/renewals',
-    label: 'Yenilemeler',
-    icon: RefreshCw,
-    description: 'Açık ve tamamlanan müşteri yenilemeleri.',
-  },
-  {
     path: '/policies',
     label: 'Poliçeler',
     icon: FileCheck2,
     description: 'Poliçe kayıtları ve dönem bilgileri.',
   },
   {
-    path: '/catalogs',
-    label: 'Kataloglar',
-    icon: Library,
-    description: 'Sigorta şirketleri, ürünler ve seçenekler.',
+    path: '/claims',
+    label: 'Hasar Dosyaları',
+    icon: FolderOpen,
+    description: 'Hasar dosyaları, durum ve not geçmişi.',
   },
   {
     path: '/finance',
@@ -56,10 +49,10 @@ export const navigation = [
     description: 'Acente alacakları, ödeme vadeleri ve tahsilatlar.',
   },
   {
-    path: '/claims',
-    label: 'Hasarlar',
-    icon: FolderOpen,
-    description: 'Hasar dosyaları, durum ve not geçmişi.',
+    path: '/catalogs',
+    label: 'Kataloglar',
+    icon: Library,
+    description: 'Sigorta şirketleri, ürünler ve seçenekler.',
   },
   // Settings reads are available to active members in the existing contract;
   // mutation authority stays with the existing server permission checks.
@@ -83,3 +76,13 @@ export const navigation = [
   description: string;
   ownerOnly?: boolean;
 }>;
+
+export function workspaceSection(pathname: string, fromOverview = false) {
+  if (pathname.startsWith('/today-work')) return fromOverview ? '/' : '/renewals';
+  if (pathname.startsWith('/tasks/') || pathname === '/ops/readiness' || pathname === '/workload')
+    return '/';
+  if (pathname.startsWith('/sales-cases/')) return '/customers';
+  return navigation.find(
+    ({ path }) => pathname === path || (path !== '/' && pathname.startsWith(path + '/')),
+  )?.path;
+}

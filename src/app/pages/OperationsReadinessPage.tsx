@@ -1,16 +1,31 @@
+import {
+  Activity,
+  CalendarClock,
+  ChevronDown,
+  Database,
+  Files,
+  HardDrive,
+  RefreshCw,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { z } from 'zod';
+import { BackLink } from '../components/layout/BackLink';
 import { PageHeader } from '../components/layout/PageContainer';
 import { Button } from '../components/ui/button';
+import { RecordStatus, type RecordTone } from '../components/ui/record-status';
 
 const responseSchema = z.object({
   data: z.object({
     database: z.enum(['OK', 'UNKNOWN']),
     schema: z.enum(['OK', 'MISMATCH', 'UNKNOWN']),
     renewals: z.enum(['PENDING', 'IDLE', 'UNKNOWN']),
-    backup: z.enum(['OK', 'STALE', 'UNKNOWN']),
-    backupAgeMinutes: z.number().int().nonnegative().nullable(),
-    documentJobs: z.enum(['INACTIVE', 'UNKNOWN']),
+    renewalLastCompletedDate: z.iso.date().nullable().optional(),
+    backup: z.enum(['OK', 'PENDING', 'STALE', 'UNKNOWN']),
+    backupCompletedAt: z.iso.datetime().nullable().optional(),
+    backupNextScheduledAt: z.iso.datetime().optional(),
+    backupObservationConfigured: z.boolean().optional(),
+    backupEvidenceMismatch: z.boolean().optional(),
+    documentJobs: z.enum(['INACTIVE', 'IDLE', 'PENDING', 'ATTENTION', 'UNKNOWN']),
     documentAccessEnabled: z.boolean(),
     documentWorkerEnabled: z.boolean(),
     documentScheduleEnabled: z.boolean(),
@@ -18,16 +33,209 @@ const responseSchema = z.object({
     checkedAt: z.iso.datetime(),
   }),
 });
-const labels = {
-  OK: 'Doğrulandı',
-  UNKNOWN: 'Doğrulanamadı',
-  MISMATCH: 'Beklenen sürümle eşleşmiyor',
-  PENDING: 'Devamı bekleyen tarama var',
-  IDLE: 'Bekleyen tarama yok',
-  STALE: 'Yedek 45 dakikadan eski',
-  INACTIVE: 'Kapalı',
-} as const;
 type Status = z.infer<typeof responseSchema>['data'];
+
+const dateTime = new Intl.DateTimeFormat('tr-TR', {
+  timeZone: 'Europe/Istanbul',
+  dateStyle: 'medium',
+  timeStyle: 'short',
+});
+const localDate = new Intl.DateTimeFormat('tr-TR', { timeZone: 'UTC', dateStyle: 'medium' });
+const istanbulDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' });
+
+function ReadinessReport({ data }: { data: Status }) {
+  const database = data.database === 'OK' && data.schema === 'OK';
+  const renewalVerified =
+    data.renewals !== 'UNKNOWN' &&
+    data.renewalLastCompletedDate === istanbulDate.format(new Date(data.checkedAt));
+  const needsAttention =
+    !database ||
+    data.backup === 'STALE' ||
+    data.backup === 'UNKNOWN' ||
+    !renewalVerified ||
+    data.documentJobs === 'UNKNOWN' ||
+    data.documentJobs === 'ATTENTION';
+  const documentLabels = {
+    INACTIVE: {
+      tone: 'neutral',
+      label: 'Kapalı',
+      detail: 'Otomatik belge işleri çalıştırılmıyor.',
+    },
+    IDLE: {
+      tone: 'neutral',
+      label: 'Bekleyen iş yok',
+      detail: data.documentAccessEnabled
+        ? 'Belge iş sırası boş.'
+        : 'Belge yükleme kapalı. İş sırası boş.',
+    },
+    PENDING: {
+      tone: 'info',
+      label: 'Açık iş var',
+      detail: 'İşlem sırasındaki belge işleri bulunuyor.',
+    },
+    ATTENTION: {
+      tone: 'danger',
+      label: 'Kontrol gerekli',
+      detail: 'Geciken veya başarısız belge işi var.',
+    },
+    UNKNOWN: { tone: 'waiting', label: 'Doğrulanamadı', detail: 'Belge iş sırası okunamadı.' },
+  } as const;
+  const documentCheck = documentLabels[data.documentJobs];
+  const backupLabels = {
+    OK: { tone: 'success', label: 'Tamamlandı' },
+    PENDING: { tone: 'info', label: 'Bekleniyor' },
+    STALE: { tone: 'danger', label: 'Gecikmiş' },
+    UNKNOWN: { tone: 'waiting', label: 'Doğrulanamadı' },
+  } as const;
+  const checks = [
+    {
+      title: 'Veritabanı',
+      icon: Database,
+      tone: database ? 'success' : data.schema === 'MISMATCH' ? 'danger' : 'waiting',
+      label: database
+        ? 'Doğrulandı'
+        : data.schema === 'MISMATCH'
+          ? 'Sürüm uyuşmuyor'
+          : 'Doğrulanamadı',
+      detail: `${data.database === 'OK' ? 'Bağlantı çalışıyor' : 'Bağlantı doğrulanamadı'} · ${
+        { OK: 'Şema güncel', MISMATCH: 'Şema sürümü farklı', UNKNOWN: 'Şema doğrulanamadı' }[
+          data.schema
+        ]
+      }`,
+    },
+    {
+      title: 'Günlük yedek',
+      icon: HardDrive,
+      ...backupLabels[data.backup],
+      detail: (
+        <>
+          <span className="block">
+            Son doğrulanan yedek{' '}
+            {data.backupCompletedAt ? (
+              <time dateTime={data.backupCompletedAt}>
+                {dateTime.format(new Date(data.backupCompletedAt))}
+              </time>
+            ) : (
+              '—'
+            )}
+          </span>
+          {data.backupNextScheduledAt && (
+            <span className="block">
+              Sıradaki yedek{' '}
+              <time dateTime={data.backupNextScheduledAt}>
+                {dateTime.format(new Date(data.backupNextScheduledAt))}
+              </time>
+            </span>
+          )}
+          {data.backup === 'PENDING' && (
+            <span className="block">Bugünkü yedek henüz tamamlanmadı.</span>
+          )}
+          {data.backup === 'STALE' && (
+            <span className="block">Günlük yedek beklenen sürede tamamlanmadı.</span>
+          )}
+          {data.backup === 'UNKNOWN' && (
+            <span className="block">
+              {data.backupObservationConfigured === false
+                ? 'Yedek gözlem bağlantısı kurulmamış.'
+                : data.backupEvidenceMismatch
+                  ? 'Depodaki yedek kayıtları birbiriyle eşleşmedi.'
+                  : 'Yedek durum bilgisi alınamadı.'}
+            </span>
+          )}
+        </>
+      ),
+    },
+    {
+      title: 'Yenileme taraması',
+      icon: CalendarClock,
+      tone: data.renewals === 'PENDING' ? 'info' : renewalVerified ? 'success' : 'waiting',
+      label:
+        data.renewals === 'PENDING'
+          ? 'Devamı bekliyor'
+          : renewalVerified
+            ? 'Bekleyen yok'
+            : data.renewalLastCompletedDate
+              ? 'Bugünkü kayıt yok'
+              : 'Doğrulanamadı',
+      detail: data.renewalLastCompletedDate ? (
+        <>
+          Son tamamlanan tarama{' '}
+          <time dateTime={data.renewalLastCompletedDate}>
+            {localDate.format(new Date(data.renewalLastCompletedDate))}
+          </time>
+        </>
+      ) : (
+        'Son tamamlanan taramanın tarihi alınamadı.'
+      ),
+    },
+    {
+      title: 'Belge işleri',
+      icon: Files,
+      tone: documentCheck.tone,
+      label: documentCheck.label,
+      detail:
+        data.documentLastSuccessAt && data.documentJobs === 'IDLE' ? (
+          <>
+            Son tamamlanan iş{' '}
+            <time dateTime={data.documentLastSuccessAt}>
+              {dateTime.format(new Date(data.documentLastSuccessAt))}
+            </time>
+          </>
+        ) : (
+          documentCheck.detail
+        ),
+    },
+  ] satisfies {
+    title: string;
+    icon: typeof Activity;
+    tone: RecordTone;
+    label: string;
+    detail: React.ReactNode;
+  }[];
+
+  return (
+    <>
+      <div className="ops-summary" data-attention={needsAttention} role="status">
+        <Activity size={20} aria-hidden="true" />
+        <strong>
+          {needsAttention ? 'Kontrol gerektiren alanlar var' : 'Kontroller tamamlandı'}
+        </strong>
+        <span>
+          Son kontrol{' '}
+          <time dateTime={data.checkedAt}>{dateTime.format(new Date(data.checkedAt))}</time>
+        </span>
+      </div>
+      <ul className="ops-checks" aria-label="İşletim kontrolleri">
+        {checks.map(({ title, icon: Icon, tone, label, detail }) => (
+          <li key={title} className="ops-check">
+            <h2>
+              <Icon size={18} aria-hidden="true" /> {title}
+            </h2>
+            <RecordStatus tone={tone}>{label}</RecordStatus>
+            <p>{detail}</p>
+          </li>
+        ))}
+      </ul>
+      <details className="ops-details">
+        <summary>
+          Belge ayarları <ChevronDown size={16} aria-hidden="true" />
+        </summary>
+        <dl>
+          {[
+            ['Çalışan belge erişimi', data.documentAccessEnabled],
+            ['Belge işleyicisi', data.documentWorkerEnabled],
+            ['Belge zamanlayıcısı', data.documentScheduleEnabled],
+          ].map(([label, enabled]) => (
+            <div key={String(label)}>
+              <dt>{label}</dt>
+              <dd>{enabled ? 'Açık' : 'Kapalı'}</dd>
+            </div>
+          ))}
+        </dl>
+      </details>
+    </>
+  );
+}
 
 export default function OperationsReadinessPage() {
   const [revision, setRevision] = useState(0);
@@ -51,89 +259,30 @@ export default function OperationsReadinessPage() {
     void check();
     return () => controller.abort();
   }, [revision]);
-  const current = state?.revision === revision ? state : null;
-  const data = current?.value;
+  const checking = state?.revision !== revision;
   return (
-    <>
+    <div className="ops-page" aria-busy={checking}>
+      <BackLink to="/">Genel Bakış’a dön</BackLink>
       <PageHeader
         title="İşletim durumu"
         action={
-          <Button variant="outline" disabled={!current} onClick={() => setRevision(revision + 1)}>
-            Yenile
+          <Button variant="outline" disabled={checking} onClick={() => setRevision(revision + 1)}>
+            <RefreshCw aria-hidden="true" /> Yeniden kontrol et
           </Button>
         }
       />
-      {!current ? (
-        <p role="status">Kontroller yapılıyor…</p>
-      ) : !data ? (
-        <p role="alert">İşletim durumu alınamadı.</p>
-      ) : (
-        <section className="overview-panel" aria-label="İşletim kontrolleri">
-          <dl className="overview-priorities">
-            <div>
-              <dt>D1 erişimi</dt>
-              <dd>{labels[data.database]}</dd>
-            </div>
-            <div>
-              <dt>Veritabanı şeması</dt>
-              <dd>{labels[data.schema]}</dd>
-            </div>
-            <div>
-              <dt>Otomatik yedek</dt>
-              <dd>
-                {labels[data.backup]}
-                {data.backupAgeMinutes !== null && ` · ${data.backupAgeMinutes} dk önce`}
-              </dd>
-            </div>
-            <div>
-              <dt>Yenileme taraması</dt>
-              <dd>{labels[data.renewals]}</dd>
-            </div>
-            <div>
-              <dt>Belge işleri</dt>
-              <dd>{labels[data.documentJobs]}</dd>
-            </div>
-            <div>
-              <dt>Çalışan belge erişimi</dt>
-              <dd>{data.documentAccessEnabled ? 'Açık' : 'Kapalı'}</dd>
-            </div>
-            <div>
-              <dt>Belge işleyicisi</dt>
-              <dd>{data.documentWorkerEnabled ? 'Açık' : 'Kapalı'}</dd>
-            </div>
-            <div>
-              <dt>Belge zamanlayıcısı</dt>
-              <dd>{data.documentScheduleEnabled ? 'Açık' : 'Kapalı'}</dd>
-            </div>
-            <div>
-              <dt>Son tamamlanan belge işi</dt>
-              <dd>
-                {data.documentLastSuccessAt ? (
-                  <time dateTime={data.documentLastSuccessAt}>
-                    {new Intl.DateTimeFormat('tr-TR', {
-                      timeZone: 'Europe/Istanbul',
-                      dateStyle: 'short',
-                      timeStyle: 'short',
-                    }).format(new Date(data.documentLastSuccessAt))}
-                  </time>
-                ) : (
-                  'Doğrulanamadı'
-                )}
-              </dd>
-            </div>
-          </dl>
-          <p className="overview-feedback">
-            Son kontrol{' '}
-            <time dateTime={data.checkedAt}>
-              {new Intl.DateTimeFormat('tr-TR', {
-                timeZone: 'Europe/Istanbul',
-                hour: '2-digit',
-                minute: '2-digit',
-              }).format(new Date(data.checkedAt))}
-            </time>
-          </p>
-        </section>
+      {checking && (
+        <p className="ops-message" role="status">
+          Kontroller yapılıyor…
+        </p>
       )}
-    </>
+      {state?.value ? (
+        <ReadinessReport data={state.value} />
+      ) : !checking ? (
+        <p className="ops-message" role="alert">
+          İşletim durumu alınamadı.
+        </p>
+      ) : null}
+    </div>
   );
 }

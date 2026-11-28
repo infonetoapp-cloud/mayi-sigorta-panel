@@ -30,8 +30,15 @@ export function policyPeriodLabel(
 
 export function PolicyPeriodBadge({ policy }: { policy: Parameters<typeof policyPeriodLabel>[0] }) {
   const label = policyPeriodLabel(policy);
+  const tone = policy.archivedAt
+    ? 'neutral'
+    : policy.status !== 'ACTIVE'
+      ? 'danger'
+      : label === 'Yürürlükte'
+        ? 'success'
+        : 'waiting';
   return (
-    <span className="customer-badge policy-period" data-current={label === 'Yürürlükte'}>
+    <span className="record-status" data-tone={tone}>
       {label}
     </span>
   );

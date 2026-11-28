@@ -4,6 +4,7 @@ import { localAuthFixture } from './support/local-auth-fixture';
 import { enableCompanyRegistration } from './support/customer-registration-fixture';
 import { createOnboardingTemplateGrants } from '../src/shared/permissions';
 import { ensureRenewalForPolicy } from '../src/server/renewals/generation';
+import { linkedInteractionNoteId } from '../src/shared/renewal-interaction';
 let f: Awaited<ReturnType<typeof localAuthFixture>>;
 const cookies: Record<string, string> = {},
   renewals: Record<string, string> = {};
@@ -40,11 +41,13 @@ async function history(id = renewals['ix-owner']!, actor = 'ix-owner') {
       occurred_at: string;
       note: string | null;
       author_name: string | null;
+      company_contact_id: string | null;
+      company_contact_name: string | null;
     }[];
     lastContactAt: string | null;
     lastAttemptAt: string | null;
     customerType: string;
-    companyContacts: { id: string; displayName: string }[];
+    companyContacts: { id: string; displayName: string; isPrimary: boolean }[];
   }>(await f.request(path(id), 'GET', cookies[actor]));
 }
 async function snapshot() {
@@ -115,6 +118,7 @@ beforeAll(async () => {
       firstName: 'Açık',
       lastName: 'Seçim',
       role: 'Finans',
+      isPrimary: true,
     }),
     201,
   );
@@ -310,7 +314,7 @@ it('rejects generic WhatsApp-open, invalid note/channel/timestamp and invented C
     { ...body(), outcome: 'WHATSAPP_OPENED', channel: 'WHATSAPP' },
     { ...body('NOTE'), channel: 'PHONE' },
     { ...body('NOTE', 'OTHER'), note: ' ' },
-    { ...body(), note: 'not allowed' },
+    { ...body(), note: 'a'.repeat(1001) },
     { ...body(), occurredAt: '2026-10-14T13:00:00+03:00' },
     { ...body(), expectedVersion: 1 },
   ])
@@ -328,22 +332,133 @@ it('replays the exact original occurrence/key without another interaction, recei
   ).toBe(409);
   expect(await snapshot()).toBe(before);
 });
+it('saves a result and its optional note together with the original replay identity', async () => {
+  const renewalId = renewals['ix-owner']!;
+  const url = path(renewalId);
+  const key = crypto.randomUUID();
+  const payload = {
+    ...body('ATTEMPT_NO_RESPONSE', 'PHONE', '2026-10-17T10:00:00.000Z'),
+    note: '  Müşteri daha sonra aranacak.  ',
+  };
+  const saved = await data<{ interactionId: string }>(
+    await post(url, payload, 'ix-owner', key),
+    201,
+  );
+  const rows = (await history(renewalId)).interactions;
+  expect(rows.find((row) => row.id === saved.interactionId)).toMatchObject({
+    outcome: payload.outcome,
+    channel: 'PHONE',
+    note: null,
+  });
+  expect(rows.find((row) => row.id === linkedInteractionNoteId(saved.interactionId))).toMatchObject(
+    {
+      outcome: 'NOTE',
+      channel: 'OTHER',
+      note: payload.note.trim(),
+      occurred_at: payload.occurredAt,
+    },
+  );
+  const after = await snapshot();
+  expect(await data(await post(url, payload, 'ix-owner', key))).toEqual(saved);
+  expect((await post(url, { ...payload, note: 'Farklı not' }, 'ix-owner', key)).status).toBe(409);
+  expect(await snapshot()).toBe(after);
+});
+it('rolls back the result, receipt and audit if the linked note cannot be saved', async () => {
+  const before = await snapshot();
+  await f.db
+    .prepare(
+      "CREATE TRIGGER interaction_test_block_note BEFORE INSERT ON renewal_interactions WHEN NEW.outcome='NOTE' BEGIN SELECT RAISE(ABORT, 'RENEWAL_INTERACTION_CONFLICT'); END",
+    )
+    .run();
+  try {
+    const failed = await post(path(renewals['ix-owner']!), { ...body(), note: 'Sentetik not' });
+    expect(failed.status).toBe(409);
+    expect(await snapshot()).toBe(before);
+  } finally {
+    await f.db.prepare('DROP TRIGGER interaction_test_block_note').run();
+  }
+});
+it('atomically saves the result, note and replacement task, and safely replays the single request', async () => {
+  const renewalId = renewals['ix-owner']!;
+  const url = path(renewalId);
+  const old = await f.db
+    .prepare("SELECT id,version FROM tasks WHERE renewal_id=? AND status='OPEN'")
+    .bind(renewalId)
+    .first<{ id: string; version: number }>();
+  const renewal = await f.db
+    .prepare('SELECT version FROM renewal_opportunities WHERE id=?')
+    .bind(renewalId)
+    .first<{ version: number }>();
+  const key = crypto.randomUUID();
+  const followup = {
+    taskId: old!.id,
+    expectedRenewalVersion: renewal!.version,
+    expectedTaskVersion: old!.version,
+    replacementDueAt: new Date(Date.now() + 86400000).toISOString(),
+  };
+  const command = { ...body(), note: 'Bir sonraki arama planlandı.', followup };
+  const before = await snapshot();
+  expect(
+    (
+      await post(url, {
+        ...command,
+        followup: { ...followup, replacementDueAt: '2020-01-01T00:00:00.000Z' },
+      })
+    ).status,
+  ).toBe(400);
+  expect(
+    (
+      await post(url, {
+        ...command,
+        followup: { ...followup, expectedTaskVersion: old!.version + 1 },
+      })
+    ).status,
+  ).toBe(409);
+  expect(await snapshot()).toBe(before);
+  const saved = await data<{ interactionId: string; followup: { replacementTaskId: string } }>(
+    await post(url, command, 'ix-owner', key),
+    201,
+  );
+  const after = await snapshot();
+  expect(await data(await post(url, command, 'ix-owner', key))).toEqual(saved);
+  expect(await snapshot()).toBe(after);
+  const tasks = await f.db
+    .prepare('SELECT id,status,due_at FROM tasks WHERE renewal_id=? ORDER BY status')
+    .bind(renewalId)
+    .all();
+  expect(tasks.results).toMatchObject([
+    { id: old!.id, status: 'COMPLETED' },
+    { id: saved.followup.replacementTaskId, status: 'OPEN', due_at: followup.replacementDueAt },
+  ]);
+  const rows = (await history(renewalId)).interactions;
+  expect(rows.find((row) => row.id === saved.interactionId)?.outcome).toBe('CONTACT_CONFIRMED');
+  expect(rows.find((row) => row.id === linkedInteractionNoteId(saved.interactionId))?.note).toBe(
+    command.note,
+  );
+});
 it('requires an explicit owned active company contact and preserves historical replay after contact deactivation', async () => {
   const id = renewals.company!,
     before = await snapshot();
-  expect((await history(id)).companyContacts.map((c) => c.id)).toContain(contact.id);
+  expect((await history(id)).companyContacts).toMatchObject([{ id: contact.id, isPrimary: true }]);
   for (const companyContactId of [null, foreignContact])
     expect((await post(path(id), { ...body(), companyContactId })).status).toBe(409);
   expect(await snapshot()).toBe(before);
   const key = crypto.randomUUID(),
     b = { ...body(), companyContactId: contact.id };
-  const saved = await data(await post(path(id), b, 'ix-owner', key), 201);
+  const saved = await data<{ interactionId: string }>(
+    await post(path(id), b, 'ix-owner', key),
+    201,
+  );
   await data(
     await post('/api/customers/' + company + '/contacts/' + contact.id + '/deactivate', {
       expectedVersion: contact.version,
     }),
   );
-  expect((await history(id)).companyContacts).toEqual([]);
+  const archivedContactHistory = await history(id);
+  expect(archivedContactHistory.companyContacts).toEqual([]);
+  expect(
+    archivedContactHistory.interactions.find((row) => row.id === saved.interactionId),
+  ).toMatchObject({ company_contact_id: contact.id, company_contact_name: 'Açık Seçim' });
   const after = await snapshot();
   expect((await post(path(id), { ...b, occurredAt: '2026-10-14T11:00:00.000Z' })).status).toBe(409);
   expect(await data(await post(path(id), b, 'ix-owner', key))).toEqual(saved);

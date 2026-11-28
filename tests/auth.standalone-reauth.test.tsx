@@ -126,15 +126,14 @@ it('preserves personnel pending-command continuation after its own reauth', asyn
   vi.stubGlobal('fetch', fetcher);
   render(<PersonnelPanel />);
   await screen.findByText('Test employee');
+  fireEvent.click(screen.getByText('Diğer işlemler', { selector: 'summary' }));
   fireEvent.click(screen.getByRole('button', { name: 'Şifre sıfırla' }));
   fireEvent.change(screen.getByLabelText('Gerekçe'), { target: { value: 'Test recovery reason' } });
   fireEvent.click(screen.getByRole('button', { name: 'İşlemi onayla' }));
-  await screen.findByText('Devam etmek için şifrenizi tekrar girin');
+  await screen.findByText('Şifrenizi doğrulayın');
   expect(commandCount).toBe(0);
   fireEvent.change(screen.getByLabelText('Şifre'), { target: { value: crypto.randomUUID() } });
   fireEvent.click(screen.getByRole('button', { name: 'Doğrula' }));
   await waitFor(() => expect(commandCount).toBe(1));
-  await waitFor(() =>
-    expect(screen.queryByText('Devam etmek için şifrenizi tekrar girin')).toBeNull(),
-  );
+  await waitFor(() => expect(screen.queryByText('Şifrenizi doğrulayın')).toBeNull());
 });

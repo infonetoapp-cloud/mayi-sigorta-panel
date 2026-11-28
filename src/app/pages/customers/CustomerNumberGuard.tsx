@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { useLocation, useNavigate, useParams } from 'react-router';
 import { NavigationDecision } from '../../components/layout/NavigationDecision';
 import { Button } from '../../components/ui/button';
 import { registerQuotePopGuard } from '../today-work/quote-navigation';
 import { customerListReturnState } from './customer-list-context';
+import { renewalProfileReturn } from './customer-history-navigation';
 
 /** Keeps a number draft and its uncertain write bound to this customer. */
 export function CustomerNumberGuard({
@@ -11,22 +12,26 @@ export function CustomerNumberGuard({
   unresolved,
   label = 'Müşteri numarası',
   protectSearch = false,
-  listReturn,
+  returnTarget,
 }: {
   dirty: boolean;
   unresolved: boolean;
   label?: string;
   protectSearch?: boolean;
-  listReturn?: { to: string; listPositionKey: string };
+  returnTarget?: {
+    to: string;
+    state: Record<string, unknown>;
+  };
 }) {
   const route = useLocation(),
     navigate = useNavigate();
+  const { customerId } = useParams();
+  const returnNavigation = useRef(returnTarget);
+  returnNavigation.current = returnTarget ?? renewalProfileReturn(route.state, customerId);
   const risk = useRef({ dirty, unresolved });
   risk.current = { dirty, unresolved };
   const [leave, setLeave] = useState<(() => void) | null>(null),
     [message, setMessage] = useState('');
-  const listPath = listReturn?.to;
-  const listPositionKey = listReturn?.listPositionKey;
   const customerListKey: unknown = route.state?.listPositionKey;
   useEffect(() => {
     const index: unknown = history.state?.idx;
@@ -67,9 +72,10 @@ export function CustomerNumberGuard({
       setLeave(() => () => {
         if (url.origin === location.origin) {
           const target = url.pathname + url.search + url.hash;
+          const origin = returnNavigation.current;
           const state =
-            target === listPath
-              ? { listPositionKey }
+            origin && target === origin.to
+              ? origin.state
               : target === '/customers' && route.pathname.startsWith('/customers/')
                 ? customerListReturnState(customerListKey)
                 : undefined;
@@ -120,41 +126,32 @@ export function CustomerNumberGuard({
       removeEventListener('beforeunload', unload);
       remove();
     };
-  }, [
-    navigate,
-    route.key,
-    route.pathname,
-    route.search,
-    label,
-    protectSearch,
-    listPath,
-    listPositionKey,
-    customerListKey,
-  ]);
+  }, [navigate, route.key, route.pathname, route.search, label, protectSearch, customerListKey]);
   return (
     <>
       {message && unresolved && <p role="alert">{message}</p>}
       {leave && (
         <NavigationDecision onStay={() => setLeave(null)}>
-          <h3 id="navigation-decision-title">{label} taslağını bırakmadan önce</h3>
-          <p>Kaydedilmemiş bilgiler bu kayda aittir. Ayrılırsanız taslak bırakılır.</p>
-          <Button variant="outline" onClick={() => setLeave(null)}>
-            Bu ekranda kal
-          </Button>
-          <Button
-            onClick={() => {
-              if (risk.current.unresolved) {
+          <h3 id="navigation-decision-title">Taslak açık</h3>
+          <p>{label} ekranından ayrılırsanız kaydedilmemiş değişiklikleri kaybedersiniz.</p>
+          <div className="navigation-decision-actions">
+            <Button onClick={() => setLeave(null)}>Bu ekranda kal</Button>
+            <Button
+              variant="outline"
+              onClick={() => {
+                if (risk.current.unresolved) {
+                  setLeave(null);
+                  setMessage('Önce kaydı doğrulayın.');
+                  return;
+                }
+                const action = leave;
                 setLeave(null);
-                setMessage('Önce kaydı doğrulayın.');
-                return;
-              }
-              const action = leave;
-              setLeave(null);
-              action();
-            }}
-          >
-            Taslağı bırak ve ayrıl
-          </Button>
+                action();
+              }}
+            >
+              Taslağı bırak ve ayrıl
+            </Button>
+          </div>
         </NavigationDecision>
       )}
     </>

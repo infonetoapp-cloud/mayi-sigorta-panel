@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 export async function verifyPolicyParties(page, id, index) {
   await page.getByRole('link', { name: 'Sigortalılar ve lehtarlar', exact: true }).click();
   for (const role of ['INSURED', 'BENEFICIARY']) {
-    await page.getByRole('button', { name: 'Taraf ekle', exact: true }).click();
+    await page.getByRole('button', { name: 'Sigortalı veya lehtar ekle', exact: true }).click();
     await page.getByLabel('Müşteri ara', { exact: true }).fill('Deniz');
     await page.getByRole('button', { name: 'Müşterileri ara', exact: true }).click();
     await page
@@ -10,7 +10,7 @@ export async function verifyPolicyParties(page, id, index) {
       .waitFor({ state: 'attached' });
     await page.getByLabel('Müşteri seçimi', { exact: true }).selectOption('demo-customer-0');
     await page.getByText('Doğrulanan müşteri: Deniz Yılmaz', { exact: true }).waitFor();
-    await page.getByLabel('Taraf rolü', { exact: true }).selectOption(role);
+    await page.getByLabel('Poliçedeki rol', { exact: true }).selectOption(role);
     for (const width of [1440, 768, 360]) {
       await page.setViewportSize({ width, height: 900 });
       assert.equal(
@@ -60,7 +60,7 @@ export async function verifyPolicyParties(page, id, index) {
         }
         return route.fulfill({ response: r });
       });
-    await page.getByRole('button', { name: 'Tarafı kaydet', exact: true }).click();
+    await page.getByRole('button', { name: 'Kaydet', exact: true }).click();
     if (!index && role === 'INSURED') {
       await page.getByRole('button', { name: 'Güncel tarafları karşılaştır', exact: true }).click();
       await page
@@ -124,7 +124,7 @@ export async function verifyPolicyParties(page, id, index) {
     }
     return route.continue();
   });
-  await insuredRow.getByRole('button', { name: 'Tarafı pasifleştir', exact: true }).click();
+  await insuredRow.getByRole('button', { name: 'Rolü pasifleştir', exact: true }).click();
   assert.equal(deactivations.length, 0);
   await page.getByRole('button', { name: 'Pasifleştirmeyi onayla', exact: true }).click();
   if (index === 2)

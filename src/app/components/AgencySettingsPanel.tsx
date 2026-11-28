@@ -1,4 +1,5 @@
 import { Button } from './ui/button';
+import { Input } from './ui/input';
 import React, { useState, useEffect, useCallback, useId } from 'react';
 import type { AgencySettingsDto, SelectableCatalogsDto, ApiResponse } from '../../shared/types';
 import { parseAppError, getCsrfToken, type AppErrorInfo } from '../App';
@@ -167,8 +168,7 @@ export const AgencySettingsPanel: React.FC = () => {
     if (!timezone.trim() || !isValidIanaTimezone(timezone.trim())) {
       setInvalidField('timezone');
       setMutationError({
-        message:
-          'Girdi doğrulama hatası: Geçerli bir IANA zaman dilimi girilmelidir (Örn: Europe/Istanbul).',
+        message: 'Geçerli bir saat dilimi girin. İstanbul için Europe/Istanbul yazın.',
         isRetryable: false,
         category: 'VALIDATION',
       });
@@ -196,217 +196,99 @@ export const AgencySettingsPanel: React.FC = () => {
 
   if (loading) {
     return (
-      <div
-        role="status"
-        style={{ padding: '2rem', textAlign: 'center', color: 'var(--muted-foreground)' }}
-      >
+      <p className="agency-settings-message" role="status">
         Acente ayarları yükleniyor…
-      </div>
+      </p>
     );
   }
 
   if (fetchError) {
     return (
-      <div
-        role="alert"
-        style={{
-          color: 'var(--danger)',
-          padding: '1rem',
-          backgroundColor: 'var(--danger-surface)',
-          borderRadius: '0.375rem',
-        }}
-      >
+      <p className="agency-settings-message" role="alert">
         {fetchError.message}
-      </div>
+      </p>
     );
   }
 
   return (
-    <div
-      style={{
-        maxWidth: '40rem',
-        backgroundColor: 'var(--card)',
-        borderRadius: 'var(--radius)',
-        border: '1px solid var(--border)',
-        padding: '1.5rem',
-      }}
-    >
-      <h2
-        style={{ fontSize: '1.25rem', fontWeight: 700, margin: '0 0 0.5rem 0', color: '#0f172a' }}
-      >
-        Çalışma ayarları
-      </h2>
-      <p style={{ color: '#64748b', fontSize: '0.875rem', marginBottom: '1.5rem' }}>
-        Acentenin varsayılan sigortacı ataması, zaman dilimi ve yenileme takip gün penceresi.
-      </p>
+    <section className="agency-settings-card" aria-labelledby={`${formId}-title`}>
+      <h2 id={`${formId}-title`}>Çalışma ayarları</h2>
+      <form noValidate onSubmit={handleSave}>
+        {successMessage && (
+          <p className="agency-settings-message" role="status">
+            {successMessage}
+          </p>
+        )}
+        {mutationError && (
+          <div className="agency-settings-message" id={`${formId}-error`} role="alert">
+            <span>{mutationError.message}</span>
+            {mutationError.isRetryable && (
+              <Button variant="outline" type="button" onClick={handleRetry}>
+                Tekrar Dene
+              </Button>
+            )}
+          </div>
+        )}
 
-      {successMessage && (
-        <div
-          role="status"
-          style={{
-            color: 'var(--success)',
-            padding: '0.75rem',
-            backgroundColor: 'var(--success-surface)',
-            borderRadius: '0.375rem',
-            marginBottom: '1rem',
-            fontSize: '0.875rem',
-            fontWeight: 500,
-          }}
-        >
-          {successMessage}
-        </div>
-      )}
-
-      {mutationError && (
-        <div
-          id={`${formId}-error`}
-          role="alert"
-          style={{
-            color: '#dc2626',
-            padding: '0.75rem',
-            backgroundColor: '#fee2e2',
-            borderRadius: '0.375rem',
-            marginBottom: '1rem',
-            fontSize: '0.875rem',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          }}
-        >
-          <span>{mutationError.message}</span>
-          {mutationError.isRetryable && (
-            <Button variant="outline" type="button" onClick={handleRetry}>
-              Tekrar Dene
-            </Button>
-          )}
-        </div>
-      )}
-
-      <form
-        noValidate
-        onSubmit={handleSave}
-        style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}
-      >
-        <div>
-          <label
-            style={{
-              display: 'block',
-              fontSize: '0.875rem',
-              fontWeight: 600,
-              color: '#334155',
-              marginBottom: '0.375rem',
-            }}
-            htmlFor={`${formId}-insurer`}
-          >
-            Varsayılan Sigorta Şirketi
-          </label>
+        <div className="agency-settings-field">
+          <label htmlFor={`${formId}-insurer`}>Varsayılan sigorta şirketi</label>
           <select
             id={`${formId}-insurer`}
+            aria-describedby={`${formId}-insurer-hint`}
             value={defaultInsurerId}
-            onChange={(e) => setDefaultInsurerId(e.target.value)}
-            style={{
-              width: '100%',
-              padding: '0.5rem 0.75rem',
-              borderRadius: '0.375rem',
-              border: '1px solid #cbd5e1',
-              fontSize: '0.875rem',
-            }}
+            onChange={(event) => setDefaultInsurerId(event.target.value)}
           >
-            <option value="">Seçilmedi (Yok)</option>
-            {selectable?.insurers.map((ins) => (
-              <option key={ins.id} value={ins.id}>
-                {ins.name} ({ins.code})
+            <option value="">Varsayılan şirket yok</option>
+            {selectable?.insurers.map((insurer) => (
+              <option key={insurer.id} value={insurer.id}>
+                {insurer.name}
               </option>
             ))}
           </select>
-          <p style={{ fontSize: '0.75rem', color: '#64748b', margin: '0.25rem 0 0 0' }}>
-            Yalnızca aktif sigorta şirketleri seçilebilir.
-          </p>
+          <p id={`${formId}-insurer-hint`}>Yeni tekliflerde önerilecek şirket.</p>
         </div>
 
-        <div>
-          <label
-            style={{
-              display: 'block',
-              fontSize: '0.875rem',
-              fontWeight: 600,
-              color: '#334155',
-              marginBottom: '0.375rem',
-            }}
-            htmlFor={`${formId}-timezone`}
-          >
-            Operasyonel Zaman Dilimi (IANA)
-          </label>
-          <input
-            type="text"
-            id={`${formId}-timezone`}
-            required
-            aria-invalid={invalidField === 'timezone'}
-            aria-describedby={invalidField === 'timezone' ? `${formId}-error` : undefined}
-            value={timezone}
-            onChange={(e) => setTimezone(e.target.value)}
-            placeholder="Europe/Istanbul"
-            style={{
-              width: '100%',
-              padding: '0.5rem 0.75rem',
-              borderRadius: '0.375rem',
-              border: '1px solid #cbd5e1',
-              fontSize: '0.875rem',
-              boxSizing: 'border-box',
-            }}
-          />
-        </div>
+        <fieldset className="agency-settings-renewal">
+          <legend>Yenileme takibi</legend>
+          <div className="agency-settings-field">
+            <label htmlFor={`${formId}-days`}>Vade öncesi takip (gün)</label>
+            <Input
+              type="number"
+              id={`${formId}-days`}
+              required
+              aria-invalid={invalidField === 'days'}
+              aria-describedby={invalidField === 'days' ? `${formId}-error` : `${formId}-days-hint`}
+              min={1}
+              max={120}
+              value={renewalWindowDays}
+              onChange={(event) => setRenewalWindowDays(event.target.value)}
+            />
+            <p id={`${formId}-days-hint`}>Takip vade tarihinden kaç gün önce açılsın? 1–120 gün.</p>
+          </div>
+          <div className="agency-settings-field">
+            <label htmlFor={`${formId}-timezone`}>Saat dilimi</label>
+            <Input
+              type="text"
+              id={`${formId}-timezone`}
+              required
+              aria-invalid={invalidField === 'timezone'}
+              aria-describedby={
+                invalidField === 'timezone' ? `${formId}-error` : `${formId}-timezone-hint`
+              }
+              value={timezone}
+              onChange={(event) => setTimezone(event.target.value)}
+              placeholder="Europe/Istanbul"
+            />
+            <p id={`${formId}-timezone-hint`}>Takip tarihleri bu saat dilimine göre gösterilir.</p>
+          </div>
+        </fieldset>
 
-        <div>
-          <label
-            style={{
-              display: 'block',
-              fontSize: '0.875rem',
-              fontWeight: 600,
-              color: '#334155',
-              marginBottom: '0.375rem',
-            }}
-            htmlFor={`${formId}-days`}
-          >
-            Yenileme Bildirim Penceresi (Gün: 1 - 120)
-          </label>
-          <input
-            type="number"
-            id={`${formId}-days`}
-            required
-            aria-invalid={invalidField === 'days'}
-            aria-describedby={invalidField === 'days' ? `${formId}-error` : undefined}
-            min={1}
-            max={120}
-            value={renewalWindowDays}
-            onChange={(e) => setRenewalWindowDays(e.target.value)}
-            style={{
-              width: '100%',
-              padding: '0.5rem 0.75rem',
-              borderRadius: '0.375rem',
-              border: '1px solid #cbd5e1',
-              fontSize: '0.875rem',
-              boxSizing: 'border-box',
-            }}
-          />
-        </div>
-
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            paddingTop: '0.5rem',
-          }}
-        >
-          <span style={{ fontSize: '0.75rem', color: '#64748b' }}>
-            Versiyon: v{settings?.version}
-          </span>
-          <Button variant="default" type="submit" disabled={submitting}>
-            {submitting ? 'Kaydediliyor...' : 'Ayarları Kaydet'}
+        <div className="agency-settings-actions">
+          <Button type="submit" disabled={submitting || !settings}>
+            {submitting ? 'Kaydediliyor…' : 'Ayarları Kaydet'}
           </Button>
         </div>
       </form>
-    </div>
+    </section>
   );
 };

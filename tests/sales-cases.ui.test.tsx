@@ -4,6 +4,10 @@ import { MemoryRouter, Route, Routes, Link, useLocation } from 'react-router';
 import SalesCasePage, { SalesCasesSection } from '../src/app/pages/sales/SalesCases';
 import { invalidateCsrfToken } from '../src/app/csrf';
 import { WorkQueueTable } from '../src/app/pages/today-work/WorkQueueTable';
+import {
+  WorkNavigationProvider,
+  useWorkNavigation,
+} from '../src/app/pages/today-work/work-navigation';
 const customer = { id: 'c1', displayName: 'Poliçesiz Müşteri', archivedAt: null };
 const result = {
   operationId: '00000000-0000-4000-8000-000000000001',
@@ -34,6 +38,82 @@ const response = (data: unknown, status = 200) =>
       : { success: false, error: { code: 'DENIED', message: 'Kayıt okunamadı.' } },
     { status },
   );
+it.each(['follow-up', 'company price'])(
+  'restores the original work context after discarding a %s draft',
+  async (draft) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/prices?'))
+          return response({ items: [], hasMore: false, nextCursor: null, canManage: true });
+        if (url.endsWith('/catalogs/insurers'))
+          return response([{ id: 'ins1', name: 'Anadolu Sigorta', status: 'ACTIVE' }]);
+        if (url.endsWith('/case1/task'))
+          return response({
+            taskId: 'task1',
+            taskVersion: 1,
+            dueAt: result.dueAt,
+            assigneeMembershipId: 'm1',
+          });
+        if (url.endsWith('/case1')) return response(record);
+        throw Error(url);
+      }),
+    );
+    function WorkOrigin() {
+      const store = useWorkNavigation()!;
+      const location = useLocation();
+      return location.state?.workContext ? (
+        <p>{location.state.workContext + location.search}</p>
+      ) : (
+        <Link
+          to="/sales-cases/case1"
+          state={{ workReturn: 'work-bookmark' }}
+          onClick={() =>
+            store.entries.set('work-bookmark', {
+              taskId: 'task1',
+              queue: 'WORK',
+              pageUrls: [],
+              pageScroll: 210,
+              queueScroll: 160,
+              returnFocus: 'queue-row',
+              sections: { Teklifler: true },
+            })
+          }
+        >
+          Teklifi aç
+        </Link>
+      );
+    }
+    render(
+      <MemoryRouter initialEntries={['/today-work']}>
+        <WorkNavigationProvider>
+          <Routes>
+            <Route path="/today-work" element={<WorkOrigin />} />
+            <Route path="/sales-cases/:caseId" element={<SalesCasePage />} />
+          </Routes>
+        </WorkNavigationProvider>
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole('link', { name: 'Teklifi aç' }));
+    if (draft === 'company price') {
+      const amount = await screen.findByLabelText('Teklif tutarı (TL)');
+      fireEvent.change(amount, { target: { value: '14250' } });
+    } else {
+      fireEvent.click(await screen.findByRole('button', { name: 'Takip' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Takip zamanını değiştir' }));
+      fireEvent.change(screen.getByLabelText('Takip zamanı · İstanbul (zorunlu)'), {
+        target: { value: '2027-01-11T09:00' },
+      });
+    }
+    fireEvent.click(screen.getByRole('link', { name: 'Takibe dön' }));
+    await screen.findByRole('heading', {
+      name: 'Taslak açık',
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Taslağı bırak ve ayrıl' }));
+    await screen.findByText('work-bookmark?task=task1&queue=WORK&work=quotes');
+  },
+);
 it('closes the exact open case with a reason and verifies accepted responses without a second POST', async () => {
   const outcome = {
     operationId: '00000000-0000-4000-8000-000000000002',
@@ -77,9 +157,12 @@ it('closes the exact open case with a reason and verifies accepted responses wit
       </Routes>
     </MemoryRouter>,
   );
+  fireEvent.click(await screen.findByRole('button', { name: 'Diğer işlemler' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Çalışmayı geçersiz kıl' }));
   await screen.findByLabelText('Kapatma nedeni *');
+  fireEvent.click(screen.getByRole('button', { name: 'Poliçelendirme' }));
   expect(screen.getByRole('button', { name: 'Poliçelendir' }).hasAttribute('disabled')).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Diğer işlemler' }));
   fireEvent.change(screen.getByLabelText('Kapatma nedeni *'), { target: { value: 'DUPLICATE' } });
   fireEvent.change(screen.getByLabelText(/Kısa açıklama/), {
     target: { value: 'Müşteri için ikinci çalışma.' },
@@ -154,6 +237,7 @@ it('keeps the next-cycle details visible and opens the verified replacement foll
       </Routes>
     </MemoryRouter>,
   );
+  fireEvent.click(await screen.findByRole('button', { name: 'Diğer işlemler' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Çalışmayı yeniden aç' }));
   await screen.findByText(/Sonraki dönem takibi geri alınacak/);
   fireEvent.change(screen.getByLabelText('Yeni takip zamanı (İstanbul) *'), {
@@ -333,7 +417,7 @@ it('opens a GENERAL case directly from the daily table and shows the followup ye
       />
     </MemoryRouter>,
   );
-  expect(screen.getByRole('link', { name: 'İşi aç ›' }).getAttribute('href')).toBe(
+  expect(screen.getByRole('link', { name: 'Teklif çalışmasını aç' }).getAttribute('href')).toBe(
     '/sales-cases/case1',
   );
   expect(screen.getByText(/2027/)).toBeTruthy();
@@ -344,7 +428,7 @@ it('protects a draft and an uncertain request from same-customer tab navigation'
   setup({ uncertain: true });
   await fill();
   fireEvent.click(screen.getByRole('link', { name: 'Genel bilgilere dön' }));
-  await screen.findByText('Teklif çalışması taslağını bırakmadan önce');
+  await screen.findByRole('heading', { name: 'Taslak açık' });
   fireEvent.click(screen.getByRole('button', { name: 'Bu ekranda kal' }));
   expect(screen.getByRole('form', { name: 'Yeni teklif çalışması' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Çalışmayı ve takibi kaydet' }));
@@ -431,8 +515,9 @@ it.each(['accepted', 'interrupted'])(
         </Routes>
       </MemoryRouter>,
     );
+    fireEvent.click(await screen.findByRole('button', { name: 'Diğer işlemler' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Poliçelendirmeyi düzelt' }));
-    expect(screen.getByText('POL-77')).toBeTruthy();
+    expect(await screen.findByText('Poliçe · POL-77')).toBeTruthy();
     fireEvent.input(screen.getByLabelText(/Yeni takip zamanı/), {
       target: { value: '2027-01-10T09:00' },
     });

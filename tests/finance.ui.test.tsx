@@ -160,26 +160,32 @@ it('fills the current balance and agency date without submitting a collection', 
   expect(screen.getByText(/100,00 ₺ .*Havale/)).toBeTruthy();
   expect(fetcher).not.toHaveBeenCalled();
 });
-it('freezes an uncertain write and retries the exact body and key without a second draft', async () => {
-  let posts = 0;
-  const fetcher = vi.fn(async (_u: string, init?: RequestInit) => {
-    if (init?.method === 'POST') {
-      if (++posts === 1) throw Error('connection lost');
-      return reply({ receivableId: 'f1', version: 2, entryId: 'e1' });
-    }
-    return reply(updated);
-  });
-  vi.stubGlobal('fetch', fetcher);
-  const done = mount();
-  fill();
-  fireEvent.click(screen.getByRole('button', { name: 'Tahsilatı kaydet' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Aynı kaydı güvenle yeniden dene' }));
-  await waitFor(() => expect(done).toHaveBeenCalledOnce());
-  const calls = fetcher.mock.calls.filter(([, i]) => i?.method === 'POST');
-  expect(calls).toHaveLength(2);
-  expect(calls[1]![1]?.body).toBe(calls[0]![1]?.body);
-  expect(calls[1]![1]?.headers).toEqual(calls[0]![1]?.headers);
-});
+it.each(['network error', '503 response'])(
+  'freezes an uncertain write and retries the exact body and key without a second draft after %s',
+  async (failure) => {
+    let posts = 0;
+    const fetcher = vi.fn(async (_u: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        if (++posts === 1) {
+          if (failure === '503 response') return reply(null, 503);
+          throw Error('connection lost');
+        }
+        return reply({ receivableId: 'f1', version: 2, entryId: 'e1' });
+      }
+      return reply(updated);
+    });
+    vi.stubGlobal('fetch', fetcher);
+    const done = mount();
+    fill();
+    fireEvent.click(screen.getByRole('button', { name: 'Tahsilatı kaydet' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Aynı kaydı güvenle yeniden dene' }));
+    await waitFor(() => expect(done).toHaveBeenCalledOnce());
+    const calls = fetcher.mock.calls.filter(([, i]) => i?.method === 'POST');
+    expect(calls).toHaveLength(2);
+    expect(calls[1]![1]?.body).toBe(calls[0]![1]?.body);
+    expect(calls[1]![1]?.headers).toEqual(calls[0]![1]?.headers);
+  },
+);
 it.each(['mismatched proof', 'invalid history'])(
   'only retries reads after accepted write and %s',
   async (failure) => {
@@ -234,7 +240,7 @@ it('keeps a conflict draft and explicitly compares fresh balance before adopting
   fireEvent.click(await screen.findByRole('button', { name: 'Güncel bilgileri karşılaştır' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Güncel bilgilerle devam et' }));
   expect((screen.getByLabelText('Tutar (TRY) *') as HTMLInputElement).value).toBe('30.00');
-  expect(screen.getByText(/Görüntülenen kalan/).textContent).toContain('70,00');
+  expect(screen.getByText(/Kalan alacak/).textContent).toContain('70,00');
   fireEvent.click(screen.getByLabelText('Bu tutarı acentenin aldığını onaylıyorum'));
   fireEvent.click(screen.getByRole('button', { name: 'Tahsilatı kaydet' }));
   await waitFor(() => expect(posts).toBe(2));
@@ -291,7 +297,7 @@ it('uses server totals for the filtered collection and does not offer writes to 
       <FinancePage />
     </MemoryRouter>,
   );
-  await screen.findByRole('button', { name: 'Örnek Müşteri' });
+  await screen.findByRole('rowheader', { name: /Örnek Müşteri/ });
   expect(screen.queryByRole('button', { name: 'Yeni acente alacağı' })).toBeNull();
   expect(screen.getByLabelText('Filtrelenmiş kayıtların toplamı').textContent).toContain('700,00');
 });
@@ -342,21 +348,22 @@ it('isolates malformed list and detail responses and retries the same filters an
   const retryList = await screen.findByRole('button', { name: 'Listeyi yeniden yükle' });
   expect(screen.queryByLabelText('Filtrelenmiş kayıtların toplamı')).toBeNull();
   fireEvent.click(retryList);
-  fireEvent.click(await screen.findByRole('button', { name: 'Örnek Müşteri' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Detayı aç' }));
+  expect(screen.queryByRole('form', { name: 'Muhasebe filtreleri' })).toBeNull();
   fireEvent.click(await screen.findByRole('button', { name: 'Alacağı yeniden yükle' }));
   expect(screen.queryByText('Başka alacak')).toBeNull();
   fireEvent.click(await screen.findByRole('button', { name: 'Önceki tahsilatlar' }));
   const retryHistory = await screen.findByRole('button', { name: 'Alacağı yeniden yükle' });
-  expect(screen.getByRole('button', { name: 'Örnek Müşteri' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Muhasebe listesine dön' })).toBeTruthy();
   fireEvent.click(retryHistory);
   await screen.findByText(/Tahsilat · 30,00 ₺/);
-  fireEvent.click(screen.getByRole('button', { name: 'Detayı kapat' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Muhasebe listesine dön' }));
   await waitFor(() =>
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Örnek Müşteri' })),
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Detayı aç' })),
   );
   expect(screen.getByRole('button', { name: 'İlk sayfa' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Detayı aç' }));
-  await screen.findByRole('button', { name: 'Detayı kapat' });
+  await screen.findByRole('button', { name: 'Muhasebe listesine dön' });
   fireEvent.click(screen.getByRole('button', { name: 'Tarayıcı geri' }));
   await waitFor(() =>
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Detayı aç' })),
@@ -410,12 +417,24 @@ it('shows one creation heading and keeps collection ahead of balance corrections
   const detail = await screen.findByRole<HTMLButtonElement>('button', { name: 'Detayı aç' });
   await waitFor(() => expect(detail.disabled).toBe(false));
   fireEvent.click(detail);
-  const actions = await screen.findByRole('group', { name: 'Alacak işlemleri' });
-  expect(Array.from(actions.querySelectorAll('button'), (button) => button.textContent)).toEqual([
+  const recordPanel = await screen.findByRole('region', { name: 'Alacak ve tahsilat detayı' });
+  expect(recordPanel.querySelector('.finance-record-title button')?.textContent).toBe(
     'Tahsilat kaydet',
-    'Alacağı veya vadeyi düzelt',
-    'Alacağı iptal et',
-  ]);
+  );
   fireEvent.click(screen.getByRole('button', { name: 'Tahsilat kaydet' }));
-  expect(await screen.findByRole('heading', { name: 'Tahsilat kaydet', level: 3 })).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'Tahsilat kaydet', level: 2 })).toBeTruthy();
+  expect(screen.queryByRole('region', { name: 'Alacak ve tahsilat detayı' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Tahsilat kaydet' })),
+  );
+  const more = screen.getByText('Diğer işlemler').closest('details')!;
+  more.open = true;
+  fireEvent.click(screen.getByRole('button', { name: 'Alacağı veya vadeyi düzelt' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'Alacağı veya vadeyi düzelt' }),
+    ),
+  );
 });

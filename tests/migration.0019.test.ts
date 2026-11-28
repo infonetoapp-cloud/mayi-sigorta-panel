@@ -12,6 +12,7 @@ import {
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
+import { expectHistoricalMigrationBlob } from './support/migration-evidence';
 const root = process.cwd();
 const migration = '0019_m4_internal_document_validation.sql';
 const files = readdirSync('db/migrations')
@@ -125,23 +126,17 @@ describe('0019 forward structural acceptance', () => {
     180000,
   );
   it('keeps accepted 0000–0018 SQL/snapshots and the prior journal entries byte-identical', () => {
+    const checkpoint = '5d71586a0a18189b726b55f7899fd5d5dd55d3fd';
     for (const dir of ['db/migrations', 'db/migrations/meta'])
       for (const n of readdirSync(dir).filter(
         (n) => /^\d{4}_/u.test(n) && Number(n.slice(0, 4)) <= 18,
       )) {
-        const committed = spawnSync(
-          'git',
-          ['show', `5d71586a0a18189b726b55f7899fd5d5dd55d3fd:${dir}/${n}`],
-          { cwd: root },
-        );
-        expect(committed.status).toBe(0);
-        expect(readFileSync(resolve(dir, n))).toEqual(committed.stdout);
+        expectHistoricalMigrationBlob(`${dir}/${n}`, checkpoint);
       }
-    const old = spawnSync(
-      'git',
-      ['show', '5d71586a0a18189b726b55f7899fd5d5dd55d3fd:db/migrations/meta/_journal.json'],
-      { cwd: root, encoding: 'utf8' },
-    );
+    const old = spawnSync('git', ['show', `${checkpoint}:db/migrations/meta/_journal.json`], {
+      cwd: root,
+      encoding: 'utf8',
+    });
     ok(old);
     const journal = JSON.parse(readFileSync('db/migrations/meta/_journal.json', 'utf8'));
     const prefix = JSON.parse(String(old.stdout)).entries;

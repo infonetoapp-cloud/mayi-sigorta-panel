@@ -1,4 +1,4 @@
-import { evaluatePortfolioRead } from '../auth/authorization';
+import { evaluatePortfolioRead, type RenewalReadAuthorization } from '../auth/authorization';
 import type { AuthenticatedUserContext } from '../auth/identity';
 import type { CustomerCoverageSummary, CoveragePolicy } from '../../shared/customer-coverage';
 export class CustomerCoverageError extends Error {
@@ -19,6 +19,7 @@ interface SummaryRow {
   typeCount: number;
   policiesJson: string;
 }
+const compactBranchLimit = 3;
 /** One bounded page, one aggregate SELECT, one final authorization/session batch.
  * Catalog joins are historical labels under policy authority, not selectable options.
  * No Task/renewal/party join; policyholder identity is p.customer_id exclusively. */
@@ -26,6 +27,8 @@ export async function readCustomerCoverage(
   db: D1Database,
   original: AuthenticatedUserContext,
   customerIds: readonly string[],
+  includeAllTypes = false,
+  renewalRead?: RenewalReadAuthorization,
 ): Promise<Map<string, CustomerCoverageSummary>> {
   const member = original.memberships[0];
   if (!member || member.status !== 'ACTIVE') throw new CustomerCoverageError(404);
@@ -44,7 +47,7 @@ export async function readCustomerCoverage(
     primary: customer,
     related: policy,
     health,
-  } = await evaluatePortfolioRead(db, context, active.agencyId, 'coverage');
+  } = await evaluatePortfolioRead(db, context, active.agencyId, 'coverage', false, renewalRead);
   if (
     customer.decision !== 'ALLOW' ||
     !['ASSIGNED', 'AGENCY'].includes(customer.effectiveScope ?? '')
@@ -155,7 +158,7 @@ export async function readCustomerCoverage(
     branches AS (SELECT customer_id,branch_id,branchName,COUNT(*) AS n FROM visible WHERE coverageState='IN_FORCE' GROUP BY customer_id,branch_id,branchName),
     ranked_types AS (SELECT *,ROW_NUMBER() OVER(PARTITION BY customer_id ORDER BY n DESC,branchName COLLATE NOCASE,branch_id) AS rn FROM branches),
     type_counts AS (SELECT customer_id,COUNT(*) AS typeCount FROM branches GROUP BY customer_id),
-    type_labels AS (SELECT customer_id,json_group_array(json_object('label',branchName,'count',n)) AS typesJson FROM (SELECT * FROM ranked_types WHERE rn<=3 ORDER BY customer_id,rn) GROUP BY customer_id),
+    type_labels AS (SELECT customer_id,json_group_array(json_object('label',branchName,'count',n)) AS typesJson FROM (SELECT * FROM ranked_types ${includeAllTypes ? '' : `WHERE rn<=${compactBranchLimit}`} ORDER BY customer_id,rn) GROUP BY customer_id),
     ranked_policies AS (SELECT *,ROW_NUMBER() OVER(PARTITION BY customer_id ORDER BY end_date,id) AS rn FROM visible WHERE coverageState='IN_FORCE'),
     previews AS (SELECT customer_id,json_group_array(json_object('policyId',id,'policyNumber',policy_number,'branchName',branchName,'productName',productName,'insurerName',insurerName,'startDate',start_date,'endDate',end_date)) AS policiesJson FROM (SELECT * FROM ranked_policies WHERE rn<=3 ORDER BY customer_id,rn) GROUP BY customer_id)
     SELECT t.customer_id AS customerId,t.activePolicyCount,t.expiredPolicyCount,t.scheduledPolicyCount,t.cancelledPolicyCount,t.voidedPolicyCount,t.archivedPolicyCount,t.invalidPeriodPolicyCount,COALESCE(l.typesJson,'[]') AS typesJson,COALESCE(tc.typeCount,0) AS typeCount,COALESCE(v.policiesJson,'[]') AS policiesJson FROM totals t LEFT JOIN type_labels l USING(customer_id) LEFT JOIN type_counts tc USING(customer_id) LEFT JOIN previews v USING(customer_id)`,
@@ -179,7 +182,7 @@ export async function readCustomerCoverage(
           archivedPolicyCount: row.archivedPolicyCount,
           invalidPeriodPolicyCount: row.invalidPeriodPolicyCount,
           types,
-          additionalTypeCount: Math.max(0, row.typeCount - 3),
+          additionalTypeCount: Math.max(0, row.typeCount - types.length),
           policies,
           nearestExpiry: policies[0] ?? null,
         });

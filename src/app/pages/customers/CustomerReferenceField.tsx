@@ -100,7 +100,9 @@ export function CustomerReferenceField({
         </>
       )}
       <small id={id + '-help'}>
-        Çalışan seçebilir veya listede olmayan birini elle girebilirsiniz.
+        {filtering
+          ? 'Listede yoksa “İsme göre ara”yı seçin.'
+          : 'Çalışan seçebilir veya listede olmayan birini elle girebilirsiniz.'}
       </small>
       {busy && <span role="status">Çalışanlar yükleniyor…</span>}
       {error && (

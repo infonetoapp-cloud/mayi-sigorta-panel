@@ -1,9 +1,7 @@
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
-import { SessionVerificationError } from '../auth/errors';
+import { authenticateOperationalRequest } from '../auth/operational-request';
 import type { AppDependencies, Env } from '../index';
-import { parseLocalSessionConfig, createLocalSessionVerifier } from '../auth/session';
-import { createApplicationIdentityResolver } from '../auth/identity';
 import { parseCsrfConfig } from '../config';
 import { verifyCsrfMutationGuard } from '../security/csrf';
 import { AuthHttpError } from '../auth/routes';
@@ -34,22 +32,9 @@ export function registerFinanceRoutes(app: Hono<{ Bindings: Env }>, deps: AppDep
       },
       status,
     );
-  async function auth(c: Context<{ Bindings: Env }>) {
-    try {
-      const config = parseLocalSessionConfig(c.env),
-        p = await (
-          deps.createSessionVerifier?.(config) ?? createLocalSessionVerifier({ config })
-        ).verify(c.req.raw),
-        resolver = deps.createResolver?.(c.env.DB) ?? createApplicationIdentityResolver(c.env.DB);
-      return { principal: p, context: await resolver.resolve(p) };
-    } catch {
-      return null;
-    }
-  }
   function error(c: Context<{ Bindings: Env }>, e: unknown) {
     if (e instanceof AuthHttpError)
       return c.json({ success: false, error: { code: e.code, message: e.message } }, e.status);
-    if (e instanceof SessionVerificationError) return fail(c, 401, 'UNAUTHENTICATED');
     if (e instanceof FinanceError) return fail(c, e.status, e.code);
     if (e instanceof z.ZodError || e instanceof SyntaxError)
       return fail(c, 400, 'VALIDATION_ERROR');
@@ -57,9 +42,8 @@ export function registerFinanceRoutes(app: Hono<{ Bindings: Env }>, deps: AppDep
   }
   app.get('/api/finance/receivables', async (c) => {
     c.header('Cache-Control', 'private, no-store');
-    const a = await auth(c);
-    if (!a) return fail(c, 401, 'UNAUTHENTICATED');
     try {
+      const a = await authenticateOperationalRequest(c.req.raw, c.env, deps);
       return c.json({ success: true, data: await listFinance(c.env.DB, a.context, c.req.query()) });
     } catch (e) {
       return error(c, e);
@@ -67,9 +51,8 @@ export function registerFinanceRoutes(app: Hono<{ Bindings: Env }>, deps: AppDep
   });
   app.get('/api/finance/receivables/:id', async (c) => {
     c.header('Cache-Control', 'private, no-store');
-    const a = await auth(c);
-    if (!a) return fail(c, 401, 'UNAUTHENTICATED');
     try {
+      const a = await authenticateOperationalRequest(c.req.raw, c.env, deps);
       return c.json({
         success: true,
         data: await financeDetail(c.env.DB, a.context, c.req.param('id'), c.req.query()),
@@ -80,9 +63,8 @@ export function registerFinanceRoutes(app: Hono<{ Bindings: Env }>, deps: AppDep
   });
   app.post('/api/finance/commands', async (c) => {
     c.header('Cache-Control', 'private, no-store');
-    const a = await auth(c);
-    if (!a) return fail(c, 401, 'UNAUTHENTICATED');
     try {
+      const a = await authenticateOperationalRequest(c.req.raw, c.env, deps);
       const csrf = await verifyCsrfMutationGuard(c.req.raw, {
         authenticatedSubject: a.principal.subject,
         secret: parseCsrfConfig(c.env).CSRF_SECRET,

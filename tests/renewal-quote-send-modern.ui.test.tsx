@@ -13,6 +13,15 @@ import TodayWorkPage from '../src/app/pages/today-work/TodayWorkPage';
 import { installQuotePopBoundary } from '../src/app/pages/today-work/quote-navigation';
 import type { TodayTaskDto, TodayTasksResponseData } from '../src/shared/types';
 
+function openQuoteDocuments() {
+  openWorkspaceSection('Teklifler');
+  const details = screen.getByText('Teklif belgeleri ve önceki işlemler').closest('details')!;
+  if (!details.open) {
+    details.open = true;
+    fireEvent(details, new Event('toggle'));
+  }
+}
+
 const baseVersion: QuoteVersion = {
   id: 'v1',
   version_number: 1,
@@ -192,7 +201,7 @@ function fixture(
   };
 }
 async function open() {
-  if (screen.queryByRole('button', { name: 'Teklifler' })) openWorkspaceSection('Teklifler');
+  if (screen.queryByRole('button', { name: 'Teklifler' })) openQuoteDocuments();
   {
     const read = screen.queryByRole('button', { name: 'Teklif geçmişini aç' });
     if (read) fireEvent.click(read);
@@ -696,7 +705,7 @@ it('preserves communication/task drafts and pins an unresolved SENT attempt thro
     );
     fireEvent.click(await screen.findByRole('button', { name: /Seçili Sentetik Müşteri/ }));
     openWorkspaceSections();
-    openWorkspaceSection('Teklifler');
+    openQuoteDocuments();
     {
       const read = screen.queryByRole('button', { name: 'Teklif geçmişini aç' });
       if (read) fireEvent.click(read);
@@ -708,7 +717,7 @@ it('preserves communication/task drafts and pins an unresolved SENT attempt thro
     fireEvent.change(screen.getByLabelText('İç not'), {
       target: { value: 'Korunan iletişim taslağı' },
     });
-    if (screen.queryByRole('button', { name: 'Teklifler' })) openWorkspaceSection('Teklifler');
+    if (screen.queryByRole('button', { name: 'Teklifler' })) openQuoteDocuments();
     fireEvent.click(screen.getByRole('button', { name: 'Teklifi gönderildi olarak kaydet' }));
     await screen.findByText(/İletişim\/görev taslağını açıkça kapatın/);
     expect(
@@ -718,14 +727,14 @@ it('preserves communication/task drafts and pins an unresolved SENT attempt thro
       'Korunan iletişim taslağı',
     );
     openWorkspaceSection('İletişim');
-    fireEvent.click(screen.getByRole('button', { name: 'Formu kapat ve taslağı bırak' }));
-    openWorkspaceSection('Teklifler');
+    fireEvent.click(screen.getByRole('button', { name: 'Görüşmelere dön' }));
+    openQuoteDocuments();
     openWorkspaceSection('Görev işlemleri');
-    fireEvent.click(screen.getByRole('button', { name: 'Yeni takip planını aç' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Yeni takip planla' }));
     fireEvent.change(screen.getByLabelText('Yeni takip zamanı (İstanbul)'), {
       target: { value: '2099-01-01T12:00' },
     });
-    if (screen.queryByRole('button', { name: 'Teklifler' })) openWorkspaceSection('Teklifler');
+    if (screen.queryByRole('button', { name: 'Teklifler' })) openQuoteDocuments();
     fireEvent.click(screen.getByRole('button', { name: 'Teklifi gönderildi olarak kaydet' }));
     expect((screen.getByLabelText('Yeni takip zamanı (İstanbul)') as HTMLInputElement).value).toBe(
       '2099-01-01T12:00',
@@ -735,8 +744,8 @@ it('preserves communication/task drafts and pins an unresolved SENT attempt thro
     ).toBeNull();
     openWorkspaceSection('Görev işlemleri');
     fireEvent.click(screen.getByRole('button', { name: 'Plan taslağını kapat' }));
-    openWorkspaceSection('Teklifler');
-    if (screen.queryByRole('button', { name: 'Teklifler' })) openWorkspaceSection('Teklifler');
+    openQuoteDocuments();
+    if (screen.queryByRole('button', { name: 'Teklifler' })) openQuoteDocuments();
     fireEvent.click(screen.getByRole('button', { name: 'Teklifi gönderildi olarak kaydet' }));
     fireEvent.change(
       screen.getByLabelText('Gönderildi olarak kaydedilecek teklif ve güncel sürüm'),
@@ -744,8 +753,8 @@ it('preserves communication/task drafts and pins an unresolved SENT attempt thro
     );
     submit();
     await screen.findByRole('button', { name: 'Aynı gönderildi isteğini yeniden dene' });
-    fireEvent.click(screen.getByRole('button', { name: 'Listeyi yenile' }));
-    await screen.findByText(/Teklif işleminin belirsiz sonucu/);
+    fireEvent.click(screen.getByRole('button', { name: 'Görev listesine dön' }));
+    await screen.findByText('Listeye dönmeden önce teklif kaydının sonucunu kontrol edin.');
     expect(screen.queryByText(/Klasik çalışma alanı/)).toBeNull();
     expect(
       screen.getByRole('button', { name: 'Aynı gönderildi isteğini yeniden dene' }),
@@ -792,7 +801,7 @@ it('blocks navigation during confirmed-write GET-only recovery without silently 
   submit();
   await screen.findByRole('button', { name: 'Yalnız gönderildi kanıtını yeniden oku' });
   fireEvent.click(screen.getByRole('button', { name: 'Görev listesine dön' }));
-  await screen.findByText(/Teklif işleminin belirsiz sonucu/);
+  await screen.findByText('Listeye dönmeden önce teklif kaydının sonucunu kontrol edin.');
   expect(
     screen.queryByRole('button', { name: 'Aynı gönderildi isteğini yeniden dene' }),
   ).toBeNull();
@@ -904,7 +913,7 @@ it.each(['quote-draft', 'sent-draft', 'sent-unresolved'])(
     );
     fireEvent.click(await screen.findByRole('button', { name: /Seçili Sentetik Müşteri/ }));
     openWorkspaceSections();
-    openWorkspaceSection('Teklifler');
+    openQuoteDocuments();
     {
       const read = screen.queryByRole('button', { name: 'Teklif geçmişini aç' });
       if (read) fireEvent.click(read);
@@ -916,7 +925,7 @@ it.each(['quote-draft', 'sent-draft', 'sent-unresolved'])(
         target: { value: 'Korunan Phase4F taslağı' },
       });
     } else {
-      if (screen.queryByRole('button', { name: 'Teklifler' })) openWorkspaceSection('Teklifler');
+      if (screen.queryByRole('button', { name: 'Teklifler' })) openQuoteDocuments();
       fireEvent.click(screen.getByRole('button', { name: 'Teklifi gönderildi olarak kaydet' }));
       fireEvent.change(
         screen.getByLabelText('Gönderildi olarak kaydedilecek teklif ve güncel sürüm'),
@@ -936,7 +945,7 @@ it.each(['quote-draft', 'sent-draft', 'sent-unresolved'])(
         'Korunan Phase4F taslağı',
       );
     else {
-      openWorkspaceSection('Teklifler');
+      openQuoteDocuments();
       expect(screen.getByRole('form', { name: 'Gönderildi durum kaydı' }).textContent).toContain(
         '123,45',
       );

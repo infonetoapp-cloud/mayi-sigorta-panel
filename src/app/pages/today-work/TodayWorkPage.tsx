@@ -1,23 +1,47 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
-import { CircleAlert, RefreshCw } from 'lucide-react';
-import type { RenewalStateCode, TodayTaskDto } from '../../../shared/types';
-import type { SalesTaskDto } from '../../../shared/sales';
+import {
+  ArrowRight,
+  CalendarClock,
+  CalendarDays,
+  ChevronDown,
+  FileText,
+  UserRound,
+} from 'lucide-react';
+import type { RenewalStateCode, TodayTaskDto, WorkTaskDto } from '../../../shared/types';
 import { PageHeader } from '../../components/layout/PageContainer';
+import {
+  restoreWorkspaceOffset,
+  scrollWorkspace,
+  workspaceScrollTop,
+} from '../../components/layout/workspace-scroll';
 import { NavigationDecision } from '../../components/layout/NavigationDecision';
+import { ReturnToRecords } from '../../components/layout/OperationalNavigation';
 import { Button } from '../../components/ui/button';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/ui/card';
 import { TaskStatisticsPanel } from '../../components/TaskStatisticsPanel';
+import { CustomerActiveBranches } from '../customers/CustomerActiveBranches';
+import { CustomerCallFact } from '../customers/CustomerCallFact';
+import { customerHistoryReturn } from '../customers/customer-history-navigation';
 import { useTaskQueue, type WorkQueue } from './use-task-queue';
 import { RenewalInteractionsSection } from './RenewalInteractionsSection';
 import type { InteractionRisk } from './interaction-model';
 import { TaskOperationsSection, type TaskOperationRisk } from './TaskOperationsSection';
-import { RenewalQuotesSection, type QuoteRisk } from './RenewalQuotesSection';
+import type { QuoteRisk } from './RenewalQuotesSection';
+import { TodayRenewalOffers } from './TodayRenewalOffers';
 import { registerQuotePopGuard } from './quote-navigation';
 import { RenewalOutcomesSection } from './RenewalOutcomesSection';
 import { OperationSelector, OperationPanel } from '../../components/workspace/OperationWorkspace';
 import { RecordDetails } from '../../components/workspace/RecordDetails';
 import { WorkQueueTable, workQueueBuckets } from './WorkQueueTable';
+import { renewalWorkAction, workStatuses, WorkStatus } from './work-presentation';
 import {
   useWorkNavigation,
   workUrl,
@@ -46,6 +70,14 @@ function due(value: string, timezone: string, dateOnly = false) {
     return 'Tarih kullanılamıyor';
   }
 }
+function restoreQueuePosition(target: HTMLElement, scroll: number, savedTop: number | undefined) {
+  target.focus({ preventScroll: true });
+  scrollWorkspace(scroll);
+  restoreWorkspaceOffset(target, savedTop);
+}
+function selectionKey(view: WorkQueue, authority: number, task: TodayTaskDto) {
+  return `${view}:${authority}:${task.taskId}:${task.renewalId}`;
+}
 function Workspace({ owner }: { owner: boolean }) {
   const navigate = useNavigate();
   const route = useLocation();
@@ -59,7 +91,13 @@ function Workspace({ owner }: { owner: boolean }) {
     if (!taskId) return undefined;
     const matching = [...(navigation?.entries.values() ?? [])]
       .reverse()
-      .find((entry) => entry.taskId === taskId && entry.queue === 'WORK');
+      .find(
+        (entry) =>
+          entry.taskId === taskId &&
+          entry.queue === 'WORK' &&
+          entry.returnFocus !== 'queue-row' &&
+          entry.returnFocus !== 'closed-task',
+      );
     if (matching) return matching;
     const section = Object.entries(workSectionLabels).find(
       ([id]) => id === params.get('work'),
@@ -74,6 +112,7 @@ function Workspace({ owner }: { owner: boolean }) {
     };
   });
   const [leave, setLeave] = useState<(() => void) | null>(null);
+  const fromOverview = route.state?.fromOverview === true || bookmark?.fromOverview === true;
   const [queueSearch, setQueueSearch] = useState(bookmark?.queueSearch ?? '');
   const [queueBucket, setQueueBucket] = useState(bookmark?.queueBucket ?? 'ALL');
   const [focusedSection, setFocusedSection] = useState<{
@@ -84,11 +123,15 @@ function Workspace({ owner }: { owner: boolean }) {
   function stay() {
     document.querySelector<HTMLDialogElement>('.navigation-decision')?.close?.();
     setLeave(null);
-    overview.current?.focus();
+    overview.current?.focus({ preventScroll: true });
   }
-  const [outcomeLink, setOutcomeLink] = useState<{ renewalId: string; message: string } | null>(
-    null,
-  );
+  const [outcomeLink, setOutcomeLink] = useState<{
+    renewalId: string;
+    customerId: string;
+    message: string;
+    policyId?: string;
+    returnKey: string;
+  } | null>(null);
   const [operationMessage, setOperationMessage] = useState(''),
     [operationUnresolved, setOperationUnresolved] = useState(false);
   const operationRisk = useRef<{ key: string; risk: TaskOperationRisk } | null>(null);
@@ -109,10 +152,15 @@ function Workspace({ owner }: { owner: boolean }) {
     } | null>(null);
   const overview = useRef<HTMLHeadingElement>(null),
     heading = useRef<HTMLHeadingElement>(null),
+    operationRegion = useRef<HTMLDivElement>(null),
+    sectionScroll = useRef<number | null>(null),
     customerLink = useRef<HTMLAnchorElement>(null),
     policyLink = useRef<HTMLAnchorElement>(null),
     returnFocus = useRef(false),
     buttons = useRef(new Map<string, HTMLElement>());
+  const actionOrigin = useRef<{ taskId: string; scroll: number; top?: number } | null>(
+    bookmark?.queueOrigin ? { taskId: bookmark.taskId, ...bookmark.queueOrigin } : null,
+  );
   const items = queue.data
     ? queue.view === 'UNASSIGNED'
       ? queue.data.unassignedItems
@@ -124,11 +172,19 @@ function Workspace({ owner }: { owner: boolean }) {
           (task): task is TodayTaskDto => task.kind !== 'GENERAL' && task.taskId === selection.id,
         )
       : undefined;
+  const historyReturn = customerHistoryReturn(route.state, selected?.customerId);
+  const returnToHistory = historyReturn
+    ? () => void navigate(historyReturn.to, { state: historyReturn.state, replace: true })
+    : undefined;
   useEffect(() => {
-    if (queue.restoredSelection) setSelection({ ...queue.restoredSelection, queue: queue.view });
-  }, [queue.restoredSelection]);
+    if (queue.restoredSelection && bookmark?.returnFocus !== 'queue-row')
+      setSelection({ ...queue.restoredSelection, queue: queue.view });
+  }, [bookmark, queue.restoredSelection]);
   function remember(returnFocus: NonNullable<WorkBookmark['returnFocus']>) {
     if (!selected || !navigation) return;
+    const origin = actionOrigin.current;
+    const queueOrigin =
+      origin?.taskId === selected.taskId ? { scroll: origin.scroll, top: origin.top } : undefined;
     const sections: Record<string, boolean> = {};
     document.querySelectorAll('.workspace-section').forEach((element) => {
       const title = element.getAttribute('data-title');
@@ -137,8 +193,10 @@ function Workspace({ owner }: { owner: boolean }) {
     navigation.entries.set(route.key, {
       taskId: selected.taskId,
       queue: queue.view,
+      fromOverview,
       pageUrls: queue.pageUrls(),
-      pageScroll: scrollY,
+      pageScroll: returnFocus === 'closed-task' ? (queueOrigin?.scroll ?? 0) : workspaceScrollTop(),
+      queueOrigin,
       returnFocus,
       queueScroll:
         document.querySelector('.today-queue > [data-slot="card-content"]')?.scrollTop ?? 0,
@@ -151,13 +209,15 @@ function Workspace({ owner }: { owner: boolean }) {
     if (navigation.entries.size > 10)
       navigation.entries.delete(navigation.entries.keys().next().value!);
   }
-  function rememberGeneral(task: SalesTaskDto) {
+  function rememberQueueRow(task: WorkTaskDto) {
     if (!navigation) return;
     navigation.entries.set(route.key, {
       taskId: task.taskId,
       queue: queue.view,
       pageUrls: queue.pageUrls(),
-      pageScroll: scrollY,
+      pageScroll: workspaceScrollTop(),
+      returnFocus: 'queue-row',
+      rowTop: buttons.current.get(task.taskId)?.getBoundingClientRect().top,
       queueScroll:
         document.querySelector('.today-queue > [data-slot="card-content"]')?.scrollTop ?? 0,
       sections: {},
@@ -183,11 +243,34 @@ function Workspace({ owner }: { owner: boolean }) {
   useEffect(() => {
     if (
       bookmarkRestored.current ||
+      bookmark?.returnFocus !== 'closed-task' ||
+      !queue.data ||
+      queue.loading ||
+      queue.failure
+    )
+      return;
+    const frame = requestAnimationFrame(() => {
+      bookmarkRestored.current = true;
+      heading.current?.focus({ preventScroll: true });
+      const list = document.querySelector('.today-queue > [data-slot="card-content"]');
+      if (list) list.scrollTop = bookmark.queueScroll;
+      scrollWorkspace(bookmark.pageScroll);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [bookmark, queue.data, queue.loading, queue.failure]);
+  useEffect(() => {
+    if (
+      bookmarkRestored.current ||
       !bookmark ||
+      bookmark.returnFocus === 'closed-task' ||
       queue.restoredSelection?.id !== bookmark.taskId ||
       queue.restoredSelection.authority !== queue.authority ||
       (selected?.taskId !== bookmark.taskId &&
-        !items.some((item) => item.kind === 'GENERAL' && item.taskId === bookmark.taskId))
+        !items.some(
+          (item) =>
+            item.taskId === bookmark.taskId &&
+            (bookmark.returnFocus === 'queue-row' || item.kind === 'GENERAL'),
+        ))
     )
       return;
     const frame = requestAnimationFrame(() => {
@@ -197,8 +280,11 @@ function Workspace({ owner }: { owner: boolean }) {
           ? customerLink.current
           : bookmark.returnFocus === 'policy'
             ? policyLink.current
-            : null;
-      if (bookmark.returnFocus) (link ?? overview.current)?.focus({ preventScroll: true });
+            : bookmark.returnFocus === 'queue-row'
+              ? (buttons.current.get(bookmark.taskId) ?? heading.current)
+              : null;
+      if (bookmark.returnFocus && bookmark.returnFocus !== 'queue-row')
+        (link ?? overview.current)?.focus({ preventScroll: true });
       if (
         !bookmark.returnFocus &&
         !bookmark.pageScroll &&
@@ -210,14 +296,32 @@ function Workspace({ owner }: { owner: boolean }) {
       if (list) list.scrollTop = bookmark.queueScroll;
       const area = document.querySelector('.crm-operation-region');
       if (area) area.scrollTop = bookmark.operationScroll ?? 0;
-      scrollTo(0, bookmark.pageScroll);
+      if (bookmark.returnFocus === 'queue-row' && link)
+        restoreQueuePosition(link, bookmark.pageScroll, bookmark.rowTop);
+      else scrollWorkspace(bookmark.pageScroll);
     });
     return () => cancelAnimationFrame(frame);
   }, [selected?.taskId, bookmark, items, queue.restoredSelection, queue.authority]);
-  const interactionKey = selected
-    ? `${queue.view}:${queue.authority}:${selected.taskId}:${selected.renewalId}`
-    : null;
+  const interactionKey = selected ? selectionKey(queue.view, queue.authority, selected) : null;
   activeInteraction.current = interactionKey;
+  const onQuoteRisk = useCallback(
+    (risk: QuoteRisk) => {
+      if (!interactionKey || activeInteraction.current !== interactionKey) return;
+      quoteRisk.current = { key: interactionKey, risk };
+      setQuoteBlocking(risk.dirty || risk.unresolved);
+    },
+    [interactionKey],
+  );
+  function canOperateQuote() {
+    if (activeInteraction.current !== interactionKey) return false;
+    const taskRisk = operationRisk.current?.key === interactionKey && operationRisk.current.risk;
+    const outcomeRisk = terminalRisk.current?.key === interactionKey && terminalRisk.current.risk;
+    return !(
+      (taskRisk && (taskRisk.dirty || taskRisk.unresolved)) ||
+      (outcomeRisk && (outcomeRisk.dirty || outcomeRisk.unresolved)) ||
+      (interactionRisk.current?.key === interactionKey && interactionRisk.current.risk !== 'clean')
+    );
+  }
   function sectionActive(title: string) {
     if (focusedSection?.key === interactionKey) return focusedSection.title === title;
     const restored =
@@ -226,7 +330,9 @@ function Workspace({ owner }: { owner: boolean }) {
             .filter((label) => bookmark?.sections[label])
             .at(-1)
         : undefined;
-    return title === (restored ?? 'Teklifler');
+    const requested = new URLSearchParams(route.search).get('work');
+    const requestedTitle = Object.entries(workSectionLabels).find(([id]) => id === requested)?.[1];
+    return title === (requestedTitle ?? restored ?? 'Teklifler');
   }
   useEffect(() => {
     if (interactionKey) setOperationMessage('');
@@ -250,14 +356,12 @@ function Workspace({ owner }: { owner: boolean }) {
         ['uncertain', 'saved-unread'].includes(interactionRisk.current.risk))
     ) {
       setOperationMessage(
-        'Sonuçlandırma/iletişim işleminin sonucu doğrulanmadan hedef veya liste değiştirilemez. Özgün istek korunur.',
+        'Bu takipteki işlemin sonucu doğrulanmadı. Listeye dönmeden önce sonucu kontrol edin.',
       );
       return;
     }
     if (quoteRisk.current?.key === interactionKey && quoteRisk.current.risk.unresolved) {
-      setOperationMessage(
-        'Teklif işleminin belirsiz sonucu veya yazım sonrası okuması çözülmeden hedef/liste değiştirilemez. Özgün anahtar korunur; işlem iptal edilmiş değildir.',
-      );
+      setOperationMessage('Listeye dönmeden önce teklif kaydının sonucunu kontrol edin.');
       return;
     }
     if (operationRisk.current?.key === interactionKey && operationRisk.current.risk.unresolved) {
@@ -316,7 +420,7 @@ function Workspace({ owner }: { owner: boolean }) {
       document.dispatchEvent(new Event('mayi-navigation-attention'));
       if (unresolved()) {
         setOperationMessage(
-          'Teklif/görev/iletişim/sonuçlandırma işleminin belirsiz sonucu çözülmeden başka sayfaya geçilemez. Özgün istek/anahtar bu ekranda korunur.',
+          'Başka bir sayfaya geçmeden önce bu takipteki kaydın sonucunu kontrol edin.',
         );
         return;
       }
@@ -379,7 +483,7 @@ function Workspace({ owner }: { owner: boolean }) {
     if (leave) leaveHeading.current?.focus();
   }, [leave]);
   useEffect(() => {
-    if (operationMessage) notice.current?.focus();
+    if (operationMessage) notice.current?.focus({ preventScroll: true });
   }, [operationMessage]);
   useEffect(() => {
     if (selected) {
@@ -387,7 +491,15 @@ function Workspace({ owner }: { owner: boolean }) {
         overview.current?.focus();
     } else if (returnFocus.current) {
       returnFocus.current = false;
-      heading.current?.focus();
+      const origin = actionOrigin.current;
+      const action =
+        origin &&
+        buttons.current.get(origin.taskId)?.closest('tr')?.querySelector('button.work-row-action');
+      if (origin && action instanceof HTMLButtonElement) {
+        restoreQueuePosition(action, origin.scroll, origin.top);
+      } else {
+        heading.current?.focus();
+      }
     }
   }, [selected, bookmark]);
   function keyboard(event: KeyboardEvent<HTMLElement>, task: (typeof items)[number]) {
@@ -428,43 +540,201 @@ function Workspace({ owner }: { owner: boolean }) {
   ];
   const activeOperation =
     operationIds.find((id) => sectionActive(workSectionLabels[id])) ?? 'communication';
+  const nextOperation = useRef<keyof typeof workSectionLabels | null>(null);
+  function openOperation(id: keyof typeof workSectionLabels, moveFocus = false) {
+    if (id === activeOperation) return;
+    const anchor = operationRegion.current;
+    const tabs = anchor?.previousElementSibling;
+    const scroll = workspaceScrollTop();
+    sectionScroll.current = scroll;
+    if (anchor && tabs) {
+      const offset = anchor.getBoundingClientRect().top - tabs.getBoundingClientRect().bottom;
+      if (offset < -1) sectionScroll.current = Math.max(0, scroll + offset);
+    }
+    if (moveFocus) nextOperation.current = id;
+    sectionHint(id, true);
+  }
+  const quoteView = !!selected && activeOperation === 'quotes';
+  const detailView = !!selected;
+  useLayoutEffect(() => {
+    if (sectionScroll.current === null) return;
+    const top = sectionScroll.current;
+    sectionScroll.current = null;
+    if (Math.abs(workspaceScrollTop() - top) > 1) scrollWorkspace(top);
+    if (nextOperation.current === activeOperation) {
+      nextOperation.current = null;
+      operationRegion.current?.previousElementSibling
+        ?.querySelector<HTMLElement>('button[aria-pressed="true"]')
+        ?.focus({ preventScroll: true });
+    }
+  }, [activeOperation]);
   const operationRisks = {
     communication: communicationPinned,
     task: taskPinned,
     quotes: quoteBlocking,
     outcomes: terminalBlocking,
   };
+  const taskFacts = selected && queue.data && (
+    <details key={selected.taskId} className="today-contact-details">
+      <summary>
+        Müşteri ve poliçe ayrıntıları
+        <ChevronDown aria-hidden="true" />
+      </summary>
+      <div className="today-contact-details-body">
+        <dl className="today-task-facts">
+          {selected.policyInsurerName && (
+            <div>
+              <dt>Sigorta şirketi</dt>
+              <dd>{selected.policyInsurerName}</dd>
+            </div>
+          )}
+          {selected.policyNumber && (
+            <div>
+              <dt>Poliçe numarası</dt>
+              <dd>{selected.policyNumber}</dd>
+            </div>
+          )}
+          <div>
+            <dt>İşin durumu</dt>
+            <dd>
+              <span className="today-stage">
+                {states[selected.renewalState] ?? selected.renewalState}
+              </span>
+            </dd>
+          </div>
+          {selected.policyInsurerCustomerNumber && (
+            <div>
+              <dt>Sigorta şirketindeki müşteri no</dt>
+              <dd>{selected.policyInsurerCustomerNumber}</dd>
+            </div>
+          )}
+          {selected.customerEmail && (
+            <div className="today-contact-email">
+              <dt>E-posta</dt>
+              <dd>{selected.customerEmail}</dd>
+            </div>
+          )}
+        </dl>
+      </div>
+    </details>
+  );
+  const recordLinks = selected && (
+    <nav className="today-context-links today-record-links" aria-label="Seçili kayıtlar">
+      <Button asChild variant="outline" size="sm">
+        <Link
+          to={`/customers/${encodeURIComponent(selected.customerId)}`}
+          ref={customerLink}
+          onClick={() => remember('customer')}
+          state={{ workReturn: route.key }}
+        >
+          Müşteri profilini aç
+          <ArrowRight aria-hidden="true" />
+        </Link>
+      </Button>
+      {selected.policyId && (
+        <Button asChild variant="outline" size="sm">
+          <Link
+            to={`/policies/${encodeURIComponent(selected.policyId)}`}
+            ref={policyLink}
+            onClick={() => remember('policy')}
+            state={{ workReturn: route.key }}
+          >
+            Poliçeyi aç
+            <ArrowRight aria-hidden="true" />
+          </Link>
+        </Button>
+      )}
+    </nav>
+  );
+  const operationSelector = (
+    <OperationSelector
+      active={activeOperation}
+      showRetainedWork={false}
+      onChange={(id) => openOperation(id as keyof typeof workSectionLabels)}
+      items={operationIds.map((id) => ({
+        id,
+        label: workSectionLabels[id],
+        risk: operationRisks[id],
+        unresolved:
+          id === 'communication'
+            ? ['uncertain', 'saved-unread'].includes(interactionRisk.current?.risk ?? '')
+            : id === 'task'
+              ? operationUnresolved
+              : id === 'quotes'
+                ? quoteRisk.current?.risk.unresolved
+                : terminalRisk.current?.risk.unresolved,
+      }))}
+    />
+  );
+  const operationFeedback = operationMessage && (
+    <div
+      className={outcomeLink?.message === operationMessage ? 'today-outcome-receipt' : undefined}
+    >
+      <p ref={notice} tabIndex={-1} role="status">
+        {operationMessage}
+      </p>
+      {outcomeLink?.message === operationMessage &&
+        (outcomeLink.policyId ? (
+          <div className="customer-form-actions">
+            <Button asChild>
+              <Link
+                to={`/policies/${encodeURIComponent(outcomeLink.policyId)}`}
+                state={{ workReturn: outcomeLink.returnKey }}
+              >
+                Poliçeyi aç
+              </Link>
+            </Button>
+            <Button asChild variant="outline">
+              <Link
+                to={`/customers/${encodeURIComponent(outcomeLink.customerId)}`}
+                state={{ workReturn: outcomeLink.returnKey }}
+              >
+                Müşteri geçmişini aç
+              </Link>
+            </Button>
+          </div>
+        ) : (
+          <Button asChild variant="outline">
+            <Link to={`/renewals/${encodeURIComponent(outcomeLink.renewalId)}`}>
+              Yenileme detayını aç
+            </Link>
+          </Button>
+        ))}
+    </div>
+  );
   return (
-    <div className="today-modern crm-workspace employee-workspace">
-      <PageHeader
-        title="Bugünkü İşler"
-        description={
-          queue.data
-            ? due(queue.data.todayLocalDate + 'T12:00:00Z', queue.data.timezone, true)
-            : 'Günlük takip ve yenileme çalışma alanı'
-        }
-      />
+    <div className="today-modern crm-workspace employee-workspace" data-detail={detailView}>
+      {!selected && (
+        <PageHeader
+          title="Takip kuyruğu"
+          description={
+            queue.data
+              ? due(queue.data.todayLocalDate + 'T12:00:00Z', queue.data.timezone, true)
+              : 'Günlük takip ve yenileme çalışma alanı'
+          }
+        />
+      )}
       {queue.data && !selected && (
-        <div className="employee-day-summary" aria-label="Yüklenen takiplerin özeti">
-          <div className="employee-day-card" data-tone="late">
-            <CircleAlert size={32} aria-hidden="true" />
-            <div>
-              <strong>Geciken takipler</strong>
-              <b>{items.filter((item) => item.bucket === 'OVERDUE').length}</b>
-              <small>Yüklenen kayıtlarda</small>
-            </div>
-          </div>
-          <div className="employee-day-card" data-tone="planned">
-            <RefreshCw size={32} aria-hidden="true" />
-            <div>
-              <strong>Bugün ve yaklaşan</strong>
-              <b>{items.filter((item) => item.bucket !== 'OVERDUE').length}</b>
-              <small>Planlanmış takipler · yüklenen kayıtlarda</small>
-            </div>
-          </div>
+        <div className="work-time-filters" role="group" aria-label="Takip zamanı">
+          {(['ALL', ...workQueueBuckets] as const).map((bucket) => (
+            <Button
+              key={bucket}
+              variant="outline"
+              type="button"
+              aria-pressed={queueBucket === bucket}
+              onClick={() => setQueueBucket(bucket)}
+            >
+              <span className="work-filter-label">
+                {bucket === 'ALL' ? 'Tümü' : workStatuses[bucket].label}
+              </span>
+              <span className="work-filter-count" aria-hidden="true">
+                {items.filter((item) => bucket === 'ALL' || item.bucket === bucket).length}
+              </span>
+            </Button>
+          ))}
         </div>
       )}
-      <div className="today-toolbar">
+      <div className="today-toolbar" hidden={detailView}>
         <Button
           variant="outline"
           onClick={() => {
@@ -477,7 +747,12 @@ function Workspace({ owner }: { owner: boolean }) {
           Listeyi yenile
         </Button>
       </div>
-      <search className="work-queue-search" aria-label="Takip araması" hidden={!!selected}>
+      <div
+        role="search"
+        className="work-queue-search"
+        aria-label="Takip araması"
+        hidden={!!selected}
+      >
         <form
           className="crm-queue-filters"
           method="get"
@@ -514,28 +789,15 @@ function Workspace({ owner }: { owner: boolean }) {
               Ara
             </Button>
           </div>
-          <label className="sr-only" htmlFor="work-queue-filter">
-            Takip zamanı
-          </label>
-          <select
-            id="work-queue-filter"
-            value={queueBucket}
-            onChange={(event) => setQueueBucket(event.target.value)}
-          >
-            <option value="ALL">Tüm zamanlar</option>
-            <option value="OVERDUE">Geciken</option>
-            <option value="TODAY">Bugün</option>
-            <option value="UPCOMING">Yaklaşan</option>
-          </select>
           <small role="status">
             {queue.loading
               ? 'Takipler yükleniyor'
               : queue.data
-                ? `${items.length} ${queue.searchTerm ? 'eşleşen' : 'yüklü'} takip`
+                ? `${visibleItems.length} takip gösteriliyor · ${items.length} yüklü kayıt`
                 : ''}
           </small>
         </form>
-      </search>
+      </div>
       {queue.unavailable && <p role="alert">{queue.unavailable}</p>}
       {leave && (
         <NavigationDecision onStay={stay}>
@@ -586,19 +848,7 @@ function Workspace({ owner }: { owner: boolean }) {
           </Button>
         </NavigationDecision>
       )}
-      {operationMessage && (
-        <p ref={notice} tabIndex={-1} role="status">
-          {operationMessage}
-          {outcomeLink?.message === operationMessage && (
-            <>
-              {' '}
-              <Link to={`/renewals/${encodeURIComponent(outcomeLink.renewalId)}`}>
-                Yenileme detayını aç
-              </Link>
-            </>
-          )}
-        </p>
-      )}
+      {!selected && operationFeedback}
       {queue.loading && (
         <span role="status" className="crm-read-progress" aria-label="Görevler yükleniyor">
           •••
@@ -629,9 +879,11 @@ function Workspace({ owner }: { owner: boolean }) {
               </CardHeader>
               <CardContent>
                 <WorkQueueTable
-                  onGeneralNavigate={rememberGeneral}
+                  onNavigate={rememberQueueRow}
                   items={visibleItems}
-                  selectedId={selected?.taskId}
+                  returnedId={
+                    bookmark?.returnFocus === 'queue-row' ? queue.restoredSelection?.id : undefined
+                  }
                   timezone={queue.data.timezone}
                   onKeyDown={keyboard}
                   register={(id, node) => {
@@ -640,12 +892,28 @@ function Workspace({ owner }: { owner: boolean }) {
                   }}
                   onSelect={(task) =>
                     guarded(() => {
+                      const action = buttons.current
+                        .get(task.taskId)
+                        ?.closest('tr')
+                        ?.querySelector('.work-row-action');
+                      actionOrigin.current = {
+                        taskId: task.taskId,
+                        scroll: workspaceScrollTop(),
+                        top: action?.getBoundingClientRect().top,
+                      };
                       setSelection({
                         id: task.taskId,
                         queue: queue.view,
                         authority: queue.authority,
                       });
-                      void navigate(workUrl(task.taskId, queue.view), { replace: true });
+                      const section = renewalWorkAction(task.renewalState).section;
+                      setFocusedSection({
+                        key: selectionKey(queue.view, queue.authority, task),
+                        title: workSectionLabels[section],
+                      });
+                      void navigate(workUrl(task.taskId, queue.view) + `&work=${section}`, {
+                        replace: true,
+                      });
                     })
                   }
                 />
@@ -700,149 +968,91 @@ function Workspace({ owner }: { owner: boolean }) {
               </CardContent>
             </Card>
             <Card className="today-overview" aria-label="Seçili görev özeti">
+              {selected && (
+                <div className="today-detail-return">
+                  <ReturnToRecords
+                    onClick={() => {
+                      guarded(() => {
+                        if (returnToHistory) returnToHistory();
+                        else {
+                          if (!fromOverview) returnFocus.current = true;
+                          setSelection(null);
+                          void navigate(fromOverview ? '/' : '/today-work', { replace: true });
+                        }
+                      });
+                    }}
+                  >
+                    {historyReturn
+                      ? 'Müşteri geçmişine dön'
+                      : fromOverview
+                        ? 'Genel Bakış’a dön'
+                        : 'Görev listesine dön'}
+                  </ReturnToRecords>
+                </div>
+              )}
               <CardHeader>
-                <CardTitle>
-                  <span ref={overview} tabIndex={-1}>
-                    {selected ? selected.customerDisplayName : 'Bir takip seçin'}
-                  </span>
-                </CardTitle>
+                {selected ? (
+                  <div className="today-contact-heading">
+                    <span className="today-contact-icon">
+                      <UserRound aria-hidden="true" />
+                    </span>
+                    <div className="today-contact-identity">
+                      <h1 ref={overview} tabIndex={-1}>
+                        {selected.customerDisplayName}
+                      </h1>
+                      <p>{selected.title}</p>
+                    </div>
+                    <div className="today-contact-status">
+                      <WorkStatus bucket={selected.bucket} />
+                    </div>
+                  </div>
+                ) : (
+                  <CardTitle>Bir takip seçin</CardTitle>
+                )}
               </CardHeader>
               <CardContent>
                 {selected ? (
                   <>
-                    <Button
-                      variant="ghost"
-                      onClick={() => {
-                        guarded(() => {
-                          returnFocus.current = true;
-                          setSelection(null);
-                        });
-                      }}
-                    >
-                      Görev listesine dön
-                    </Button>
                     <section className="today-summary" aria-label="Özet" tabIndex={-1}>
-                      <div className="today-summary-heading">
-                        <h3>{selected.title}</h3>
-                        <span className="today-status" data-kind={selected.bucket}>
-                          {selected.bucket === 'OVERDUE'
-                            ? 'Geciken'
-                            : selected.bucket === 'TODAY'
-                              ? 'Bugün'
-                              : 'Yaklaşan'}
-                        </span>
-                      </div>
-                      <nav className="today-context-links" aria-label="Seçili kayıtlar">
-                        <Button asChild variant="ghost" size="sm">
-                          <Link
-                            to={`/customers/${encodeURIComponent(selected.customerId)}`}
-                            ref={customerLink}
-                            onClick={() => remember('customer')}
-                            state={{ workReturn: route.key }}
-                          >
-                            Müşteri profilini aç
-                          </Link>
-                        </Button>
-                        {selected.policyId && (
-                          <Button asChild variant="ghost" size="sm">
-                            <Link
-                              to={`/policies/${encodeURIComponent(selected.policyId)}`}
-                              ref={policyLink}
-                              onClick={() => remember('policy')}
-                              state={{ workReturn: route.key }}
-                            >
-                              Poliçeyi aç
-                            </Link>
-                          </Button>
-                        )}
-                      </nav>
-                      <dl className="today-task-facts">
-                        {selected.policyBranchName && (
-                          <div>
-                            <dt>Branş</dt>
-                            <dd>
-                              <span className="work-branch">{selected.policyBranchName}</span>
-                            </dd>
-                          </div>
-                        )}
-                        {selected.policyInsurerName && (
-                          <div>
-                            <dt>Mevcut şirket</dt>
-                            <dd>{selected.policyInsurerName}</dd>
-                          </div>
-                        )}
-
+                      <dl className="today-contact-facts">
                         <div>
-                          <dt>Sonraki takip</dt>
-                          <dd>{due(selected.dueAt, queue.data.timezone)}</dd>
-                        </div>
-                        <div>
-                          <dt>İşin durumu</dt>
+                          <dt>
+                            <CalendarClock aria-hidden="true" /> Takip zamanı
+                          </dt>
                           <dd>
-                            <span className="today-stage">
-                              {states[selected.renewalState] ?? selected.renewalState}
-                            </span>
+                            <time dateTime={selected.dueAt}>
+                              {due(selected.dueAt, queue.data.timezone)}
+                            </time>
                           </dd>
                         </div>
-                        {selected.policyNumber && (
-                          <div>
-                            <dt>Poliçe numarası</dt>
-                            <dd>{selected.policyNumber}</dd>
-                          </div>
-                        )}
+                        <CustomerCallFact
+                          phone={selected.customerPhone}
+                          primaryContact={selected.primaryContact}
+                        />
                         {selected.policyEndDate && (
                           <div>
-                            <dt>Şirket müşteri no</dt>
-                            <dd>{selected.policyInsurerCustomerNumber || 'Kaydedilmedi'}</dd>
-                          </div>
-                        )}
-                        {selected.policyEndDate && (
-                          <div>
-                            <dt>Poliçe bitişi</dt>
+                            <dt>
+                              <CalendarDays aria-hidden="true" /> Poliçe vadesi
+                            </dt>
                             <dd>{due(selected.policyEndDate, queue.data.timezone, true)}</dd>
                           </div>
                         )}
-                        {selected.customerPhone && (
+                        {selected.policyBranchName && (
                           <div>
-                            <dt>Telefon</dt>
-                            <dd>{selected.customerPhone}</dd>
-                          </div>
-                        )}
-                        {selected.customerEmail && (
-                          <div>
-                            <dt>E-posta</dt>
-                            <dd>{selected.customerEmail}</dd>
+                            <dt>
+                              <FileText aria-hidden="true" /> Takip branşı
+                            </dt>
+                            <dd>{selected.policyBranchName}</dd>
                           </div>
                         )}
                       </dl>
-                      <RecordDetails title="İş aşaması ve faaliyet kayıtları">
-                        <p className="today-state-help">
-                          İş aşaması, görüşme ve teklif kayıtlarından ayrıdır. Gerçek temas ve
-                          gönderildi beyanları aşağıdaki yetkili geçmişte gösterilir; bu kayıtlar
-                          aşamayı otomatik değiştirmez.
-                        </p>
-                      </RecordDetails>
+                      <CustomerActiveBranches customerId={selected.customerId} />
                     </section>
-                    <OperationSelector
-                      active={activeOperation}
-                      onChange={(id) => sectionHint(id as keyof typeof workSectionLabels, true)}
-                      items={operationIds.map((id) => ({
-                        id,
-                        label: workSectionLabels[id],
-                        risk: operationRisks[id],
-                        unresolved:
-                          id === 'communication'
-                            ? ['uncertain', 'saved-unread'].includes(
-                                interactionRisk.current?.risk ?? '',
-                              )
-                            : id === 'task'
-                              ? operationUnresolved
-                              : id === 'quotes'
-                                ? quoteRisk.current?.risk.unresolved
-                                : terminalRisk.current?.risk.unresolved,
-                      }))}
-                    />
-                    <div className="crm-operation-region">
+                    {recordLinks}
+                    {taskFacts}
+                    {operationSelector}
+                    <div className="crm-operation-region" ref={operationRegion} tabIndex={-1}>
+                      {operationFeedback}
                       <OperationPanel
                         key={'communication-panel:' + interactionKey}
                         id="communication"
@@ -857,6 +1067,25 @@ function Workspace({ owner }: { owner: boolean }) {
                           <RenewalInteractionsSection
                             key={interactionKey}
                             renewalId={selected.renewalId}
+                            recordName={
+                              selected.policyNumber
+                                ? `${selected.customerDisplayName} · ${selected.policyNumber}`
+                                : selected.customerDisplayName
+                            }
+                            onContinueToOffer={() => guarded(() => openOperation('quotes', true))}
+                            followupTask={
+                              taskPinned || selected.needsReassignment ? undefined : selected
+                            }
+                            onFollowupSaved={(message) => {
+                              if (returnToHistory) {
+                                returnToHistory();
+                                return;
+                              }
+                              setSelection(null);
+                              setOperationMessage(message);
+                              void navigate('/today-work', { replace: true });
+                              queue.refresh();
+                            }}
                             onRiskChange={(risk) => {
                               if (activeInteraction.current === interactionKey) {
                                 interactionRisk.current = { key: interactionKey!, risk };
@@ -879,6 +1108,7 @@ function Workspace({ owner }: { owner: boolean }) {
                           <legend className="sr-only">Görev işlemleri alanı</legend>
                           <TaskOperationsSection
                             followupOnly
+                            allowCompleteOnly
                             key={'operations:' + interactionKey}
                             task={selected}
                             read={(signal) => queue.readOperation(selected.taskId, signal)}
@@ -918,6 +1148,7 @@ function Workspace({ owner }: { owner: boolean }) {
                               }
                             }}
                             onApplied={(message) => setOperationMessage(message)}
+                            onCompleted={returnToHistory}
                           />
                         </fieldset>
                       </OperationPanel>
@@ -929,46 +1160,25 @@ function Workspace({ owner }: { owner: boolean }) {
                       >
                         <fieldset disabled={terminalBlocking} className="task-interaction-boundary">
                           <legend className="sr-only">Teklif işlemleri alanı</legend>
-                          <RenewalQuotesSection
-                            key={'quotes:' + interactionKey}
-                            active={activeOperation === 'quotes'}
-                            renewalId={selected.renewalId}
-                            renewalVersion={selected.renewalVersion}
-                            renewalOpen={!['WON', 'LOST', 'VOIDED'].includes(selected.renewalState)}
+                          <TodayRenewalOffers
+                            active={quoteView}
+                            task={selected}
                             compareRenewal={async (signal) => {
                               const fresh = await queue.readOperation(selected.taskId, signal);
                               return fresh.current?.renewalId === selected.renewalId
                                 ? fresh.current.renewalVersion
                                 : null;
                             }}
-                            canOperate={() => {
-                              if (activeInteraction.current !== interactionKey) return false;
-                              if (
-                                terminalRisk.current?.key === interactionKey &&
-                                (terminalRisk.current.risk.dirty ||
-                                  terminalRisk.current.risk.unresolved)
+                            canOperate={canOperateQuote}
+                            onBlocked={() =>
+                              setOperationMessage(
+                                'İletişim/görev taslağını açıkça kapatın veya önceki yazımı doğrulayın.',
                               )
-                                return false;
-                              if (
-                                (interactionRisk.current?.key === interactionKey &&
-                                  interactionRisk.current.risk !== 'clean') ||
-                                (operationRisk.current?.key === interactionKey &&
-                                  (operationRisk.current.risk.dirty ||
-                                    operationRisk.current.risk.unresolved))
-                              ) {
-                                setOperationMessage(
-                                  'İletişim/görev taslağını açıkça kapatın veya önceki yazımı doğrulayın. Teklif işlemi mevcut taslağı/anahtarı silmez.',
-                                );
-                                return false;
-                              }
-                              return true;
-                            }}
-                            onRisk={(risk) => {
-                              if (activeInteraction.current === interactionKey) {
-                                quoteRisk.current = { key: interactionKey!, risk };
-                                setQuoteBlocking(risk.dirty || risk.unresolved);
-                              }
-                            }}
+                            }
+                            onRisk={onQuoteRisk}
+                            onContinueToOutcome={() =>
+                              guarded(() => openOperation('outcomes', true))
+                            }
                           />
                         </fieldset>
                       </OperationPanel>
@@ -1007,12 +1217,20 @@ function Workspace({ owner }: { owner: boolean }) {
                               setTerminalBlocking(risk.dirty || risk.unresolved);
                             }
                           }}
-                          onApplied={(message) => {
+                          onApplied={(message, policyId) => {
                             if (activeInteraction.current !== interactionKey) return;
+                            remember('closed-task');
                             setOperationMessage(message);
-                            setOutcomeLink({ message, renewalId: selected.renewalId });
+                            setOutcomeLink({
+                              message,
+                              renewalId: selected.renewalId,
+                              customerId: selected.customerId,
+                              policyId,
+                              returnKey: route.key,
+                            });
                             setSelection(null);
-                            queue.refresh();
+                            void navigate('/today-work', { replace: true });
+                            queue.refresh(true);
                           }}
                         />
                       </OperationPanel>
@@ -1024,7 +1242,7 @@ function Workspace({ owner }: { owner: boolean }) {
               </CardContent>
             </Card>
           </div>
-          <div className="today-statistics">
+          <div className="today-statistics" hidden={detailView}>
             <RecordDetails title="İş yükü özeti" lazy>
               <TaskStatisticsPanel key={queue.authority} refreshKey={queue.authority} embedded />
             </RecordDetails>

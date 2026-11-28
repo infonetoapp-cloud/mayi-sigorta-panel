@@ -1,7 +1,61 @@
 .general-task-page {
-  max-inline-size: 70rem;
-  margin-inline: auto;
+  display: grid;
+  gap: var(--space-4);
   min-inline-size: 0;
+}
+.general-task-page > .page-back-link {
+  justify-self: start;
+  margin: 0;
+}
+.general-task-page .page-heading {
+  margin: 0;
+}
+.general-task-page .page-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.general-task-facts,
+.general-task-operations {
+  margin: 0;
+  padding: var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+.general-task-facts dt {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--muted-foreground);
+}
+.general-task-facts dd {
+  margin: var(--space-1) 0 0;
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+.general-task-operations h2 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+.general-task-page .general-task-operations [data-slot='button'] {
+  display: flex;
+  justify-content: space-between;
+  inline-size: 100%;
+  min-inline-size: 0;
+  padding-inline: var(--space-2);
+  text-align: start;
+  color: var(--foreground);
+  border-radius: 0;
+}
+.general-task-operations [data-slot='button'] > svg {
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+  color: var(--muted-foreground);
+}
+.general-task-operations [data-slot='button'] + [data-slot='button'] {
+  border-block-start: 1px solid var(--border);
 }
 .general-task-page .customer-form-actions {
   flex-wrap: wrap;
@@ -12,6 +66,9 @@
   gap: 0.5rem;
   min-inline-size: 0;
 }
+.general-task-page .sales-case-form .general-task-options {
+  margin-block: var(--space-4);
+}
 .general-task-options > label {
   display: flex;
   align-items: center;
@@ -21,6 +78,10 @@
   border: 1px solid var(--border);
   border-radius: 0.5rem;
   cursor: pointer;
+}
+.general-task-page .sales-case-form .general-task-options > label {
+  display: flex;
+  margin: 0;
 }
 .general-task-options input[type='radio'] {
   flex: 0 0 auto;

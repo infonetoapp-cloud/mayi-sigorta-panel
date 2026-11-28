@@ -5,6 +5,7 @@ export function generalTaskSelect(
   queue: string,
   cursor: { dueAt: string; taskId: string } | null,
   exactId?: string,
+  customerId?: string,
 ) {
   const m = ctx.memberships[0]!;
   const scope = (code: string, assigned: string) =>
@@ -49,8 +50,12 @@ export function generalTaskSelect(
     where.push('t.id=?');
     args.push(exactId);
   }
+  if (customerId) {
+    where.push('t.customer_id=?');
+    args.push(customerId);
+  }
   return {
-    sql: `SELECT t.id task_id,t.agency_id,t.customer_id,NULL renewal_id,t.title task_title,t.due_at,t.assignee_membership_id task_assignee_membership_id,t.version task_version,NULL renewal_assignee_membership_id,NULL renewal_state,NULL renewal_version,NULL policy_id,NULL policy_number,NULL policy_end_date,b.name policy_branch_name,NULL policy_insurer_name,NULL policy_insurer_customer_number,CASE WHEN ${reassignment} THEN 1 ELSE 0 END needs_reassignment,0 can_read_policy,c.display_name customer_display_name,NULL customer_email,NULL customer_phone,'GENERAL' task_kind,s.id case_id
+    sql: `SELECT t.id task_id,t.agency_id,t.customer_id,NULL renewal_id,t.title task_title,t.due_at,t.assignee_membership_id task_assignee_membership_id,t.version task_version,NULL renewal_assignee_membership_id,NULL renewal_state,NULL renewal_version,NULL policy_id,NULL policy_number,NULL policy_end_date,b.name policy_branch_name,NULL policy_insurer_name,NULL policy_insurer_customer_number,CASE WHEN ${reassignment} THEN 1 ELSE 0 END needs_reassignment,0 can_read_policy,c.display_name customer_display_name,NULL customer_email,NULL customer_phone,'GENERAL' task_kind,s.id case_id,NULL primary_contact_name,NULL primary_contact_role,NULL primary_contact_phone
  FROM tasks t JOIN customers c ON c.agency_id=t.agency_id AND c.id=t.customer_id JOIN agency_memberships m ON m.agency_id=t.agency_id JOIN users u ON u.id=m.user_id JOIN agencies a ON a.id=m.agency_id
  LEFT JOIN sales_case_tasks l ON l.agency_id=t.agency_id AND l.task_id=t.id LEFT JOIN sales_cases s ON s.agency_id=l.agency_id AND s.id=l.case_id LEFT JOIN insurance_branches b ON b.agency_id=s.agency_id AND b.id=s.branch_id
  LEFT JOIN policies gp ON gp.agency_id=t.agency_id AND gp.id=t.policy_id LEFT JOIN insurance_branches pb ON pb.agency_id=gp.agency_id AND pb.id=gp.branch_id WHERE ${where.join(' AND ')}`,

@@ -9,6 +9,7 @@ import {
 import { istanbulToday } from '../../../shared/customer-profile';
 import { Button } from '../../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
+import { RecordEditorLayout } from '../../components/layout/RecordEditorLayout';
 import { getCsrfToken, invalidateCsrfToken } from '../../csrf';
 import { CustomerNumberGuard } from '../customers/CustomerNumberGuard';
 import { readCustomerResource, useCustomerResource } from '../customers/customer-resource';
@@ -39,6 +40,9 @@ export function PolicyLifecycleSection({
 }) {
   const uid = useId(),
     title = useRef<HTMLHeadingElement>(null),
+    cancelTrigger = useRef<HTMLButtonElement>(null),
+    voidTrigger = useRef<HTMLButtonElement>(null),
+    returnTo = useRef<'cancel' | 'void' | null>(null),
     saving = useRef(false),
     live = useRef(true);
   const base = `/api/policies/${encodeURIComponent(policy.id)}`;
@@ -64,10 +68,28 @@ export function PolicyLifecycleSection({
     };
   }, []);
   useEffect(() => {
-    if (context) title.current?.focus();
+    if (context) {
+      title.current?.focus();
+    } else if (returnTo.current) {
+      (returnTo.current === 'cancel' ? cancelTrigger : voidTrigger).current?.focus();
+      returnTo.current = null;
+    }
   }, [context, review]);
   const locked = busy || !!attempt || blocked;
   const options = kind === 'void' ? voidReasons : cancellationReasons;
+  const editorTitle = review
+    ? 'İşlem özeti'
+    : kind === 'cancel'
+      ? 'İptal bilgileri'
+      : 'Hatalı kayıt bilgileri';
+  function closeEditor() {
+    if (!kind || locked) return;
+    returnTo.current = kind;
+    setContext(null);
+    setKind(null);
+    setError('');
+    setStale(false);
+  }
   async function start(next: 'cancel' | 'void', keepDraft = false) {
     if (saving.current || attempt) return;
     saving.current = true;
@@ -242,12 +264,15 @@ export function PolicyLifecycleSection({
     void execute(saved);
   }
   return (
-    <Card className="policy-lifecycle">
-      <CardHeader>
-        <CardTitle>İptal ve kayıt düzeltme</CardTitle>
-      </CardHeader>
+    <Card className={context ? 'policy-lifecycle policy-editor-workspace' : 'policy-lifecycle'}>
+      {!context && (
+        <CardHeader>
+          <CardTitle>İptal ve kayıt düzeltme</CardTitle>
+        </CardHeader>
+      )}
       <CardContent>
         <CustomerNumberGuard
+          protectSearch
           dirty={!!context}
           unresolved={!!attempt || busy}
           label="Poliçe işlemi"
@@ -265,150 +290,161 @@ export function PolicyLifecycleSection({
         {busy && <p role="status">İşlem kontrol ediliyor…</p>}
         {!context && policy.status === 'ACTIVE' && !policy.archivedAt && (
           <div className="customer-form-actions">
-            <Button variant="danger" disabled={locked} onClick={() => void start('cancel')}>
+            <Button
+              ref={cancelTrigger}
+              variant="danger"
+              disabled={locked}
+              onClick={() => void start('cancel')}
+            >
               Poliçeyi iptal et
             </Button>
-            <Button variant="outline" disabled={locked} onClick={() => void start('void')}>
+            <Button
+              ref={voidTrigger}
+              variant="outline"
+              disabled={locked}
+              onClick={() => void start('void')}
+            >
               Hatalı kaydı düzelt
             </Button>
           </div>
         )}
         {context && kind && (
-          <form
-            aria-labelledby={`${uid}-heading`}
-            action={`${base}/${kind}`}
-            method="post"
-            onSubmit={submit}
+          <RecordEditorLayout
+            id={`${uid}-heading`}
+            title={editorTitle}
+            titleRef={title}
+            back="Poliçe işlemlerine dön"
+            onBack={closeEditor}
+            locked={locked}
+            context={
+              <p>
+                {policy.policyNumber} · {policy.insurer.name}
+                <br />
+                {policy.customer.displayName}
+              </p>
+            }
           >
-            <h3 id={`${uid}-heading`} tabIndex={-1} ref={title}>
-              {review
-                ? 'İşlem özeti'
-                : kind === 'cancel'
-                  ? 'İptal bilgileri'
-                  : 'Hatalı kayıt bilgileri'}
-            </h3>
-            <p>
-              {policy.customer.displayName} · {policy.policyNumber} · {policy.product.name}
-            </p>
-            {!review ? (
-              <fieldset disabled={locked} className="policy-lifecycle-fields">
-                <legend>
-                  {kind === 'cancel' ? 'İptal nedeni (zorunlu)' : 'Düzeltme nedeni (zorunlu)'}
-                </legend>
-                <div className="policy-lifecycle-reasons">
-                  {Object.entries(options).map(([code, label]) => (
-                    <label key={code}>
-                      <input
-                        type="radio"
-                        name="reason"
-                        value={code}
-                        checked={reason === code}
-                        required
-                        onChange={() => setReason(code)}
-                      />
-                      <span>{label}</span>
-                    </label>
-                  ))}
-                </div>
-                <label htmlFor={`${uid}-date`}>
-                  {kind === 'cancel' ? 'İptal tarihi' : 'İşlem tarihi'} (zorunlu)
-                </label>
-                <input
-                  id={`${uid}-date`}
-                  name="date"
-                  type="date"
-                  required
-                  min={kind === 'cancel' ? context.startDate : undefined}
-                  max={
-                    kind === 'cancel' && context.endDate < istanbulToday()
-                      ? context.endDate
-                      : istanbulToday()
-                  }
-                  value={date}
-                  onChange={(e) => setDate(e.target.value)}
-                />
-                <label htmlFor={`${uid}-notes`}>
-                  Açıklama {reason === 'OTHER' ? '(zorunlu)' : '(isteğe bağlı)'}
-                </label>
-                <textarea
-                  id={`${uid}-notes`}
-                  name="notes"
-                  rows={3}
-                  maxLength={500}
-                  required={reason === 'OTHER'}
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                />
-              </fieldset>
-            ) : (
-              <div className="policy-lifecycle-summary">
-                <dl className="customer-info-grid">
-                  <div>
-                    <dt>Neden</dt>
-                    <dd>{options[reason as keyof typeof options]}</dd>
+            <form
+              aria-labelledby={`${uid}-heading`}
+              action={`${base}/${kind}`}
+              method="post"
+              onSubmit={submit}
+            >
+              {!review ? (
+                <fieldset disabled={locked} className="policy-lifecycle-fields">
+                  <legend>
+                    {kind === 'cancel' ? 'İptal nedeni (zorunlu)' : 'Düzeltme nedeni (zorunlu)'}
+                  </legend>
+                  <div className="policy-lifecycle-reasons">
+                    {Object.entries(options).map(([code, label]) => (
+                      <label key={code}>
+                        <input
+                          type="radio"
+                          name="reason"
+                          value={code}
+                          checked={reason === code}
+                          required
+                          onChange={() => setReason(code)}
+                        />
+                        <span>{label}</span>
+                      </label>
+                    ))}
                   </div>
-                  <div>
-                    <dt>Tarih</dt>
-                    <dd>{policyDate(date)}</dd>
-                  </div>
-                  {notes && (
+                  <label htmlFor={`${uid}-date`}>
+                    {kind === 'cancel' ? 'İptal tarihi' : 'İşlem tarihi'} (zorunlu)
+                  </label>
+                  <input
+                    id={`${uid}-date`}
+                    name="date"
+                    type="date"
+                    required
+                    min={kind === 'cancel' ? context.startDate : undefined}
+                    max={
+                      kind === 'cancel' && context.endDate < istanbulToday()
+                        ? context.endDate
+                        : istanbulToday()
+                    }
+                    value={date}
+                    onChange={(e) => setDate(e.target.value)}
+                  />
+                  <label htmlFor={`${uid}-notes`}>
+                    Açıklama {reason === 'OTHER' ? '(zorunlu)' : '(isteğe bağlı)'}
+                  </label>
+                  <textarea
+                    id={`${uid}-notes`}
+                    name="notes"
+                    rows={3}
+                    maxLength={500}
+                    required={reason === 'OTHER'}
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                  />
+                </fieldset>
+              ) : (
+                <div className="policy-lifecycle-summary">
+                  <dl className="customer-info-grid">
                     <div>
-                      <dt>Açıklama</dt>
-                      <dd>{notes}</dd>
+                      <dt>Neden</dt>
+                      <dd>{options[reason as keyof typeof options]}</dd>
                     </div>
-                  )}
-                </dl>
-                <p>
-                  {context.expectedRenewal
-                    ? 'Bu poliçenin açık yenilemesi ve ona bağlı takip işi kapanacak.'
-                    : 'Kapatılacak açık yenileme takibi yok.'}
-                </p>
-                <p>
-                  Diğer poliçeler, bağımsız işler, hasar ve alacak-tahsilat kayıtları korunur. Bu
-                  işlem ödeme veya iade oluşturmaz.
-                </p>
+                    <div>
+                      <dt>Tarih</dt>
+                      <dd>{policyDate(date)}</dd>
+                    </div>
+                    {notes && (
+                      <div>
+                        <dt>Açıklama</dt>
+                        <dd>{notes}</dd>
+                      </div>
+                    )}
+                  </dl>
+                  <p>
+                    {context.expectedRenewal
+                      ? 'Bu poliçenin açık yenilemesi ve ona bağlı takip işi kapanacak.'
+                      : 'Kapatılacak açık yenileme takibi yok.'}
+                  </p>
+                  <p>
+                    Diğer poliçeler, bağımsız işler, hasar ve alacak-tahsilat kayıtları korunur. Bu
+                    işlem ödeme veya iade oluşturmaz.
+                  </p>
+                </div>
+              )}
+              <div className="customer-form-actions record-editor-actions">
+                {!attempt && (
+                  <Button
+                    type="submit"
+                    variant={review ? 'danger' : 'default'}
+                    disabled={locked || stale}
+                  >
+                    {review
+                      ? kind === 'cancel'
+                        ? 'İptali kaydet'
+                        : 'Geçersiz kaydı kaydet'
+                      : 'Özeti gör'}
+                  </Button>
+                )}
+                {review && !attempt && (
+                  <Button variant="outline" disabled={locked} onClick={() => setReview(false)}>
+                    Bilgileri düzenle
+                  </Button>
+                )}
+                {!attempt && (
+                  <Button variant="outline" disabled={locked} onClick={closeEditor}>
+                    Vazgeç
+                  </Button>
+                )}
+                {stale && (
+                  <Button
+                    variant="outline"
+                    disabled={locked}
+                    onClick={() => void start(kind, true)}
+                  >
+                    Taslağı koru, güncel durumu kontrol et
+                  </Button>
+                )}
               </div>
-            )}
-            <div className="customer-form-actions">
-              {!attempt && (
-                <Button
-                  type="submit"
-                  variant={review ? 'danger' : 'default'}
-                  disabled={locked || stale}
-                >
-                  {review
-                    ? kind === 'cancel'
-                      ? 'İptali kaydet'
-                      : 'Geçersiz kaydı kaydet'
-                    : 'Özeti gör'}
-                </Button>
-              )}
-              {review && !attempt && (
-                <Button variant="outline" disabled={locked} onClick={() => setReview(false)}>
-                  Bilgileri düzenle
-                </Button>
-              )}
-              {!attempt && (
-                <Button
-                  variant="ghost"
-                  disabled={locked}
-                  onClick={() => {
-                    setContext(null);
-                    setKind(null);
-                    setError('');
-                    setStale(false);
-                  }}
-                >
-                  Vazgeç
-                </Button>
-              )}
-              {stale && (
-                <Button variant="outline" disabled={locked} onClick={() => void start(kind, true)}>
-                  Taslağı koru, güncel durumu kontrol et
-                </Button>
-              )}
-            </div>
-          </form>
+            </form>
+          </RecordEditorLayout>
         )}
         {attempt && (
           <div className="policy-lifecycle-summary">

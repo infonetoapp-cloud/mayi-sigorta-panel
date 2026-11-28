@@ -64,15 +64,17 @@ function fixture(
 }
 async function add() {
   await waitFor(() =>
-    expect(screen.getByRole('button', { name: 'Taraf ekle' }).hasAttribute('disabled')).toBe(false),
+    expect(
+      screen.getByRole('button', { name: 'Sigortalı veya lehtar ekle' }).hasAttribute('disabled'),
+    ).toBe(false),
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Taraf ekle' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Sigortalı veya lehtar ekle' }));
   fireEvent.change(screen.getByLabelText('Müşteri ara'), { target: { value: 'Seçilen' } });
   fireEvent.click(screen.getByRole('button', { name: 'Müşterileri ara' }));
   await screen.findByRole('option', { name: 'Seçilen Müşteri' });
   fireEvent.change(screen.getByLabelText('Müşteri seçimi'), { target: { value: 'chosen' } });
   await screen.findByText('Doğrulanan müşteri: Seçilen Müşteri');
-  fireEvent.change(screen.getByLabelText('Taraf rolü'), { target: { value: 'BENEFICIARY' } });
+  fireEvent.change(screen.getByLabelText('Poliçedeki rol'), { target: { value: 'BENEFICIARY' } });
 }
 it('shows active/inactive history without granting linked customer navigation and creates using parent-policy CAS', async () => {
   const { fetcher, updated } = fixture();
@@ -82,7 +84,7 @@ it('shows active/inactive history without granting linked customer navigation an
   expect(screen.queryByRole('link', { name: 'Yetkili Taraf' })).toBeNull();
   expect(document.body.textContent).not.toContain('PROTECTED-');
   await add();
-  fireEvent.click(screen.getByRole('button', { name: 'Tarafı kaydet' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
   await screen.findByText('Poliçe tarafı eklendi.');
   const attempt = fetcher.mock.calls.find(([, i]) => i?.method === 'POST')!;
   expect(attempt[0]).toBe('/api/policies/a/parties');
@@ -121,22 +123,24 @@ it.each(['csrf', 'csrf401', 'write', 'readback', 'readback401', 'customer401'])(
       const view = render(<PolicyPartiesSection key="a" policy={policy} onUpdated={updated} />);
       if (stage === 'customer401') {
         await waitFor(() =>
-          expect(screen.getByRole('button', { name: 'Taraf ekle' }).hasAttribute('disabled')).toBe(
-            false,
-          ),
+          expect(
+            screen
+              .getByRole('button', { name: 'Sigortalı veya lehtar ekle' })
+              .hasAttribute('disabled'),
+          ).toBe(false),
         );
-        fireEvent.click(screen.getByRole('button', { name: 'Taraf ekle' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Sigortalı veya lehtar ekle' }));
         await screen.findByRole('option', { name: 'Seçilen Müşteri' });
         fireEvent.change(screen.getByLabelText('Müşteri seçimi'), { target: { value: 'chosen' } });
       } else {
         await add();
-        fireEvent.click(screen.getByRole('button', { name: 'Tarafı kaydet' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
       }
       await waitFor(() => expect(waiting).toBe(true));
       view.rerender(
         <PolicyPartiesSection key="b" policy={{ ...policy, id: 'b' }} onUpdated={updated} />,
       );
-      await screen.findByRole('button', { name: 'Taraf ekle' });
+      await screen.findByRole('button', { name: 'Sigortalı veya lehtar ekle' });
       await act(async () =>
         release(
           stage.startsWith('csrf')
@@ -161,11 +165,13 @@ it('requires explicit customer and role selection without substituting the first
   const { fetcher, updated } = fixture();
   render(<PolicyPartiesSection policy={policy} onUpdated={updated} />);
   await waitFor(() =>
-    expect(screen.getByRole('button', { name: 'Taraf ekle' }).hasAttribute('disabled')).toBe(false),
+    expect(
+      screen.getByRole('button', { name: 'Sigortalı veya lehtar ekle' }).hasAttribute('disabled'),
+    ).toBe(false),
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Taraf ekle' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Sigortalı veya lehtar ekle' }));
   await screen.findByRole('option', { name: 'Seçilen Müşteri' });
-  fireEvent.click(screen.getByRole('button', { name: 'Tarafı kaydet' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
   await screen.findByRole('alert');
   expect(fetcher.mock.calls.some(([, i]) => i?.method)).toBe(false);
   expect(fetcher.mock.calls.some(([url]) => url === '/api/customers/chosen')).toBe(false);
@@ -176,7 +182,7 @@ it('deactivates only after explicit confirmation using child version instead of 
   fireEvent.click(
     within(await screen.findByRole('region', { name: 'Yetkili Taraf Sigortalı' })).getByRole(
       'button',
-      { name: 'Tarafı pasifleştir' },
+      { name: 'Rolü pasifleştir' },
     ),
   );
   expect(fetcher.mock.calls.some(([, i]) => i?.method)).toBe(false);
@@ -191,7 +197,7 @@ it('pins the create parent CAS to the draft opening even when parent props refre
   const view = render(<PolicyPartiesSection policy={policy} onUpdated={updated} />);
   await add();
   view.rerender(<PolicyPartiesSection policy={{ ...policy, version: 15 }} onUpdated={updated} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Tarafı kaydet' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
   await screen.findByText('Poliçe tarafı eklendi.');
   expect(
     JSON.parse(String(fetcher.mock.calls.find(([, i]) => i?.method)![1]!.body)).expectedVersion,
@@ -211,12 +217,12 @@ it('prevents double-submit and retries only an immutable request after a lost re
   );
   render(<PolicyPartiesSection policy={policy} onUpdated={updated} />);
   await add();
-  const form = screen.getByRole('form', { name: 'Poliçe tarafı işlemi' });
+  const form = screen.getByRole('form', { name: 'Sigortalı veya lehtar işlemi' });
   fireEvent.submit(form);
   fireEvent.submit(form);
   await waitFor(() => expect(posts).toBe(1));
   await act(async () => release(response(null, 503)));
-  expect(screen.getByRole('button', { name: 'Tarafı kaydet' }).hasAttribute('disabled')).toBe(true);
+  expect(screen.getByRole('button', { name: 'Kaydet' }).hasAttribute('disabled')).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'Aynı işlemi yeniden dene' }));
   await screen.findByText('Poliçe tarafı eklendi.');
   const attempts = fetcher.mock.calls.filter(([, i]) => i?.method);
@@ -236,10 +242,10 @@ it('requires explicit comparison after create409 and preserves selected customer
   );
   render(<PolicyPartiesSection policy={policy} onUpdated={updated} />);
   await add();
-  fireEvent.click(screen.getByRole('button', { name: 'Tarafı kaydet' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Güncel tarafları karşılaştır' }));
   await screen.findByText('Karşılaştırılan poliçe sürümü: 20');
-  expect((screen.getByLabelText('Taraf rolü') as unknown as HTMLSelectElement).value).toBe(
+  expect((screen.getByLabelText('Poliçedeki rol') as unknown as HTMLSelectElement).value).toBe(
     'BENEFICIARY',
   );
   fireEvent.click(screen.getByRole('button', { name: 'Karşılaştırdım, işlemi onayla' }));
@@ -267,7 +273,7 @@ it('compares child version after deactivation409 separately from parent CAS', as
   fireEvent.click(
     within(await screen.findByRole('region', { name: 'Yetkili Taraf Sigortalı' })).getByRole(
       'button',
-      { name: 'Tarafı pasifleştir' },
+      { name: 'Rolü pasifleştir' },
     ),
   );
   fireEvent.click(screen.getByRole('button', { name: 'Pasifleştirmeyi onayla' }));
@@ -286,7 +292,7 @@ it('retries only authorized policy/list GETs when the write committed but readba
   );
   render(<PolicyPartiesSection policy={policy} onUpdated={updated} />);
   await add();
-  fireEvent.click(screen.getByRole('button', { name: 'Tarafı kaydet' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Kaydedilen tarafları yeniden oku' }));
   await screen.findByText('Poliçe tarafı eklendi.');
   expect(fetcher.mock.calls.filter(([, i]) => i?.method)).toHaveLength(1);
@@ -302,12 +308,12 @@ it.each([403, 404, 'archived'])(
         : undefined,
     );
     render(<PolicyPartiesSection policy={policy} onUpdated={updated} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Taraf ekle' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sigortalı veya lehtar ekle' }));
     await screen.findByRole('option', { name: 'Seçilen Müşteri' });
     fireEvent.change(screen.getByLabelText('Müşteri seçimi'), { target: { value: 'chosen' } });
     await screen.findByRole('alert');
-    fireEvent.change(screen.getByLabelText('Taraf rolü'), { target: { value: 'INSURED' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Tarafı kaydet' }));
+    fireEvent.change(screen.getByLabelText('Poliçedeki rol'), { target: { value: 'INSURED' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
     expect(fetcher.mock.calls.some(([, i]) => i?.method)).toBe(false);
     expect(document.body.textContent).not.toContain('DO-NOT-SHOW');
     expect(document.body.textContent).not.toContain('unsafe SQL');
@@ -319,8 +325,8 @@ it('preserves read-only archived policy history without actions', async () => {
     <PolicyPartiesSection policy={{ ...policy, archivedAt: '2026-01-01' }} onUpdated={updated} />,
   );
   await screen.findByText('Sigortalı · Aktif');
-  expect(screen.queryByRole('button', { name: 'Taraf ekle' })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Tarafı pasifleştir' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Sigortalı veya lehtar ekle' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Rolü pasifleştir' })).toBeNull();
 });
 it.each([401, 403, 404])('hides protected party state after write denial %i', async (status) => {
   const ended = vi.fn();
@@ -331,7 +337,7 @@ it.each([401, 403, 404])('hides protected party state after write denial %i', as
     );
     render(<PolicyPartiesSection policy={policy} onUpdated={updated} />);
     await add();
-    fireEvent.click(screen.getByRole('button', { name: 'Tarafı kaydet' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
     await screen.findByRole('alert');
     expect(screen.queryByRole('form')).toBeNull();
     expect(screen.queryByText('Sigortalı · Aktif')).toBeNull();

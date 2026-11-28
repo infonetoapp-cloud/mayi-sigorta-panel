@@ -1,0 +1,128 @@
+.policy-detail {
+  container: policy-detail / inline-size;
+}
+
+.policy-detail-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+  padding-block-end: 1rem;
+}
+
+.policy-detail-header .page-heading {
+  justify-content: start;
+  gap: 0.5rem 0.75rem;
+  margin: 0;
+  min-inline-size: 0;
+}
+
+.policy-detail-header .page-heading h1 {
+  overflow-wrap: anywhere;
+}
+
+.policy-detail-actions,
+.policy-detail-main-nav,
+.policy-detail-other-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.policy-detail-actions [data-slot='button'] {
+  min-block-size: 44px;
+  block-size: auto;
+  white-space: normal;
+  text-align: center;
+}
+
+.policy-detail-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: 0.375rem;
+  border: 1px solid var(--tab-border);
+  border-radius: var(--radius);
+  background: var(--tabs-surface);
+  margin-block: 0 1.25rem;
+  padding: var(--space-1);
+}
+
+.policy-detail-nav a,
+.policy-detail-more summary {
+  min-block-size: 44px;
+  padding: 0.625rem 0.75rem;
+  border-radius: var(--radius);
+  color: var(--foreground);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.policy-detail-nav a {
+  display: flex;
+  align-items: center;
+}
+
+.policy-detail-more summary {
+  align-content: center;
+  cursor: pointer;
+}
+
+.policy-detail-nav a:hover,
+.policy-detail-more summary:hover {
+  background: var(--muted);
+}
+
+.policy-detail-nav a[aria-current='page'] {
+  background: var(--card);
+  color: var(--selected-text);
+  box-shadow:
+    var(--tab-shadow),
+    inset 0 0 0 1px var(--tab-border);
+}
+
+.policy-detail-more[open] {
+  flex-basis: 100%;
+}
+
+.policy-detail-other-nav {
+  margin-inline-start: 0.75rem;
+}
+
+@container policy-detail (inline-size < 32rem) {
+  .policy-detail-actions {
+    display: grid;
+    inline-size: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .policy-detail-actions [data-variant='default'] {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+
+  .policy-detail-main-nav,
+  .policy-detail-more {
+    flex-basis: 100%;
+  }
+
+  .policy-detail-main-nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .policy-detail-main-nav > a:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .policy-detail-nav a {
+    background: var(--card);
+  }
+
+  .policy-detail-other-nav {
+    flex-direction: column;
+  }
+}

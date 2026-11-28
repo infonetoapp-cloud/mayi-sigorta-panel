@@ -89,7 +89,7 @@ it('does not reopen an archived policy when an earlier assignment readback arriv
   fireEvent.change(screen.getByLabelText('Yeni poliçe sorumlusu'), { target: { value: 'm2' } });
   fireEvent.click(screen.getByLabelText('Sorumlu değişikliğini onaylıyorum'));
   fireEvent.click(screen.getByRole('button', { name: 'Poliçeyi arşivle' }));
-  fireEvent.change(screen.getByLabelText('Arşiv gerekçe kodu'), {
+  fireEvent.change(screen.getByLabelText('Arşivleme nedeni'), {
     target: { value: 'HISTORICAL_RECORD' },
   });
   fireEvent.click(screen.getByLabelText('Bu poliçeyi arşivlemek istediğimi onaylıyorum'));
@@ -111,7 +111,7 @@ it('does not reopen an archived policy when an earlier assignment readback arriv
   await act(async () => resolveOld(response(earlier)));
   await screen.findByText('Poliçe sorumlusu güncellendi.');
   expect(screen.queryByRole('link', { name: 'Poliçeyi düzenle' })).toBeNull();
-  fireEvent.click(screen.getByRole('link', { name: 'Zeyiller' }));
+  fireEvent.click(screen.getByRole('link', { name: 'Zeyiller (poliçe değişiklikleri)' }));
   await screen.findByText('Bu bölümde kayıt bulunmuyor.');
   expect(screen.queryByRole('button', { name: 'Zeyil ekle' })).toBeNull();
 });
@@ -201,7 +201,7 @@ it('requests strict pageSize and default end-date order; renders only list DTO f
   expect(screen.getByText('1.234,56 ₺')).toBeTruthy();
   expect(screen.getByText('90.071.992.547.409,91 ₺')).toBeTruthy();
   expect(within(screen.getByRole('row', { name: /POL-big/ })).getByText('İptal')).toBeTruthy();
-  expect(screen.getByText('Arşivlenmiş')).toBeTruthy();
+  expect(screen.getByText('Arşivlenmiş kayıt')).toBeTruthy();
   expect(screen.queryByText('Sigorta Şirketi')).toBeNull();
   expect(screen.getAllByRole('link', { name: 'Yetkili Müşteri' })).toHaveLength(2);
   expect(screen.getAllByText('Birleşik Kasko')).toHaveLength(2);
@@ -275,12 +275,13 @@ it('retries the exact failed cursor and resets it when applying search/status/da
   expect(urls[1]).toBe(urls[2]);
   expect(screen.queryByText('POL-a')).toBeNull();
   fireEvent.change(screen.getByLabelText('Poliçe numarası'), { target: { value: 'ABC' } });
+  fireEvent.click(screen.getByText('Filtreler', { exact: true }));
   fireEvent.change(screen.getByLabelText('Eşleştirme'), { target: { value: 'prefix' } });
-  fireEvent.change(screen.getByLabelText('Poliçe durumu'), { target: { value: 'VOIDED' } });
-  fireEvent.change(screen.getByLabelText('Bitiş başlangıcı'), { target: { value: '2026-01-01' } });
-  fireEvent.change(screen.getByLabelText('Bitiş sonu'), { target: { value: '2026-12-31' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Geçersiz kayıtlar' }));
+  fireEvent.change(screen.getByLabelText('İlk vade'), { target: { value: '2026-01-01' } });
+  fireEvent.change(screen.getByLabelText('Son vade'), { target: { value: '2026-12-31' } });
   fireEvent.change(screen.getByLabelText('Sıralama'), { target: { value: 'end_date_desc' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Filtrele' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Filtreleri uygula' }));
   await screen.findByText('POL-a');
   const last = urls.at(-1)!;
   expect(last).toContain('search=ABC');
@@ -288,6 +289,39 @@ it('retries the exact failed cursor and resets it when applying search/status/da
   expect(last).toContain('status=VOIDED');
   expect(last).toContain('endFrom=2026-01-01');
   expect(last).not.toContain('cursor=');
+});
+it('searches by prefix as the user types and ignores a late result from an earlier number', async () => {
+  let releaseEarlierResult!: (value: Response) => void;
+  let earlierSignal: AbortSignal | null | undefined;
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    const query = new URL(url, 'https://synthetic.invalid').searchParams;
+    if (query.get('search') === 'POL-A') {
+      earlierSignal = init?.signal;
+      return new Promise<Response>((resolve) => {
+        releaseEarlierResult = resolve;
+      });
+    }
+    const item = query.get('search') === 'POL-B' ? policy('b') : policy();
+    return response({ items: [item], hasMore: false, nextCursor: null });
+  });
+  vi.stubGlobal('fetch', fetcher);
+  mount();
+  await screen.findByRole('link', { name: 'POL-a' });
+  const search = screen.getByLabelText('Poliçe numarası');
+  fireEvent.change(search, { target: { value: 'POL-A' } });
+  await waitFor(() => expect(earlierSignal).toBeTruthy());
+  fireEvent.change(search, { target: { value: 'POL-B' } });
+  expect(screen.getByRole('status').textContent).toContain('Poliçeler aranıyor');
+  await screen.findByRole('link', { name: 'POL-b' });
+  expect(fetcher.mock.calls.at(-1)?.[0]).toContain('searchMode=prefix');
+  expect(earlierSignal?.aborted).toBe(true);
+  await act(async () =>
+    releaseEarlierResult(response({ items: [policy('eski')], hasMore: false, nextCursor: null })),
+  );
+  expect(screen.queryByRole('link', { name: 'POL-eski' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Temizle' }));
+  await screen.findByRole('link', { name: 'POL-a' });
+  expect(document.activeElement).toBe(search);
 });
 it('keeps list context while retrying a detail response for the wrong policy', async () => {
   let detailReads = 0;
@@ -304,7 +338,7 @@ it('keeps list context while retrying a detail response for the wrong policy', a
   const retry = await screen.findByRole('button', { name: 'Yeniden dene' });
   expect(screen.queryByText('POL-b')).toBeNull();
   expect(screen.queryByRole('link', { name: 'Poliçeyi düzenle' })).toBeNull();
-  expect(screen.getByRole('link', { name: '← Poliçe listesine dön' }).getAttribute('href')).toBe(
+  expect(screen.getByRole('link', { name: 'Poliçe listesine dön' }).getAttribute('href')).toBe(
     listUrl,
   );
   fireEvent.click(retry);
@@ -325,19 +359,19 @@ it('returns to the activated policy on the same filtered page through the link a
   vi.stubGlobal('scrollTo', scroll);
   mount('/policies?search=POL&searchMode=prefix&cursor=page2');
   const first = await screen.findByRole('link', { name: 'POL-a' });
-  const advanced = screen.getByText('Tarih ve diğer filtreler').closest('details')!;
+  const advanced = screen.getByText('Filtreler', { exact: true }).closest('details')!;
   advanced.open = true;
   screen.getByRole('region', { name: 'Poliçe listesi' }).scrollLeft = 41;
   vi.stubGlobal('scrollY', 200);
   fireEvent.click(first);
   await screen.findByRole('heading', { name: 'POL-a' });
   vi.stubGlobal('scrollY', 0);
-  fireEvent.click(screen.getByRole('link', { name: '← Poliçe listesine dön' }));
+  fireEvent.click(screen.getByRole('link', { name: 'Poliçe listesine dön' }));
   const restored = await screen.findByRole('link', { name: 'POL-a' });
   await waitFor(() => expect(document.activeElement).toBe(restored));
   expect(scroll).toHaveBeenCalledWith(0, 200);
   expect(screen.getByRole('region', { name: 'Poliçe listesi' }).scrollLeft).toBe(41);
-  expect(screen.getByText('Tarih ve diğer filtreler').closest('details')?.open).toBe(true);
+  expect(screen.getByText('Filtreler', { exact: true }).closest('details')?.open).toBe(true);
   fireEvent.click(screen.getByRole('link', { name: 'POL-b' }));
   await screen.findByRole('heading', { name: 'POL-b' });
   fireEvent.click(screen.getByRole('button', { name: 'Tarayıcı geri' }));
@@ -366,8 +400,8 @@ it('shows full authorized historical detail without identity/health/personnel da
   await screen.findByRole('heading', { name: 'POL-a' });
   for (const text of ['Sigorta Şirketi', 'Ürün', 'Branş', 'Kart', '1.234,56 ₺'])
     expect(screen.getByText(text, { selector: 'dd' })).toBeTruthy();
-  expect(screen.getByText('Geçersiz')).toBeTruthy();
-  expect(screen.getByText('Arşivlenmiş')).toBeTruthy();
+  expect(screen.getByText(/Geçersiz · Arşiv tarihi/)).toBeTruthy();
+  expect(screen.getByText('Arşivlenmiş kayıt')).toBeTruthy();
   expect(screen.getByText(/Tarihsel kayıt/)).toBeTruthy();
   expect(screen.getByRole('link', { name: 'Yetkili Müşteri' }).getAttribute('href')).toBe(
     '/customers/customer',
@@ -419,10 +453,16 @@ it('loads read-only related sections on demand and formats negative endorsement 
   fireEvent.click(screen.getByRole('link', { name: 'Sigortalılar ve lehtarlar' }));
   await screen.findByText('Sigortalı Adı');
   expect(screen.getByText('Sigortalı · Pasif')).toBeTruthy();
-  fireEvent.click(screen.getByRole('link', { name: 'Zeyiller' }));
+  fireEvent.click(screen.getByRole('link', { name: 'Zeyiller (poliçe değişiklikleri)' }));
   await screen.findByText('-0,50 ₺');
-  fireEvent.click(screen.getByRole('link', { name: 'Dış referanslar' }));
+  const other = screen.getByText('Diğer işlemler');
+  expect(other.closest('details')?.hasAttribute('open')).toBe(false);
+  fireEvent.click(other);
+  fireEvent.click(screen.getByRole('link', { name: 'Harici kayıt numaraları' }));
   await screen.findByText('REF-1');
+  expect(
+    screen.getByRole('link', { name: 'Harici kayıt numaraları' }).getAttribute('aria-current'),
+  ).toBe('page');
   expect(document.body.textContent).not.toContain('PROTECTED-');
 });
 it('suppresses late detail data after rapid policy switching and hides the old page immediately', async () => {
@@ -493,12 +533,13 @@ it('shows an empty collection and rejects inverted dates without issuing another
   vi.stubGlobal('fetch', fetcher);
   mount();
   await screen.findByRole('heading', { name: 'Poliçe bulunamadı' });
-  fireEvent.change(screen.getByLabelText('Bitiş başlangıcı'), { target: { value: '2026-12-31' } });
-  fireEvent.change(screen.getByLabelText('Bitiş sonu'), { target: { value: '2026-01-01' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Filtrele' }));
+  fireEvent.click(screen.getByText('Filtreler', { exact: true }));
+  fireEvent.change(screen.getByLabelText('İlk vade'), { target: { value: '2026-12-31' } });
+  fireEvent.change(screen.getByLabelText('Son vade'), { target: { value: '2026-01-01' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Filtreleri uygula' }));
   await screen.findByRole('alert');
   expect(fetcher.mock.calls).toHaveLength(1);
-  expect(screen.getByRole('button', { name: 'Sonraki sayfa' }).hasAttribute('disabled')).toBe(true);
+  expect(screen.queryByRole('button', { name: 'Sonraki sayfa' })).toBeNull();
 });
 it.each([401, 403, 404])(
   'cleans protected detail content for denied status %i without raw diagnostics',
@@ -547,7 +588,7 @@ it('does not mount legacy mutation forms when the customer handoff is denied', a
   expect(screen.queryByLabelText('Müşteri')).toBeNull();
   expect(fetcher.mock.calls).toHaveLength(1);
 });
-it('uses pageSize=20 for customer-profile policies and links each entry to modern policy detail', async () => {
+it('returns from policy detail to the same customer policy page and row', async () => {
   const urls: string[] = [];
   vi.stubGlobal(
     'fetch',
@@ -556,16 +597,24 @@ it('uses pageSize=20 for customer-profile policies and links each entry to moder
       return response(
         url.includes('/api/policies?')
           ? { items: [policy()], hasMore: false, nextCursor: null }
-          : url.includes('/renewals')
-            ? { items: [], nextCursor: null }
-            : customerDetailFixture('customer', { displayName: 'Yetkili Müşteri' }),
+          : url === '/api/policies/a'
+            ? policy()
+            : url.includes('/renewals')
+              ? { items: [], nextCursor: null }
+              : customerDetailFixture('customer', { displayName: 'Yetkili Müşteri' }),
       );
     }),
   );
-  mount('/customers/customer?section=policies');
-  expect((await screen.findByRole('link', { name: 'POL-a' })).getAttribute('href')).toBe(
-    '/policies/a',
-  );
+  const profile = '/customers/customer?section=policies&after=example';
+  mount(profile);
+  const policyRow = await screen.findByRole('link', { name: /Birleşik Kasko.*POL-a/ });
+  expect(policyRow.getAttribute('href')).toBe('/policies/a');
+  fireEvent.click(policyRow);
+  const back = await screen.findByRole('link', { name: 'Müşterinin poliçelerine dön' });
+  expect(back.getAttribute('href')).toBe(profile);
+  fireEvent.click(back);
+  const restored = await screen.findByRole('link', { name: /Birleşik Kasko.*POL-a/ });
+  await waitFor(() => expect(document.activeElement).toBe(restored));
   const url = urls.find((url) => url.startsWith('/api/policies?'))!;
   expect(url).toContain('pageSize=20');
   expect(url).not.toContain('limit=');

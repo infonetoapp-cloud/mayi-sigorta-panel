@@ -67,17 +67,48 @@ it('reports database and schema separately and fails closed when backup evidence
       backup: 'UNKNOWN',
       backupAgeMinutes: null,
       renewals: 'IDLE',
+      renewalLastCompletedDate: null,
       documentJobs: 'INACTIVE',
     },
   });
 });
-it('uses the verified observation timestamp and rejects stale backups', async () => {
-  const current = await request(owner, 60_100);
+it('reports the owning agency’s last completed renewal generation date', async () => {
+  await fixture.db
+    .prepare(
+      'INSERT INTO renewal_generation_cursors(agency_id,last_successful_local_date) VALUES (?,?)',
+    )
+    .bind('agency-auth-test', '2026-11-28')
+    .run();
+  try {
+    const result = await request(owner);
+    expect(await result.json()).toMatchObject({
+      data: { renewals: 'IDLE', renewalLastCompletedDate: '2026-11-28' },
+    });
+  } finally {
+    await fixture.db
+      .prepare('DELETE FROM renewal_generation_cursors WHERE agency_id=?')
+      .bind('agency-auth-test')
+      .run();
+  }
+});
+it('keeps a verified daily backup current and returns the next scheduled backup', async () => {
+  const current = await request(owner, 46 * 60_000);
   expect(current.status).toBe(200);
-  expect(await current.json()).toMatchObject({ data: { backup: 'OK', backupAgeMinutes: 1 } });
-  const stale = await request(owner, 46 * 60_000);
+  const { data } = (await current.json()) as {
+    data: {
+      backup: string;
+      backupAgeMinutes: number;
+      backupNextScheduledAt: string;
+      checkedAt: string;
+    };
+  };
+  expect(['OK', 'PENDING']).toContain(data.backup);
+  expect(data.backupAgeMinutes).toBe(46);
+  expect(data.backupNextScheduledAt).toMatch(/T21:00:00\.000Z$/);
+  expect(Date.parse(data.backupNextScheduledAt)).toBeGreaterThan(Date.parse(data.checkedAt));
+  const stale = await request(owner, 27 * 60 * 60_000);
   expect(stale.status).toBe(503);
-  expect(await stale.json()).toMatchObject({ data: { backup: 'STALE', backupAgeMinutes: 46 } });
+  expect(await stale.json()).toMatchObject({ data: { backup: 'STALE', backupAgeMinutes: 1620 } });
 });
 it('keeps production document worker and scheduler visible when employee access is off', async () => {
   const result = await createApp().request(
@@ -93,13 +124,39 @@ it('keeps production document worker and scheduler visible when employee access 
   expect(result.status).toBe(503);
   expect(await result.json()).toMatchObject({
     data: {
-      documentJobs: 'UNKNOWN',
+      documentJobs: 'IDLE',
       documentAccessEnabled: false,
       documentWorkerEnabled: true,
       documentScheduleEnabled: true,
       documentLastSuccessAt: null,
     },
   });
+});
+it('distinguishes a pending agency document job from a stalled job', async () => {
+  await fixture.seed('ops-doc-owner', 'OWNER', false, 'agency-document-ops');
+  const documentOwner = (await fixture.session('ops-doc-owner')).cookie;
+  const id = 'ops-test-reconcile';
+  await fixture.db
+    .prepare(
+      "INSERT INTO background_jobs(id,agency_id,job_type) VALUES (?,'agency-document-ops','DOCUMENT_RECONCILE')",
+    )
+    .bind(id)
+    .run();
+  const app = createApp();
+  const request = () =>
+    app.request(
+      'https://panel.mayisigorta.com/api/ops/readiness',
+      { headers: { cookie: documentOwner } },
+      { ...fixture.env, DOCUMENT_JOBS_ENABLED: 'true', DOCUMENT_CRON_ENABLED: 'true' },
+    );
+  expect(await (await request()).json()).toMatchObject({ data: { documentJobs: 'PENDING' } });
+  await fixture.db
+    .prepare(
+      `INSERT INTO background_jobs(id,agency_id,job_type,available_at)
+              VALUES ('ops-test-stalled','agency-document-ops','DOCUMENT_RECONCILE','2020-01-01T00:00:00.000Z')`,
+    )
+    .run();
+  expect(await (await request()).json()).toMatchObject({ data: { documentJobs: 'ATTENTION' } });
 });
 it('reports schema drift separately and returns no false success', async () => {
   await fixture.db.prepare("UPDATE d1_migrations SET name='altered.sql' WHERE id=1").run();
@@ -119,30 +176,31 @@ it('reports schema drift separately and returns no false success', async () => {
 
 it('reads validated backup evidence from the private service binding after owner authorization', async () => {
   const app = createApp();
-  const fetchStatus = vi.fn(async (_input: string, _init: RequestInit) => {
+  const readStatus = vi.fn(async () => {
     const checkedAt = Date.now();
-    return Response.json({
+    return {
       status: 'HEALTHY',
       reason: 'COHERENT_RECENT_COMPLETE',
       checkedAt,
       completeAt: checkedAt - 70_000,
       exportAt: checkedAt - 82_000,
-    });
+    };
   });
-  const env = { ...fixture.env, OPS_BACKUP_STATUS: { fetch: fetchStatus } };
+  const env = { ...fixture.env, OPS_BACKUP_STATUS: { latest: readStatus } };
   const route = 'https://panel.mayisigorta.com/api/ops/readiness';
   expect((await app.request(route, { headers: { cookie: member } }, env)).status).toBe(403);
-  expect(fetchStatus).not.toHaveBeenCalled();
+  expect(readStatus).not.toHaveBeenCalled();
   const current = await app.request(route, { headers: { cookie: owner } }, env);
   expect(current.status).toBe(200);
   expect(await current.json()).toMatchObject({ data: { backup: 'OK', backupAgeMinutes: 1 } });
-  expect(fetchStatus.mock.calls[0]).toMatchObject([
-    'https://backup-observer.invalid/internal/latest',
-    { method: 'GET', redirect: 'error' },
-  ]);
-  fetchStatus.mockImplementationOnce(async () =>
-    Response.json({ status: 'HEALTHY', checkedAt: Date.now(), reason: 'INCOMPLETE' }),
-  );
+  expect(readStatus).toHaveBeenCalledExactlyOnceWith();
+  readStatus.mockImplementationOnce(async () => ({
+    status: 'HEALTHY',
+    checkedAt: Date.now(),
+    reason: 'INCOMPLETE',
+    completeAt: Number.NaN,
+    exportAt: Number.NaN,
+  }));
   const malformed = await app.request(route, { headers: { cookie: owner } }, env);
   expect(malformed.status).toBe(503);
   expect(await malformed.json()).toMatchObject({ data: { backup: 'UNKNOWN' } });

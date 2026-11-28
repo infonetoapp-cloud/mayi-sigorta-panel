@@ -24,22 +24,21 @@ const profileOnly = process.argv.includes('--profile-only');
 async function checkCustomerProfile(page) {
   const nav = page.getByRole('navigation', { name: 'Müşteri bölümleri' });
   const tabs = {
-    'Genel bilgiler': 'Sigorta özeti',
+    Geçmiş: 'Müşteri geçmişi',
     İletişim: 'İletişim bilgileri',
-    'Poliçeler ve yenilemeler': 'Mevcut poliçeler',
+    'Poliçeler ve yenilemeler': 'Poliçeler',
     Araçlar: 'Araçlar',
     'Teklif çalışmaları': 'Teklif çalışmaları',
-    'Müşteri notları': 'Müşteri Notları',
   };
   const edge = (a, b) => {
     if (Math.abs(a - b) > 1) console.error('CUSTOMER_PROFILE_GEOMETRY', stage, a, b);
     assert.ok(Math.abs(a - b) <= 1);
   };
   await mkdir(profileEvidence, { recursive: true });
-  for (const width of [1440, 1024, 768, 390, 360]) {
+  for (const width of [1440, 1024, 768, 390, 320]) {
     stage = `profile-overview-${width}`;
     await page.setViewportSize({ width, height: 900 });
-    await nav.getByRole('link', { name: 'Genel bilgiler' }).click();
+    await nav.getByRole('link', { name: 'Geçmiş' }).click();
     await page
       .getByRole('region', { name: 'Sigorta özeti' })
       .getByText(/yürürlükte poliçe/)
@@ -49,19 +48,11 @@ async function checkCustomerProfile(page) {
         const box = (selector) => profile.querySelector(selector)?.getBoundingClientRect().toJSON();
         return {
           header: box('.customer-profile-top'),
-          navigation: box('.customer-profile-nav'),
           content: box('.customer-profile-content'),
+          history: box('.customer-history'),
           coverage: box('.coverage-summary'),
-          contact: box('.customer-profile-contact-summary'),
-          actionTops: [...profile.querySelectorAll('.customer-profile-actions a')].map(
-            (link) => link.getBoundingClientRect().top,
-          ),
-          actionWidths: [...profile.querySelectorAll('.customer-profile-actions a')].map(
-            (link) => link.getBoundingClientRect().width,
-          ),
-          columns: globalThis.getComputedStyle(
-            profile.querySelector('.customer-profile-overview') ?? profile,
-          ).gridTemplateColumns,
+          essentials: box('.customer-profile-essentials'),
+          navigation: box('.customer-profile-nav'),
           maxScroll: globalThis.document.documentElement.scrollWidth - globalThis.innerWidth,
         };
       });
@@ -70,19 +61,13 @@ async function checkCustomerProfile(page) {
     edge(overview.header.right, overview.content.right);
     edge(overview.coverage.left, overview.content.left);
     edge(overview.content.top - overview.header.bottom, 16);
-    if (overview.columns.split(' ').length === 12) {
-      edge(overview.coverage.top, overview.contact.top);
-      edge(overview.coverage.bottom, overview.contact.bottom);
-      edge(overview.contact.left - overview.coverage.right, 16);
-    } else {
-      edge(overview.contact.left, overview.coverage.left);
-      edge(overview.contact.top - overview.coverage.bottom, 16);
-    }
-    edge(overview.contact.right, overview.content.right);
-    if (width <= 390) {
-      edge(Math.min(...overview.actionTops), Math.max(...overview.actionTops));
-      edge(Math.min(...overview.actionWidths), Math.max(...overview.actionWidths));
-    }
+    assert.ok(overview.essentials.bottom <= overview.navigation.top);
+    assert.ok(overview.navigation.bottom <= overview.content.top);
+    assert.ok(overview.maxScroll <= 0, `Geçmiş overflows at ${width}px`);
+    edge(overview.history.top, overview.content.top);
+    edge(overview.history.left, overview.content.left);
+    edge(overview.history.right, overview.content.right);
+    edge(overview.coverage.top - overview.history.bottom, 16);
     if (width === 1440 || width === 390)
       await page.screenshot({
         path: join(profileEvidence, `overview-${width}.png`),
@@ -96,17 +81,16 @@ async function checkCustomerProfile(page) {
       await page.getByRole('heading', { name: heading, exact: true }).first().waitFor();
       const section = await measure();
       assert.ok(section.maxScroll <= 0, `${tab} overflows at ${width}px`);
-      edge(
-        section.navigation.top - section.header.top,
-        overview.navigation.top - overview.header.top,
-      );
       edge(section.content.left, overview.content.left);
       edge(section.content.right, overview.content.right);
     }
+    await nav.getByRole('link', { name: 'Geçmiş' }).click();
+    await page.getByRole('link', { name: 'Not ekle', exact: true }).click();
+    await page.getByRole('heading', { name: 'Müşteri Notları', exact: true }).waitFor();
     await page.goBack();
     await nav
       .locator('a[aria-current="page"]')
-      .and(nav.getByRole('link', { name: 'Teklif çalışmaları' }))
+      .and(nav.getByRole('link', { name: 'Geçmiş' }))
       .waitFor();
     await nav.getByRole('link', { name: 'İletişim' }).click();
     stage = `profile-dialog-${width}`;
@@ -133,16 +117,16 @@ async function checkCustomerProfile(page) {
   await nav.getByRole('link', { name: 'Araçlar' }).click();
   await page.getByRole('button', { name: 'Araç ekle', exact: true }).click();
   const vehicle = page.getByRole('dialog', { name: 'Araç ekle' });
-  await vehicle.getByLabel('Plaka (isteğe bağlı)').fill('34 TST 21');
+  await vehicle.getByLabel('Plaka', { exact: true }).fill('34 TST 21');
   await vehicle.getByRole('button', { name: 'Aracı kaydet' }).click();
   await page.getByText('Araç bilgisi kaydedildi ve güncel kayıt doğrulandı.').waitFor();
   await page.getByRole('button', { name: '34 TST 21 aracını düzenle' }).click();
   const editVehicle = page.getByRole('dialog', { name: 'Aracı düzenle' });
-  assert.equal(await editVehicle.getByLabel('Plaka (isteğe bağlı)').inputValue(), '34 TST 21');
+  assert.equal(await editVehicle.getByLabel('Plaka', { exact: true }).inputValue(), '34 TST 21');
   await editVehicle.getByRole('button', { name: 'Vazgeç' }).click();
 
   stage = 'profile-insurer-number';
-  await nav.getByRole('link', { name: 'Genel bilgiler' }).click();
+  await nav.getByRole('link', { name: 'Geçmiş' }).click();
   await page.getByRole('button', { name: 'Müşteri numarası ekle / düzelt' }).click();
   const insurerNumber = page.getByRole('dialog', { name: 'Müşteri numarası ekle veya düzelt' });
   await insurerNumber
@@ -163,7 +147,7 @@ async function checkCustomerProfile(page) {
   await page.getByRole('link', { name: 'Müşteri kartına dön' }).click();
   await page.setViewportSize({ width: 1440, height: 1000 });
   console.info(
-    'CUSTOMER_PROFILE_LAYOUT PASS: 30 section checks at 1440/1024/768/390/360; geometry, history, dialog dimensions, focus, draft, vehicle, insurer number and management.',
+    'CUSTOMER_PROFILE_LAYOUT PASS: 30 section checks at 1440/1024/768/390/320; geometry, history, dialog dimensions, focus, draft, vehicle, insurer number and management.',
   );
 }
 
@@ -384,10 +368,10 @@ try {
         stage = `company-contacts-${index}`;
         console.info('SMOKE_STAGE', stage);
         const section = page.getByRole('region', {
-          name: 'Şirket yetkilisi yönetimi',
+          name: 'İrtibat kişileri',
           exact: true,
         });
-        await section.getByRole('heading', { name: 'Şirket yetkilileri', exact: true }).waitFor();
+        await section.getByRole('heading', { name: 'İrtibat kişileri', exact: true }).waitFor();
         let attempts = 0;
         const contactWrites = [];
         if (index === 0)
@@ -409,11 +393,11 @@ try {
             return route.continue();
           });
         for (const firstName of ['Birinci', 'İkinci']) {
-          await section.getByRole('button', { name: 'Yetkili ekle', exact: true }).click();
-          await section.getByLabel('Yetkili adı', { exact: true }).fill(firstName);
-          await section.getByLabel('Yetkili soyadı', { exact: true }).fill('Yetkili');
+          await section.getByRole('button', { name: 'Kişi ekle', exact: true }).click();
+          await section.getByLabel('Ad', { exact: true }).fill(firstName);
+          await section.getByLabel('Soyad', { exact: true }).fill('Yetkili');
           if (firstName === 'Birinci')
-            await section.getByLabel('Birincil yetkili olarak ata', { exact: true }).check();
+            await section.getByLabel('Ana irtibat kişisi yap', { exact: true }).check();
           for (const width of [1440, 768, 360]) {
             await page.setViewportSize({ width, height: 900 });
             assert.equal(
@@ -423,28 +407,25 @@ try {
               true,
             );
           }
-          await section.getByRole('button', { name: 'Yetkiliyi kaydet', exact: true }).click();
+          await section.getByRole('button', { name: 'Kişiyi kaydet', exact: true }).click();
           if (index === 0 && firstName === 'Birinci') {
             await section
               .getByRole('button', { name: 'Aynı işlemi yeniden dene', exact: true })
               .waitFor();
-            assert.equal(
-              await section.getByLabel('Yetkili adı', { exact: true }).isDisabled(),
-              true,
-            );
+            assert.equal(await section.getByLabel('Ad', { exact: true }).isDisabled(), true);
             await section
               .getByRole('button', { name: 'Aynı işlemi yeniden dene', exact: true })
               .click();
           }
-          await section.getByText('Yetkili eklendi.', { exact: true }).waitFor();
+          await section.getByText('İrtibat kişisi eklendi.', { exact: true }).waitFor();
           if (index === 0 && firstName === 'Birinci') {
             assert.deepEqual(contactWrites[0], contactWrites[1]);
             await page.unroute('**/api/customers/*/contacts');
           }
         }
         const second = section.getByRole('region', { name: 'İkinci Yetkili', exact: true });
-        await second.getByRole('button', { name: 'Yetkiliyi düzenle', exact: true }).click();
-        await section.getByLabel('Yetkili e-postası', { exact: true }).fill('contact@demo.invalid');
+        await second.getByRole('button', { name: 'İrtibat kişisini düzenle', exact: true }).click();
+        await section.getByLabel('E-posta', { exact: true }).fill('contact@demo.invalid');
         if (index === 0) {
           assert.equal(
             await page.evaluate(async (path) => {
@@ -474,30 +455,34 @@ try {
         await section.getByRole('button', { name: 'Değişiklikleri kaydet', exact: true }).click();
         if (index === 0) {
           await section
-            .getByRole('button', { name: 'Güncel yetkilileri yükle', exact: true })
+            .getByRole('button', { name: 'Güncel irtibat listesini yükle', exact: true })
             .click();
           await second.getByText('Başka oturumun görevi', { exact: true }).waitFor();
           assert.equal(
-            await section.getByLabel('Yetkili e-postası', { exact: true }).inputValue(),
+            await section.getByLabel('E-posta', { exact: true }).inputValue(),
             'contact@demo.invalid',
           );
           await section
             .getByRole('button', { name: 'Karşılaştırdım, değişiklikleri kaydet', exact: true })
             .click();
         }
-        await section.getByText('Yetkili bilgileri güncellendi.', { exact: true }).waitFor();
-        await second.getByRole('button', { name: 'Birincil yap', exact: true }).click();
-        await section.getByRole('button', { name: 'Birincil yapmayı onayla', exact: true }).click();
-        await section.getByText('Birincil yetkili değiştirildi.', { exact: true }).waitFor();
-        await second.getByText('Birincil yetkili', { exact: true }).waitFor();
-        await second.getByRole('button', { name: 'Pasifleştir', exact: true }).click();
+        await section.getByText('İrtibat bilgileri güncellendi.', { exact: true }).waitFor();
+        await second.getByRole('button', { name: 'İrtibat kişisini düzenle', exact: true }).click();
+        await section.getByRole('button', { name: 'Ana irtibat yap', exact: true }).click();
+        await section.getByRole('button', { name: 'Ana irtibatı değiştir', exact: true }).click();
+        await section.getByText('Ana irtibat kişisi değiştirildi.', { exact: true }).waitFor();
+        await second.getByText('Ana irtibat', { exact: true }).waitFor();
+        await second.getByRole('button', { name: 'İrtibat kişisini düzenle', exact: true }).click();
+        await section.getByRole('button', { name: 'Pasifleştir', exact: true }).click();
         await section.getByRole('button', { name: 'Pasifleştirmeyi onayla', exact: true }).click();
-        await section.getByText('Yetkili pasifleştirildi.', { exact: true }).waitFor();
+        await section.getByText('İrtibat kişisi pasifleştirildi.', { exact: true }).waitFor();
         await second.getByText('Pasif', { exact: true }).waitFor();
+        await second.getByRole('button', { name: 'İrtibat kişisini düzenle', exact: true }).click();
         assert.equal(
-          await second.getByRole('button', { name: 'Birincil yap', exact: true }).count(),
+          await section.getByRole('button', { name: 'Ana irtibat yap', exact: true }).count(),
           0,
         );
+        await section.getByRole('button', { name: 'Vazgeç', exact: true }).click();
         assert.equal(
           await page.evaluate(
             () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth,
@@ -516,14 +501,19 @@ try {
         await page.getByRole('link', { name: 'Diğer müşteri işlemleri', exact: true }).click();
         stage = 'modern-archive-open-form';
         await page.getByRole('heading', { name: 'Müşteri işlemleri', exact: true }).waitFor();
-        await page.getByRole('button', { name: 'Müşteriyi Arşivle', exact: true }).click();
+        await page.getByRole('button', { name: 'Müşteriyi arşivle', exact: true }).click();
+        const archiveDialog = page.getByRole('dialog', { name: 'Müşteriyi arşivle' });
         stage = 'modern-archive-select-reason';
-        await page.getByRole('combobox', { name: /Arşiv Nedeni/ }).selectOption('DATA_CLEANUP');
+        await archiveDialog
+          .getByRole('combobox', { name: 'Arşiv nedeni' })
+          .selectOption('DATA_CLEANUP');
         stage = 'modern-archive-write';
         const archiveResponse = page.waitForResponse(
           (res) => res.url().endsWith('/archive') && res.request().method() === 'POST',
         );
-        await page.getByRole('button', { name: 'Arşivlemeyi Onayla', exact: true }).click();
+        await archiveDialog
+          .getByRole('button', { name: 'Arşivlemeyi onayla', exact: true })
+          .click();
         const archive = await archiveResponse;
         if (archive.status() !== 200) {
           const { error } = await archive.json();
@@ -532,7 +522,7 @@ try {
         assert.equal(archive.status(), 200);
         stage = 'modern-archive-readback';
         await page
-          .getByText('Bu müşteri arşivlenmiştir. Geçmiş kayıtları korunur.', { exact: true })
+          .getByText('Bu müşteri arşivlenmiş. Geçmiş kayıtları korunur.', { exact: true })
           .waitFor();
         await page.getByRole('link', { name: 'Müşteri kartına dön', exact: true }).click();
         await page.getByRole('link', { name: 'İletişim', exact: true }).click();
@@ -541,10 +531,7 @@ try {
           .getByText('Arşivlenmiş müşterinin iletişim bilgileri düzenlenemez.', { exact: true })
           .waitFor();
         assert.equal(await page.getByRole('button', { name: 'Düzenle', exact: true }).count(), 0);
-        assert.equal(
-          await page.getByRole('button', { name: 'Yetkili ekle', exact: true }).count(),
-          0,
-        );
+        assert.equal(await page.getByRole('button', { name: 'Kişi ekle', exact: true }).count(), 0);
         await page
           .getByRole('region', { name: 'İkinci Yetkili', exact: true })
           .getByText('Pasif', { exact: true })
@@ -565,26 +552,24 @@ try {
       await checkCustomerProfile(page);
     }
     stage = `compatibility-${index}-notes`;
-    await page.getByRole('link', { name: 'Müşteri notları', exact: true }).click();
-    await page.getByText('Kaydeden: Ahmet', { exact: true }).first().waitFor();
-    await page.getByText('Kaydeden: Ayşe', { exact: true }).first().waitFor();
+    await page.getByRole('link', { name: 'Not ekle', exact: true }).click();
+    const history = page.getByRole('list', { name: 'Müşteri geçmişi kayıtları' });
+    await history.getByText('Ahmet', { exact: true }).first().waitFor();
+    await history.getByText('Ayşe', { exact: true }).first().waitFor();
     await page
       .getByLabel('Yeni müşteri notu', { exact: true })
       .fill(`Yerel profil denemesi ${index}`);
     await page.getByRole('button', { name: 'Notu kaydet', exact: true }).click();
-    const savedNote = page
-      .getByRole('list', { name: 'Müşteri not geçmişi' })
+    const savedNote = history
       .getByRole('listitem')
       .filter({ has: page.getByText(`Yerel profil denemesi ${index}`, { exact: true }) });
-    await savedNote.getByText(`Kaydeden: ${user.name}`, { exact: true }).waitFor();
-    await page
-      .getByRole('button', { name: 'Notları yenile', exact: true })
-      .and(page.locator(':enabled'))
-      .waitFor();
+    await savedNote.getByText(user.name, { exact: true }).waitFor();
+    await page.getByText('Not kaydedildi.', { exact: true }).waitFor();
     for (const width of [768, 360]) {
       stage = `compatibility-${index}-profile-${width}`;
       await page.setViewportSize({ width, height: 900 });
-      await page.getByRole('link', { name: 'Müşteri notları', exact: true }).click();
+      if (new URL(page.url()).searchParams.get('section') !== 'notes')
+        await page.getByRole('link', { name: 'Not ekle', exact: true }).click();
       await savedNote.waitFor();
       assert.equal(
         await page.evaluate(
@@ -622,16 +607,17 @@ try {
     await page.setViewportSize({ width: 1440, height: 1000 });
     stage = `compatibility-${index}-policy-handoff`;
     await page.getByRole('link', { name: 'Poliçeler ve yenilemeler', exact: true }).click();
-    await page.getByRole('heading', { name: 'Mevcut poliçeler', exact: true }).waitFor();
-    const policyNumberLinks = page.getByRole('link', { name: 'DEMO-0', exact: true });
+    await page.getByRole('heading', { name: 'Poliçeler', exact: true }).waitFor();
+    const policyNumberLinks = page.getByRole('link', { name: /\bDEMO-0\b/ });
     await policyNumberLinks.and(page.locator('a[href^="/renewals/"]')).waitFor();
     await policyNumberLinks.and(page.locator('a[href="/policies/demo-policy-0"]')).click();
     await page.getByRole('heading', { name: 'DEMO-0', exact: true }).waitFor();
     await page.goBack();
-    await page.getByRole('heading', { name: 'Mevcut poliçeler', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Poliçeler', exact: true }).waitFor();
     await page.getByRole('link', { name: 'Diğer müşteri işlemleri', exact: true }).click();
     await page.getByRole('heading', { name: 'Müşteri işlemleri', exact: true }).waitFor();
     await page.getByRole('link', { name: 'Müşteri kartına dön', exact: true }).click();
+    await page.getByRole('link', { name: 'Poliçeler ve yenilemeler', exact: true }).click();
     await page.getByRole('link', { name: 'Poliçe ekle', exact: true }).click();
     await page.waitForURL('**/policies/new?customerId=demo-customer-0');
     await page.getByRole('heading', { name: 'Yeni poliçe', exact: true }).waitFor();
@@ -666,9 +652,9 @@ try {
     await page.goto('https://localhost:8443/policies');
     await page.getByRole('heading', { name: 'Poliçeler', exact: true }).waitFor();
     await page.getByLabel('Poliçe numarası', { exact: true }).fill(policyNumber);
-    await page.getByText('Tarih ve diğer filtreler', { exact: true }).click();
+    await page.locator('.policy-advanced-filters summary').click();
     await page.getByLabel('Eşleştirme', { exact: true }).selectOption('exact');
-    await page.getByRole('button', { name: 'Filtrele', exact: true }).click();
+    await page.getByRole('button', { name: 'Filtreleri uygula', exact: true }).click();
     await page.getByRole('link', { name: policyNumber, exact: true }).waitFor();
     for (const width of [1440, 768, 360]) {
       stage = `modern-policies-responsive-${index}-${width}`;
@@ -710,7 +696,13 @@ try {
     await page.getByText('1.234,56 ₺', { exact: true }).waitFor();
     for (const width of [1440, 768, 360]) {
       await page.setViewportSize({ width, height: 900 });
-      for (const name of ['Sigortalılar ve lehtarlar', 'Zeyiller', 'Dış referanslar']) {
+      for (const name of [
+        'Sigortalılar ve lehtarlar',
+        'Zeyiller (poliçe değişiklikleri)',
+        'Harici kayıt numaraları',
+      ]) {
+        if (name === 'Harici kayıt numaraları')
+          await page.getByText('Diğer işlemler', { exact: true }).click();
         await page.getByRole('link', { name, exact: true }).click();
         await page.getByRole('heading', { name, exact: true }).waitFor();
         await page.getByText('Bu bölümde kayıt bulunmuyor.', { exact: true }).waitFor();

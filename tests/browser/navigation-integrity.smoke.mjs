@@ -143,7 +143,7 @@ try {
     row.checks.push('forward-explicit-return');
     await page.getByRole('link', { name: 'Poliçeyi aç', exact: true }).click();
     await page.getByRole('heading', { name: task.policyNumber, exact: true }).waitFor();
-    await page.getByRole('link', { name: 'Zeyiller', exact: true }).click();
+    await page.getByRole('link', { name: 'Zeyiller (poliçe değişiklikleri)', exact: true }).click();
     await page.getByRole('link', { name: 'Seçili takibe dön', exact: true }).click();
     await button('İletişim kaydı ekle').waitFor();
     assert.equal(new URL(page.url()).searchParams.get('task'), selectedId);
@@ -163,18 +163,18 @@ try {
     const taskHistoryIndex = await page.evaluate(() => history.state.idx);
     await page.getByRole('link', { name: 'Müşteri profilini aç', exact: true }).click();
     await page.waitForURL(origin + `/customers/${task.customerId}`);
-    await page.getByRole('link', { name: 'Müşteri notları', exact: true }).click();
+    await page.getByRole('link', { name: 'Not ekle', exact: true }).click();
     const note = page.getByLabel('Yeni müşteri notu', { exact: true });
     await note.waitFor();
     const element = await note.elementHandle();
     const content = `Sentetik Phase1 ${user.id} ${width}`;
     await note.fill('  ' + content + '\nİkinci satır  ');
-    await page.getByRole('link', { name: 'Genel bilgiler', exact: true }).click();
+    await page.getByRole('link', { name: 'Geçmiş', exact: true }).click();
     await page.goBack();
     await note.waitFor();
     assert.equal(await note.evaluate((el, old) => el === old, element), true);
     await page.goForward();
-    await page.getByRole('link', { name: 'Müşteri notları', exact: true }).click();
+    await page.getByRole('link', { name: 'Not ekle', exact: true }).click();
     assert.equal(await note.inputValue(), '  ' + content + '\nİkinci satır  ');
     await page.getByRole('link', { name: 'Müşteri listesine dön', exact: true }).click();
     await button('Bu ekranda kal').click();
@@ -222,10 +222,10 @@ try {
     await button('Notu kaydet').click();
     await button('Aynı notu yeniden dene').waitFor();
     assert.equal(await note.isDisabled(), true);
-    await page.getByRole('link', { name: 'Genel bilgiler', exact: true }).click();
+    await page.getByRole('link', { name: 'Geçmiş', exact: true }).click();
     await page.getByRole('link', { name: 'Müşteri listesine dön', exact: true }).click();
     await page.getByText(/Not isteğinin sonucu henüz doğrulanmadı/).waitFor();
-    await page.getByRole('link', { name: 'Müşteri notları', exact: true }).click();
+    await page.getByRole('link', { name: 'Not ekle', exact: true }).click();
     assert.equal(await note.inputValue(), content);
     await button('Aynı notu yeniden dene').click();
     await page.getByText('Not kaydedildi.', { exact: true }).waitFor();
@@ -243,11 +243,11 @@ try {
     await button('Notu kaydet').click();
     await page.waitForTimeout(100);
     assert.ok(held);
-    await page.getByRole('link', { name: 'Genel bilgiler', exact: true }).click();
+    await page.getByRole('link', { name: 'Geçmiş', exact: true }).click();
     await page.getByRole('link', { name: 'Müşteri listesine dön', exact: true }).click();
     await page.getByText(/Not isteğinin sonucu henüz doğrulanmadı/).waitFor();
     gateRelease();
-    await page.getByRole('link', { name: 'Müşteri notları', exact: true }).click();
+    await page.getByRole('link', { name: 'Not ekle', exact: true }).click();
     await page.getByText('Not kaydedildi.', { exact: true }).waitFor();
     assert.equal(writes.length, 3);
     row.checks.push('pending-mounted-blocked-departure-one-submit');
@@ -310,7 +310,7 @@ try {
       await page.goto(origin + `/today-work?task=${encodeURIComponent(selectedId)}&queue=WORK`);
       await button('İletişim kaydı ekle').waitFor();
       await button('Görev işlemleri').click();
-      await button('Yeni takip planını aç').click();
+      await page.getByRole('checkbox', { name: 'Yeni takip planla', exact: true }).check();
       await page
         .getByLabel('Yeni takip zamanı (İstanbul)', { exact: true })
         .fill('2098-10-21T11:30');

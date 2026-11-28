@@ -46,14 +46,14 @@ it('associates product selectors and edit controls without changing catalog iden
   await screen.findByText('Sentetik');
   fireEvent.click(screen.getByRole('button', { name: 'Ürünler' }));
   await screen.findByText('Sentetik');
-  fireEvent.click(screen.getByRole('button', { name: '+ Yeni Ekle' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Yeni kayıt ekle' }));
   expect(associated('Sigorta Şirketi').required).toBe(true);
   expect(associated('Sigorta Branşı').required).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
   fireEvent.click(screen.getByRole('button', { name: 'Düzenle' }));
-  associated('İsim / Tanım');
+  associated('Kayıt adı');
   associated('Sigorta Branşı');
-  const code = screen.getByLabelText('Kod (Değiştirilemez)') as HTMLInputElement;
+  const code = screen.getByLabelText('Sabit kayıt kodu') as HTMLInputElement;
   expect(code.labels?.[0]?.control).toBe(code);
   expect(code.disabled).toBe(true);
   expect(code.value).toBe('S');
@@ -62,9 +62,9 @@ it('associates all agency settings names and connects required field validation'
   fixture();
   render(<AgencySettingsPanel />);
   await screen.findByRole('button', { name: 'Ayarları Kaydet' });
-  associated('Varsayılan Sigorta Şirketi');
-  const timezone = associated('Operasyonel Zaman Dilimi (IANA)');
-  const days = associated('Yenileme Bildirim Penceresi (Gün: 1 - 120)');
+  associated('Varsayılan sigorta şirketi');
+  const timezone = associated('Saat dilimi');
+  const days = associated('Vade öncesi takip (gün)');
   expect(timezone.required).toBe(true);
   expect(days.required).toBe(true);
   fireEvent.change(timezone, { target: { value: 'invalid/timezone' } });
@@ -72,7 +72,7 @@ it('associates all agency settings names and connects required field validation'
   expect(timezone.getAttribute('aria-invalid')).toBe('true');
   expect(
     document.getElementById(timezone.getAttribute('aria-describedby')!)?.textContent,
-  ).toContain('Geçerli bir IANA');
+  ).toContain('Geçerli bir saat dilimi');
   fireEvent.change(days, { target: { value: '0' } });
   fireEvent.click(screen.getByRole('button', { name: 'Ayarları Kaydet' }));
   expect(days.getAttribute('aria-invalid')).toBe('true');
@@ -85,9 +85,9 @@ it('names catalog create/edit controls and associates validation without changin
   fixture();
   render(<CatalogsPanel />);
   await screen.findByText('Sentetik');
-  fireEvent.click(screen.getByRole('button', { name: '+ Yeni Ekle' }));
-  const code = associated('Kod (Semantik Değer - Değiştirilemez)');
-  const name = associated('İsim / Tanım');
+  fireEvent.click(screen.getByRole('button', { name: 'Yeni kayıt ekle' }));
+  const code = associated('Kayıt kodu');
+  const name = associated('Kayıt adı');
   expect(code.required).toBe(true);
   expect(name.required).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));

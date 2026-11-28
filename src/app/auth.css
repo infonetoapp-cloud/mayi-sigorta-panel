@@ -24,6 +24,45 @@
 .auth-card h1 {
   font-size: var(--text-page);
 }
+.auth-activation {
+  inline-size: min(100%, 35rem);
+  text-align: center;
+}
+.activation-password > .auth-brand {
+  margin: 0 auto var(--space-5);
+}
+.activation-password > h1 {
+  margin: 0;
+  font-size: var(--text-page);
+  line-height: 1.15;
+}
+.activation-password > p {
+  color: var(--muted-foreground);
+}
+.activation-password .auth-card {
+  inline-size: 100%;
+  margin-block: var(--space-5) var(--space-2);
+  text-align: start;
+}
+.activation-password .auth-card p:first-child {
+  margin-block-start: 0;
+}
+.activation-password .auth-actions > button {
+  inline-size: 100%;
+}
+.auth-reauth-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.auth-reauth-title svg {
+  flex: 0 0 auto;
+  color: var(--primary);
+}
+.auth-reauth-card .auth-actions {
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--border);
+}
 .auth-card p {
   line-height: 1.6;
   color: var(--muted-foreground);
@@ -53,9 +92,8 @@
   border-radius: var(--radius);
   background: var(--card);
 }
-.auth-card button,
-.auth-toolbar button,
-.personnel-page button {
+.auth-card:not(.personnel-form) button,
+.auth-toolbar button {
   font: inherit;
   cursor: pointer;
   min-block-size: var(--control-size);
@@ -65,14 +103,12 @@
   background: #fff;
   color: #334155;
 }
-.auth-card button[type='submit'],
-.personnel-page header > button {
+.auth-card:not(.personnel-form) button[type='submit'] {
   background: var(--primary);
   color: var(--primary-foreground);
   border-color: var(--primary);
 }
-.auth-card button[type='submit']:enabled:hover,
-.personnel-page header > button:enabled:hover {
+.auth-card:not(.personnel-form) button[type='submit']:enabled:hover {
   background: var(--primary-hover);
 }
 .auth-card .auth-login-button {
@@ -182,7 +218,36 @@
 .personnel-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-start;
   gap: var(--space-2);
+}
+.personnel-account-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.personnel-other-actions summary {
+  list-style: none;
+  cursor: pointer;
+}
+.personnel-other-actions summary::-webkit-details-marker {
+  display: none;
+}
+.personnel-other-actions[open] summary svg {
+  transform: rotate(180deg);
+}
+.personnel-action-menu {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-subtle);
+}
+.personnel-action-menu [data-slot='button'] {
+  justify-content: start;
 }
 @container (width < 38rem) {
   .personnel-table :is(table, tbody) {
@@ -214,8 +279,107 @@
 }
 .personnel-form {
   width: 100%;
-  max-width: 60rem;
-  margin-top: 1.5rem;
+  max-width: 69rem;
+  margin-top: var(--space-4);
+}
+.personnel-list-feedback {
+  margin: 0;
+  padding: var(--space-5);
+  color: var(--muted-foreground);
+}
+.personnel-identifiers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: var(--space-3);
+}
+.personnel-operation-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(11rem, 16rem);
+  gap: var(--space-4);
+  align-items: start;
+  margin-block-start: var(--space-4);
+}
+.personnel-operation-columns > .personnel-form {
+  grid-column: 1;
+  grid-row: 1;
+  margin: 0;
+}
+.personnel-operation-account {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  overflow-wrap: anywhere;
+}
+.personnel-operation-account > svg {
+  flex: none;
+  color: var(--primary);
+}
+.personnel-operation-account p {
+  margin: var(--space-1) 0 0;
+  color: var(--muted-foreground);
+  font-size: var(--text-body);
+}
+.personnel-receipt > .page-back-link {
+  margin-block-end: var(--space-4);
+}
+.personnel-receipt-notice {
+  display: flex;
+  align-items: start;
+  gap: var(--space-2);
+  margin-block-start: var(--space-4);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--warning-surface);
+  color: var(--warning-text);
+}
+.personnel-receipt-notice > svg {
+  flex: none;
+}
+.personnel-receipt-notice p {
+  margin: 0;
+}
+.personnel-receipt .auth-card h2,
+.personnel-receipt .auth-card p {
+  margin: 0;
+}
+@media (width < 48rem) {
+  .personnel-operation-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .personnel-operation-columns > :is(.personnel-form, .personnel-operation-account) {
+    grid-column: auto;
+    grid-row: auto;
+  }
+}
+@media (width < 32rem) {
+  .personnel-receipt .auth-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .personnel-receipt .auth-actions button[data-variant='default'] {
+    grid-column: 1 / -1;
+  }
+}
+.personnel-editor > h1 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-page);
+  line-height: 1.16;
+}
+.personnel-editor > p {
+  color: var(--muted-foreground);
+  margin: var(--space-2) 0;
+  overflow-wrap: anywhere;
+}
+.personnel-form > .auth-actions {
+  justify-content: flex-end;
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--border);
 }
 .personnel-permission-mode {
   display: grid;
@@ -248,22 +412,36 @@
   border-color: var(--ring);
 }
 .permission-list {
-  max-height: 25rem;
-  overflow: auto;
-  border: 1px solid #e2e8f0;
-  padding: 1rem;
-  border-radius: 0.5rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: var(--space-2);
+  margin-block: var(--space-3);
 }
 .auth-card .permission-row {
   display: flex;
   justify-content: space-between;
-  gap: 1rem;
-  border-bottom: 1px solid #f1f5f9;
-  padding: 0.6rem 0;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: var(--space-2) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  min-inline-size: 0;
+  padding: var(--space-3);
+}
+.auth-card .permission-row:has(input:checked),
+.auth-card .personnel-permission-mode label:has(:checked) {
+  background: var(--selected-surface);
+  border-color: #a4c7f3;
+}
+.auth-card .permission-row label {
+  display: block;
+  flex: 1 1 15rem;
+  min-inline-size: 0;
   margin: 0;
 }
 .permission-row input {
   margin-right: 0.5rem;
+  accent-color: var(--primary);
 }
 .auth-card .permission-row select {
   width: auto;

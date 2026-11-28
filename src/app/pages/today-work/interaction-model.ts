@@ -10,14 +10,15 @@ export interface InteractionHistory {
     note?: string | null;
     author_name?: string | null;
     company_contact_id?: string | null;
+    company_contact_name?: string | null;
   }[];
   lastContactAt: string | null;
   lastAttemptAt: string | null;
   customerType: 'INDIVIDUAL' | 'COMPANY';
-  companyContacts: { id: string; displayName: string; role: string | null }[];
+  companyContacts: { id: string; displayName: string; role: string | null; isPrimary?: boolean }[];
 }
 export const interactionOutcomes: Record<string, string> = {
-  CONTACT_CONFIRMED: 'Gerçek temas doğrulandı',
+  CONTACT_CONFIRMED: 'Müşteriyle görüşüldü',
   ATTEMPT_NO_RESPONSE: 'Temas denemesi — yanıt yok',
   NOTE: 'Not',
   WHATSAPP_OPENED: 'WhatsApp açıldı; gerçek temas değildir.',

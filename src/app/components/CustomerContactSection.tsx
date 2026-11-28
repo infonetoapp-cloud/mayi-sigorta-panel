@@ -178,10 +178,14 @@ export function CustomerContactSection({
 
   const trigger = (
     <>
-      {confirmed && <p role="status">İletişim bilgileri kaydedildi.</p>}
+      {confirmed && (
+        <p className="customer-contact-confirmation" role="status">
+          İletişim bilgileri kaydedildi.
+        </p>
+      )}
       {customer.archivedAt === null ? (
         <Button
-          variant="outline"
+          variant={presentation === 'page' && customer.type !== 'COMPANY' ? 'default' : 'outline'}
           type="button"
           onClick={() => {
             setBase(customer);
@@ -262,6 +266,44 @@ export function CustomerContactSection({
           style={{ border: 0, padding: 0, display: 'grid', gap: '0.75rem' }}
         >
           <legend className="sr-only">İletişim ve müşteri bilgileri</legend>
+          <label>
+            Telefon
+            <input
+              style={fieldStyle}
+              type="tel"
+              autoComplete="tel"
+              maxLength={50}
+              value={draft.phone}
+              onChange={(event) =>
+                setDraft((previous) => ({ ...previous, phone: event.target.value }))
+              }
+            />
+          </label>
+          <label>
+            E-posta
+            <input
+              style={fieldStyle}
+              type="email"
+              autoComplete="email"
+              value={draft.email}
+              onChange={(event) =>
+                setDraft((previous) => ({ ...previous, email: event.target.value }))
+              }
+            />
+          </label>
+          <label>
+            Adres
+            <textarea
+              style={fieldStyle}
+              rows={3}
+              autoComplete="street-address"
+              maxLength={1000}
+              value={draft.address}
+              onChange={(event) =>
+                setDraft((previous) => ({ ...previous, address: event.target.value }))
+              }
+            />
+          </label>
           <CustomerReferenceField
             membershipId={draft.referenceMembershipId}
             name={draft.referenceName}
@@ -287,46 +329,8 @@ export function CustomerContactSection({
               />
             </label>
           )}
-          <label>
-            E-posta
-            <input
-              style={fieldStyle}
-              type="email"
-              autoComplete="email"
-              value={draft.email}
-              onChange={(event) =>
-                setDraft((previous) => ({ ...previous, email: event.target.value }))
-              }
-            />
-          </label>
-          <label>
-            Telefon
-            <input
-              style={fieldStyle}
-              type="tel"
-              autoComplete="tel"
-              maxLength={50}
-              value={draft.phone}
-              onChange={(event) =>
-                setDraft((previous) => ({ ...previous, phone: event.target.value }))
-              }
-            />
-          </label>
-          <label>
-            Adres
-            <textarea
-              style={fieldStyle}
-              rows={3}
-              autoComplete="street-address"
-              maxLength={1000}
-              value={draft.address}
-              onChange={(event) =>
-                setDraft((previous) => ({ ...previous, address: event.target.value }))
-              }
-            />
-          </label>
         </fieldset>
-        <p>Boş bıraktığınız alan temizlenir. Yalnız değiştirdiğiniz alanlar kaydedilir.</p>
+
         {latest && (
           <div role="status">
             <p>Sunucudaki güncel bilgiler (taslağınız değiştirilmedi):</p>
@@ -364,7 +368,12 @@ export function CustomerContactSection({
           style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}
         >
           {!saved && (
-            <Button type="submit" disabled={busy || archived || blocked || needsRefresh || !dirty}>
+            <Button
+              type="submit"
+              disabled={
+                busy || archived || blocked || needsRefresh || !dirty || retry?.body === body
+              }
+            >
               {latest
                 ? 'Karşılaştırdım, iletişim bilgilerini kaydet'
                 : 'İletişim bilgilerini kaydet'}

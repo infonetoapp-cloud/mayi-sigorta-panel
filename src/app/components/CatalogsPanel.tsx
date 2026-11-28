@@ -1,11 +1,25 @@
 import { CatalogPaymentFields } from './CatalogPaymentFields';
 import { Button } from './ui/button';
-import React, { useState, useEffect, useCallback, useId, useRef } from 'react';
+import { Plus } from 'lucide-react';
+import React, { useState, useEffect, useCallback, useId, useRef, useLayoutEffect } from 'react';
 import type { SelectableCatalogsDto, ApiResponse } from '../../shared/types';
 import { BRANCH_CLASSIFICATION_CORRECTION_REASONS } from '../../shared/constants';
 import { parseAppError, getCsrfToken, type AppErrorInfo } from '../App';
+import { ReturnToRecords } from './layout/OperationalNavigation';
+import { usePanelReturn } from './layout/use-panel-return';
+import { PageHeader } from './layout/PageContainer';
+import { scrollWorkspace } from './layout/workspace-scroll';
+import { useInRouterContext } from 'react-router';
+import { CustomerNumberGuard } from '../pages/customers/CustomerNumberGuard';
 
 type CatalogType = 'insurers' | 'branches' | 'products' | 'payment-methods' | 'loss-reasons';
+const catalogLabels: Record<CatalogType, [list: string, record: string]> = {
+  insurers: ['Sigorta Şirketleri', 'Sigorta şirketi'],
+  branches: ['Branşlar', 'Branş'],
+  products: ['Ürünler', 'Ürün'],
+  'payment-methods': ['Ödeme Yöntemleri', 'Ödeme yöntemi'],
+  'loss-reasons': ['Olumsuz sonuç nedenleri', 'Olumsuz sonuç nedeni'],
+};
 const CORRECTION_REASON_LABELS: Record<
   (typeof BRANCH_CLASSIFICATION_CORRECTION_REASONS)[number],
   string
@@ -37,46 +51,47 @@ interface MutationSnapshot {
   readonly idempotencyKey: string;
 }
 
-function CatalogDialog({
-  heading,
+function CatalogEditor({
+  id,
+  title,
+  subtitle,
   locked,
   onDismiss,
   children,
 }: {
-  heading: string;
+  id: string;
+  title: string;
+  subtitle?: string;
   locked: boolean;
   onDismiss: () => void;
   children: React.ReactNode;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const dialog = ref.current;
-    const trigger = document.activeElement;
-    dialog?.showModal?.();
-    return () => {
-      dialog?.close?.();
-      if (trigger instanceof HTMLElement && trigger.isConnected)
-        trigger.focus({ preventScroll: true });
-    };
-  }, []);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+    scrollWorkspace(0);
+  }, [title]);
   return (
-    <dialog
-      ref={ref}
-      className="catalog-dialog"
-      open={typeof HTMLDialogElement.prototype.showModal !== 'function' ? true : undefined}
-      aria-labelledby={heading}
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!locked) onDismiss();
-      }}
-    >
-      {children}
-    </dialog>
+    <section className="catalog-editor" aria-labelledby={id}>
+      <ReturnToRecords disabled={locked} onClick={onDismiss}>
+        Katalog listesine dön
+      </ReturnToRecords>
+      <header>
+        <h1 id={id} ref={heading} tabIndex={-1} data-page-title>
+          {title}
+        </h1>
+        {subtitle && <p>{subtitle}</p>}
+      </header>
+      <div className="catalog-editor-surface">
+        <div className="catalog-editor-card">{children}</div>
+      </div>
+    </section>
   );
 }
 
 export const CatalogsPanel: React.FC = () => {
   const formId = useId();
+  const isRouted = useInRouterContext();
   const [activeCatalog, setActiveCatalog] = useState<CatalogType>('insurers');
   const [includeInactive, setIncludeInactive] = useState<boolean>(false);
   const [items, setItems] = useState<GenericCatalogItem[]>([]);
@@ -86,14 +101,15 @@ export const CatalogsPanel: React.FC = () => {
   // Selectable listeler (özellikle ürün oluşturma için)
   const [selectable, setSelectable] = useState<SelectableCatalogsDto | null>(null);
 
-  // Modal durumları
-  const [showCreateModal, setShowCreateModal] = useState<boolean>(false);
+  // Açık katalog formu
+  const [creating, setCreating] = useState<boolean>(false);
   const [createCode, setCreateCode] = useState<string>('');
   const [createName, setCreateName] = useState<string>('');
   const [createInsurerId, setCreateInsurerId] = useState<string>('');
   const [createBranchId, setCreateBranchId] = useState<string>('');
 
   const [editingItem, setEditingItem] = useState<GenericCatalogItem | null>(null);
+  const [deactivatingItem, setDeactivatingItem] = useState<GenericCatalogItem | null>(null);
   const [editName, setEditName] = useState<string>('');
   const [editBranchId, setEditBranchId] = useState<string>('');
   const [correctionReason, setCorrectionReason] = useState<string | null>(null);
@@ -108,13 +124,17 @@ export const CatalogsPanel: React.FC = () => {
   const [retryAttempt, setRetryAttempt] = useState<MutationSnapshot | null>(null);
 
   const mutationLocked = submitting || retryAttempt !== null;
+  const selected = creating ? 'new' : (editingItem?.id ?? deactivatingItem?.id ?? null);
+  const listUrl = `/api/catalogs/${activeCatalog}${includeInactive ? '?include_inactive=true' : ''}`;
+  const panel = usePanelReturn(selected, listUrl, !loading);
+  const requests = useRef(0);
 
   const fetchItems = useCallback(async () => {
+    const request = ++requests.current;
     setLoading(true);
     setError(null);
     try {
-      const url = `/api/catalogs/${activeCatalog}${includeInactive ? '?include_inactive=true' : ''}`;
-      const res = await fetch(url);
+      const res = await fetch(listUrl);
       if (!res.ok) {
         let errPayload: { error?: { code?: string; message?: string } } | null = null;
         try {
@@ -122,11 +142,13 @@ export const CatalogsPanel: React.FC = () => {
         } catch {
           // ignore
         }
+        if (request !== requests.current) return;
         setError(parseAppError(res.status, errPayload?.error));
         setItems([]);
         return;
       }
       const json = (await res.json()) as ApiResponse<GenericCatalogItem[]>;
+      if (request !== requests.current) return;
       if (json.success && json.data) {
         setItems([...json.data]);
       } else {
@@ -134,12 +156,13 @@ export const CatalogsPanel: React.FC = () => {
         setItems([]);
       }
     } catch (err) {
+      if (request !== requests.current) return;
       setError(parseAppError(undefined, undefined, err));
       setItems([]);
     } finally {
-      setLoading(false);
+      if (request === requests.current) setLoading(false);
     }
-  }, [activeCatalog, includeInactive]);
+  }, [listUrl]);
 
   const fetchSelectable = useCallback(async () => {
     try {
@@ -156,15 +179,18 @@ export const CatalogsPanel: React.FC = () => {
 
   useEffect(() => {
     void fetchItems();
+    return () => {
+      requests.current++;
+    };
   }, [fetchItems]);
 
   useEffect(() => {
-    if (activeCatalog === 'products' || showCreateModal) {
+    if (activeCatalog === 'products' || creating) {
       void fetchSelectable();
     }
-  }, [activeCatalog, showCreateModal, fetchSelectable]);
+  }, [activeCatalog, creating, fetchSelectable]);
 
-  const executeMutation = async (snapshot: MutationSnapshot, isDeactivate = false) => {
+  const executeMutation = async (snapshot: MutationSnapshot) => {
     setSubmitting(true);
     setMutationError(null);
     try {
@@ -200,11 +226,10 @@ export const CatalogsPanel: React.FC = () => {
       if (json.success) {
         setRetryAttempt(null);
         setMutationError(null);
-        if (!isDeactivate) {
-          setShowCreateModal(false);
-          setEditingItem(null);
-        }
         await fetchItems();
+        setCreating(false);
+        setEditingItem(null);
+        setDeactivatingItem(null);
       } else {
         const appErr = parseAppError(res.status, json.error);
         setMutationError(appErr);
@@ -376,7 +401,7 @@ export const CatalogsPanel: React.FC = () => {
         expectedVersion: item.version,
       }),
     };
-    void executeMutation(snapshot, true);
+    void executeMutation(snapshot);
   };
 
   const handleRetry = () => {
@@ -385,22 +410,9 @@ export const CatalogsPanel: React.FC = () => {
     }
   };
 
-  const getCatalogTitle = () => {
-    switch (activeCatalog) {
-      case 'insurers':
-        return 'Sigorta Şirketleri';
-      case 'branches':
-        return 'Branşlar';
-      case 'products':
-        return 'Ürünler';
-      case 'payment-methods':
-        return 'Ödeme Yöntemleri';
-      case 'loss-reasons':
-        return 'Kayıp / İptal Nedenleri';
-    }
-  };
+  const [catalogName, recordName] = catalogLabels[activeCatalog];
 
-  const openCreateModal = () => {
+  const openCreateEditor = () => {
     setCreateCode('');
     setCreateName('');
     setClassification('');
@@ -419,10 +431,10 @@ export const CatalogsPanel: React.FC = () => {
     }
     setMutationError(null);
     setRetryAttempt(null);
-    setShowCreateModal(true);
+    setCreating(true);
   };
 
-  const openEditModal = (item: GenericCatalogItem) => {
+  const openEditEditor = (item: GenericCatalogItem) => {
     setEditingItem(item);
     setCorrectionReason(null);
     setEditName(item.name);
@@ -452,239 +464,186 @@ export const CatalogsPanel: React.FC = () => {
       </p>
     </div>
   );
+  const mutationFeedback = mutationError && (
+    <div id={`${formId}-error`} role="alert" className="catalog-error">
+      <span>{mutationError.message}</span>
+      {mutationError.isRetryable && (
+        <Button variant="outline" type="button" disabled={submitting} onClick={handleRetry}>
+          Tekrar dene
+        </Button>
+      )}
+    </div>
+  );
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-      {/* Katalog Üst Menü */}
-      <div
-        style={{
-          display: 'flex',
-          gap: '0.5rem',
-          flexWrap: 'wrap',
-          borderBottom: '1px solid #e2e8f0',
-          paddingBottom: '0.75rem',
-        }}
-      >
-        {(
-          [
-            ['insurers', 'Sigorta Şirketleri'],
-            ['branches', 'Branşlar'],
-            ['products', 'Ürünler'],
-            ['payment-methods', 'Ödeme Yöntemleri'],
-            ['loss-reasons', 'Kayıp Nedenleri'],
-          ] as const
-        ).map(([key, label]) => (
-          <Button
-            variant={activeCatalog === key ? 'default' : 'outline'}
-            aria-pressed={activeCatalog === key}
-            disabled={mutationLocked}
-            key={key}
-            type="button"
-            onClick={() => {
-              setActiveCatalog(key);
-              setMutationError(null);
-              setRetryAttempt(null);
-            }}
-          >
-            {label}
-          </Button>
-        ))}
-      </div>
-
-      {/* Katalog Başlık & Eylemler */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '1rem',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-          <h2 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0, color: '#0f172a' }}>
-            {getCatalogTitle()}
-          </h2>
-          <label
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.375rem',
-              fontSize: '0.875rem',
-              color: '#475569',
-              cursor: 'pointer',
-            }}
-          >
-            <input
-              type="checkbox"
-              checked={includeInactive}
-              onChange={(e) => setIncludeInactive(e.target.checked)}
-            />
-            İnaktifleri Göster
-          </label>
-        </div>
-
-        <Button variant="default" type="button" disabled={mutationLocked} onClick={openCreateModal}>
-          + Yeni Ekle
-        </Button>
-      </div>
-
-      {error && (
-        <div
-          style={{
-            color: '#dc2626',
-            fontSize: '0.875rem',
-            padding: '0.75rem',
-            backgroundColor: '#fee2e2',
-            borderRadius: '0.375rem',
-          }}
-        >
-          {error.message}
-        </div>
+    <div ref={panel.page} className="catalog-page">
+      {isRouted && (
+        <CustomerNumberGuard label="Katalog" dirty={false} unresolved={mutationLocked} />
       )}
-
-      {/* Global veya Deactivate Hata Gösterimi */}
-      {mutationError && !showCreateModal && !editingItem && (
-        <div
-          style={{
-            color: '#dc2626',
-            fontSize: '0.875rem',
-            padding: '0.75rem',
-            backgroundColor: '#fee2e2',
-            borderRadius: '0.375rem',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          }}
-        >
-          <span>{mutationError.message}</span>
-          {mutationError.isRetryable && (
-            <Button variant="outline" type="button" disabled={submitting} onClick={handleRetry}>
-              Tekrar Dene
+      <div className="catalog-list" hidden={selected !== null}>
+        <PageHeader title="Kataloglar" />
+        <div className="workspace-tabs" role="group" aria-label="Katalog bölümleri">
+          {(Object.keys(catalogLabels) as CatalogType[]).map((key) => (
+            <Button
+              variant="ghost"
+              aria-pressed={activeCatalog === key}
+              disabled={mutationLocked}
+              key={key}
+              type="button"
+              onClick={() => {
+                setActiveCatalog(key);
+                setMutationError(null);
+                setRetryAttempt(null);
+              }}
+            >
+              {catalogLabels[key][0]}
             </Button>
-          )}
+          ))}
         </div>
-      )}
 
-      {/* Tablo */}
-      <div className="catalog-table" role="region" aria-label="Katalog kayıtları" tabIndex={0}>
-        {loading ? (
-          <div className="catalog-feedback" role="status">
-            Katalog verileri yükleniyor…
+        {/* Katalog Başlık & Eylemler */}
+        <div className="catalog-toolbar">
+          <div className="catalog-toolbar-title">
+            <h2>{catalogName}</h2>
+            <label>
+              <input
+                type="checkbox"
+                checked={includeInactive}
+                onChange={(e) => setIncludeInactive(e.target.checked)}
+              />
+              Pasif kayıtları göster
+            </label>
           </div>
-        ) : items.length === 0 ? (
-          <div className="catalog-feedback">Kayıt bulunamadı.</div>
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Ad</th>
-                <th scope="col">Kod</th>
-                <th scope="col">Durum</th>
-                <th scope="col">İşlemler</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((item) => (
-                <tr key={item.id}>
-                  <th scope="row">
-                    {item.name}
-                    {activeCatalog === 'insurers' && item.isDefault && (
-                      <small className="catalog-row-detail">Varsayılan</small>
-                    )}
-                    {activeCatalog === 'payment-methods' && (
-                      <small className="catalog-row-detail">
-                        {item.supportsInstallments
-                          ? `En fazla ${item.maxInstallments} taksit`
-                          : 'Tek çekim / taksitsiz'}
-                      </small>
-                    )}
-                    {activeCatalog === 'branches' && (
-                      <small className="catalog-row-detail">
-                        {item.dataClassification === 'HEALTH'
-                          ? 'Sağlık sigortası'
-                          : item.dataClassification === 'GENERAL'
-                            ? 'Genel sigorta'
-                            : 'Veri sınıfı kullanılamıyor'}
-                      </small>
-                    )}
-                  </th>
-                  <td data-label="Kod">{item.code}</td>
-                  <td data-label="Durum">
-                    <span className="catalog-state" data-active={item.status === 'ACTIVE'}>
-                      {item.status === 'ACTIVE' ? 'Etkin' : 'Pasif'}
-                    </span>
-                  </td>
-                  <td className="catalog-table-action">
-                    <div className="catalog-actions">
-                      <Button
-                        variant="outline"
-                        type="button"
-                        disabled={mutationLocked}
-                        onClick={() => openEditModal(item)}
-                      >
-                        Düzenle
-                      </Button>
-                      {item.status === 'ACTIVE' && (
+
+          <Button
+            variant="default"
+            type="button"
+            disabled={mutationLocked}
+            data-panel-trigger="new"
+            onClick={(event) => {
+              panel.remember(event);
+              openCreateEditor();
+            }}
+          >
+            <Plus aria-hidden="true" size={16} /> Yeni kayıt ekle
+          </Button>
+        </div>
+
+        {error && (
+          <div role="alert" className="catalog-error">
+            {error.message}
+          </div>
+        )}
+        {!selected && mutationFeedback}
+
+        {/* Tablo */}
+        <div
+          ref={panel.table}
+          className="catalog-table"
+          role="region"
+          aria-label="Katalog kayıtları"
+          tabIndex={0}
+        >
+          {loading ? (
+            <div className="catalog-feedback" role="status">
+              Katalog verileri yükleniyor…
+            </div>
+          ) : items.length === 0 ? (
+            <div className="catalog-feedback">Kayıt bulunamadı.</div>
+          ) : (
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Ad</th>
+                  <th scope="col">Kod</th>
+                  <th scope="col">Durum</th>
+                  <th scope="col">İşlemler</th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((item) => (
+                  <tr key={item.id}>
+                    <th scope="row">
+                      {item.name}
+                      {activeCatalog === 'insurers' && item.isDefault && (
+                        <small className="catalog-row-detail">Varsayılan</small>
+                      )}
+                      {activeCatalog === 'payment-methods' && (
+                        <small className="catalog-row-detail">
+                          {item.supportsInstallments
+                            ? `En fazla ${item.maxInstallments} taksit`
+                            : 'Tek çekim / taksitsiz'}
+                        </small>
+                      )}
+                      {activeCatalog === 'branches' && (
+                        <small className="catalog-row-detail">
+                          {item.dataClassification === 'HEALTH'
+                            ? 'Sağlık sigortası'
+                            : item.dataClassification === 'GENERAL'
+                              ? 'Genel sigorta'
+                              : 'Veri sınıfı kullanılamıyor'}
+                        </small>
+                      )}
+                    </th>
+                    <td data-label="Kod">{item.code}</td>
+                    <td data-label="Durum">
+                      <span className="catalog-state" data-active={item.status === 'ACTIVE'}>
+                        {item.status === 'ACTIVE' ? 'Etkin' : 'Pasif'}
+                      </span>
+                    </td>
+                    <td className="catalog-table-action">
+                      <div className="catalog-actions">
                         <Button
-                          variant="danger"
+                          variant="outline"
                           type="button"
                           disabled={mutationLocked}
-                          onClick={() => handleDeactivate(item)}
+                          data-panel-trigger={`${item.id}:edit`}
+                          onClick={(event) => {
+                            panel.remember(event);
+                            openEditEditor(item);
+                          }}
                         >
-                          Pasifleştir
+                          Düzenle
                         </Button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+                        {item.status === 'ACTIVE' && (
+                          <Button
+                            variant="outline"
+                            type="button"
+                            disabled={mutationLocked}
+                            data-panel-trigger={`${item.id}:deactivate`}
+                            onClick={(event) => {
+                              panel.remember(event);
+                              setMutationError(null);
+                              setDeactivatingItem(item);
+                            }}
+                          >
+                            Pasifleştir
+                          </Button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
       </div>
 
-      {/* Oluşturma Modalı */}
-      {showCreateModal && (
-        <CatalogDialog
-          heading={`${formId}-create-heading`}
+      {creating && (
+        <CatalogEditor
+          id={`${formId}-create-heading`}
+          title={`${recordName} ekle`}
           locked={mutationLocked}
-          onDismiss={() => setShowCreateModal(false)}
+          onDismiss={() => setCreating(false)}
         >
-          <h3
-            id={`${formId}-create-heading`}
-            style={{
-              fontSize: '1.125rem',
-              fontWeight: 700,
-              margin: '0 0 1rem 0',
-              color: '#0f172a',
-            }}
-          >
-            Yeni {getCatalogTitle()} Ekle
-          </h3>
-
-          <form
-            noValidate
-            onSubmit={handleCreate}
-            style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}
-          >
+          <form noValidate aria-labelledby={`${formId}-create-heading`} onSubmit={handleCreate}>
             <fieldset className="catalog-fields" disabled={mutationLocked}>
               <legend className="sr-only">Yeni katalog bilgileri</legend>
               {activeCatalog === 'products' && (
                 <>
                   <div>
-                    <label
-                      style={{
-                        display: 'block',
-                        fontSize: '0.8125rem',
-                        fontWeight: 600,
-                        color: '#334155',
-                        marginBottom: '0.25rem',
-                      }}
-                      htmlFor={`${formId}-create-insurer`}
-                    >
-                      Sigorta Şirketi
-                    </label>
+                    <label htmlFor={`${formId}-create-insurer`}>Sigorta Şirketi</label>
                     <select
                       data-testid="product-insurer-select"
                       id={`${formId}-create-insurer`}
@@ -692,14 +651,8 @@ export const CatalogsPanel: React.FC = () => {
                       aria-describedby={mutationError ? `${formId}-error` : undefined}
                       value={createInsurerId}
                       onChange={(e) => setCreateInsurerId(e.target.value)}
-                      style={{
-                        width: '100%',
-                        padding: '0.5rem 0.75rem',
-                        borderRadius: '0.375rem',
-                        border: '1px solid #cbd5e1',
-                        fontSize: '0.875rem',
-                      }}
                     >
+                      <option value="">Sigorta şirketi seçin</option>
                       {selectable?.insurers.map((ins) => (
                         <option key={ins.id} value={ins.id}>
                           {ins.name} ({ins.code})
@@ -708,18 +661,7 @@ export const CatalogsPanel: React.FC = () => {
                     </select>
                   </div>
                   <div>
-                    <label
-                      style={{
-                        display: 'block',
-                        fontSize: '0.8125rem',
-                        fontWeight: 600,
-                        color: '#334155',
-                        marginBottom: '0.25rem',
-                      }}
-                      htmlFor={`${formId}-create-branch`}
-                    >
-                      Sigorta Branşı
-                    </label>
+                    <label htmlFor={`${formId}-create-branch`}>Sigorta Branşı</label>
                     <select
                       data-testid="product-branch-select"
                       id={`${formId}-create-branch`}
@@ -727,14 +669,8 @@ export const CatalogsPanel: React.FC = () => {
                       aria-describedby={mutationError ? `${formId}-error` : undefined}
                       value={createBranchId}
                       onChange={(e) => setCreateBranchId(e.target.value)}
-                      style={{
-                        width: '100%',
-                        padding: '0.5rem 0.75rem',
-                        borderRadius: '0.375rem',
-                        border: '1px solid #cbd5e1',
-                        fontSize: '0.875rem',
-                      }}
                     >
+                      <option value="">Sigorta branşı seçin</option>
                       {selectable?.branches.map((br) => (
                         <option key={br.id} value={br.id}>
                           {br.name} ({br.code})
@@ -746,51 +682,7 @@ export const CatalogsPanel: React.FC = () => {
               )}
 
               <div>
-                <label
-                  style={{
-                    display: 'block',
-                    fontSize: '0.8125rem',
-                    fontWeight: 600,
-                    color: '#334155',
-                    marginBottom: '0.25rem',
-                  }}
-                  htmlFor={`${formId}-create-code`}
-                >
-                  Kod (Semantik Değer - Değiştirilemez)
-                </label>
-                <input
-                  type="text"
-                  id={`${formId}-create-code`}
-                  required
-                  aria-invalid={mutationError?.category === 'VALIDATION' && !createCode.trim()}
-                  aria-describedby={mutationError ? `${formId}-error` : undefined}
-                  value={createCode}
-                  onChange={(e) => setCreateCode(e.target.value.toUpperCase())}
-                  placeholder="Kod (Örn: AKSIGORTA)"
-                  style={{
-                    width: '100%',
-                    padding: '0.5rem 0.75rem',
-                    borderRadius: '0.375rem',
-                    border: '1px solid #cbd5e1',
-                    fontSize: '0.875rem',
-                    boxSizing: 'border-box',
-                  }}
-                />
-              </div>
-
-              <div>
-                <label
-                  style={{
-                    display: 'block',
-                    fontSize: '0.8125rem',
-                    fontWeight: 600,
-                    color: '#334155',
-                    marginBottom: '0.25rem',
-                  }}
-                  htmlFor={`${formId}-create-name`}
-                >
-                  İsim / Tanım
-                </label>
+                <label htmlFor={`${formId}-create-name`}>Kayıt adı</label>
                 <input
                   type="text"
                   id={`${formId}-create-name`}
@@ -799,16 +691,22 @@ export const CatalogsPanel: React.FC = () => {
                   aria-describedby={mutationError ? `${formId}-error` : undefined}
                   value={createName}
                   onChange={(e) => setCreateName(e.target.value)}
-                  placeholder="İsim (Örn: Aksigorta)"
-                  style={{
-                    width: '100%',
-                    padding: '0.5rem 0.75rem',
-                    borderRadius: '0.375rem',
-                    border: '1px solid #cbd5e1',
-                    fontSize: '0.875rem',
-                    boxSizing: 'border-box',
-                  }}
                 />
+              </div>
+              <div>
+                <label htmlFor={`${formId}-create-code`}>Kayıt kodu</label>
+                <input
+                  type="text"
+                  id={`${formId}-create-code`}
+                  required
+                  aria-invalid={mutationError?.category === 'VALIDATION' && !createCode.trim()}
+                  aria-describedby={mutationError ? `${formId}-error` : `${formId}-code-hint`}
+                  value={createCode}
+                  onChange={(e) => setCreateCode(e.target.value.toUpperCase())}
+                />
+                <p id={`${formId}-code-hint`} className="catalog-hint">
+                  Kaydettikten sonra kod değiştirilemez.
+                </p>
               </div>
 
               {activeCatalog === 'payment-methods' && (
@@ -844,32 +742,14 @@ export const CatalogsPanel: React.FC = () => {
               {activeCatalog === 'branches' && vehicleDetailsOption}
             </fieldset>
 
-            {mutationError && (
-              <div
-                id={`${formId}-error`}
-                role="alert"
-                style={{ color: '#dc2626', fontSize: '0.8125rem' }}
-              >
-                {mutationError.message}
-                {mutationError.isRetryable && (
-                  <Button
-                    variant="outline"
-                    type="button"
-                    disabled={submitting}
-                    onClick={handleRetry}
-                  >
-                    Tekrar Dene
-                  </Button>
-                )}
-              </div>
-            )}
+            {mutationFeedback}
 
             <div className="catalog-dialog-actions">
               <Button
                 variant="outline"
                 type="button"
                 disabled={mutationLocked}
-                onClick={() => setShowCreateModal(false)}
+                onClick={() => setCreating(false)}
               >
                 Vazgeç
               </Button>
@@ -878,36 +758,18 @@ export const CatalogsPanel: React.FC = () => {
               </Button>
             </div>
           </form>
-        </CatalogDialog>
+        </CatalogEditor>
       )}
 
-      {/* Güncelleme Modalı */}
       {editingItem && (
-        <CatalogDialog
-          heading={`${formId}-edit-heading`}
+        <CatalogEditor
+          id={`${formId}-edit-heading`}
+          title={correctionReason === null ? `${recordName} düzenle` : 'Branş veri sınıfını düzelt'}
+          subtitle={editingItem.name}
           locked={mutationLocked}
           onDismiss={() => setEditingItem(null)}
         >
-          <h3
-            style={{
-              fontSize: '1.125rem',
-              fontWeight: 700,
-              margin: '0 0 1rem 0',
-              color: '#0f172a',
-            }}
-            id={`${formId}-edit-heading`}
-          >
-            {correctionReason === null
-              ? `${editingItem.name} Düzenle`
-              : `${editingItem.name} · Veri sınıfını düzelt`}
-          </h3>
-
-          <form
-            noValidate
-            aria-labelledby={`${formId}-edit-heading`}
-            onSubmit={handleUpdate}
-            style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}
-          >
+          <form noValidate aria-labelledby={`${formId}-edit-heading`} onSubmit={handleUpdate}>
             {correctionReason !== null ? (
               <fieldset className="catalog-fields" disabled={mutationLocked}>
                 <legend className="sr-only">Branş sınıfını düzelt</legend>
@@ -942,50 +804,18 @@ export const CatalogsPanel: React.FC = () => {
               <fieldset className="catalog-fields" disabled={mutationLocked}>
                 <legend className="sr-only">Katalog bilgilerini düzenle</legend>
                 <div>
-                  <label
-                    style={{
-                      display: 'block',
-                      fontSize: '0.8125rem',
-                      fontWeight: 600,
-                      color: '#334155',
-                      marginBottom: '0.25rem',
-                    }}
-                    htmlFor={`${formId}-edit-code`}
-                  >
-                    Kod (Değiştirilemez)
-                  </label>
+                  <label htmlFor={`${formId}-edit-code`}>Sabit kayıt kodu</label>
                   <input
                     type="text"
                     id={`${formId}-edit-code`}
                     value={editingItem.code}
                     readOnly
                     disabled
-                    style={{
-                      width: '100%',
-                      padding: '0.5rem 0.75rem',
-                      borderRadius: '0.375rem',
-                      border: '1px solid #e2e8f0',
-                      backgroundColor: '#f1f5f9',
-                      color: '#64748b',
-                      fontSize: '0.875rem',
-                      boxSizing: 'border-box',
-                    }}
                   />
                 </div>
 
                 <div>
-                  <label
-                    style={{
-                      display: 'block',
-                      fontSize: '0.8125rem',
-                      fontWeight: 600,
-                      color: '#334155',
-                      marginBottom: '0.25rem',
-                    }}
-                    htmlFor={`${formId}-edit-name`}
-                  >
-                    İsim / Tanım
-                  </label>
+                  <label htmlFor={`${formId}-edit-name`}>Kayıt adı</label>
                   <input
                     type="text"
                     id={`${formId}-edit-name`}
@@ -994,42 +824,16 @@ export const CatalogsPanel: React.FC = () => {
                     aria-describedby={mutationError ? `${formId}-error` : undefined}
                     value={editName}
                     onChange={(e) => setEditName(e.target.value)}
-                    style={{
-                      width: '100%',
-                      padding: '0.5rem 0.75rem',
-                      borderRadius: '0.375rem',
-                      border: '1px solid #cbd5e1',
-                      fontSize: '0.875rem',
-                      boxSizing: 'border-box',
-                    }}
                   />
                 </div>
 
                 {activeCatalog === 'products' && (
                   <div>
-                    <label
-                      style={{
-                        display: 'block',
-                        fontSize: '0.8125rem',
-                        fontWeight: 600,
-                        color: '#334155',
-                        marginBottom: '0.25rem',
-                      }}
-                      htmlFor={`${formId}-edit-branch`}
-                    >
-                      Sigorta Branşı
-                    </label>
+                    <label htmlFor={`${formId}-edit-branch`}>Sigorta Branşı</label>
                     <select
                       id={`${formId}-edit-branch`}
                       value={editBranchId}
                       onChange={(e) => setEditBranchId(e.target.value)}
-                      style={{
-                        width: '100%',
-                        padding: '0.5rem 0.75rem',
-                        borderRadius: '0.375rem',
-                        border: '1px solid #cbd5e1',
-                        fontSize: '0.875rem',
-                      }}
                     >
                       {selectable?.branches.map((br) => (
                         <option key={br.id} value={br.id}>
@@ -1077,25 +881,7 @@ export const CatalogsPanel: React.FC = () => {
               </fieldset>
             )}
 
-            {mutationError && (
-              <div
-                id={`${formId}-error`}
-                role="alert"
-                style={{ color: '#dc2626', fontSize: '0.8125rem' }}
-              >
-                {mutationError.message}
-                {mutationError.isRetryable && (
-                  <Button
-                    variant="outline"
-                    type="button"
-                    disabled={submitting}
-                    onClick={handleRetry}
-                  >
-                    Tekrar Dene
-                  </Button>
-                )}
-              </div>
-            )}
+            {mutationFeedback}
 
             <div className="catalog-dialog-actions">
               <Button
@@ -1115,7 +901,40 @@ export const CatalogsPanel: React.FC = () => {
               </Button>
             </div>
           </form>
-        </CatalogDialog>
+        </CatalogEditor>
+      )}
+      {deactivatingItem && (
+        <CatalogEditor
+          id={`${formId}-deactivate-heading`}
+          title="Katalog kaydını pasifleştir"
+          subtitle={deactivatingItem.name}
+          locked={mutationLocked}
+          onDismiss={() => setDeactivatingItem(null)}
+        >
+          <form
+            aria-labelledby={`${formId}-deactivate-heading`}
+            onSubmit={(event) => {
+              event.preventDefault();
+              handleDeactivate(deactivatingItem);
+            }}
+          >
+            <p>Bu kayıt yeni işlemlerde seçilemez. Bağlı kayıtların geçmişi korunur.</p>
+            {mutationFeedback}
+            <div className="catalog-dialog-actions">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={mutationLocked}
+                onClick={() => setDeactivatingItem(null)}
+              >
+                Vazgeç
+              </Button>
+              <Button type="submit" variant="danger" disabled={mutationLocked}>
+                {submitting ? 'Kaydediliyor…' : 'Pasifleştir'}
+              </Button>
+            </div>
+          </form>
+        </CatalogEditor>
       )}
     </div>
   );

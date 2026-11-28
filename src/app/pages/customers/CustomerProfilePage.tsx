@@ -2,9 +2,25 @@ import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import { customerListReturnState } from './customer-list-context';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { ArrowLeft, Settings2 } from 'lucide-react';
+import {
+  ArrowRight,
+  Building2,
+  CalendarDays,
+  ChevronRight,
+  Clock3,
+  Plus,
+  Contact,
+  FileText,
+  Hash,
+  UserRound,
+} from 'lucide-react';
+import { z } from 'zod';
 import type { CustomerDetailDto, RenewalStateCode } from '../../../shared/types';
 import { Button } from '../../components/ui/button';
+import { useListReturn } from '../../components/layout/use-list-return';
+import { customerProfileLinkState, renewalProfileReturn } from './customer-history-navigation';
+import { RenewalStatus } from '../renewals/RenewalStatus';
+import { BackLink } from '../../components/layout/BackLink';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/ui/card';
 import { CustomerNoteWorkspace } from './CustomerNoteWorkspace';
 import { CustomerContactSection } from '../../components/CustomerContactSection';
@@ -20,20 +36,77 @@ import {
   relatedPoliciesFor,
   relatedRenewalsSchema,
 } from './customer-read-schemas';
-import { storedPolicyDate } from '../policies/policy-display';
-import { ReturnToWork } from '../today-work/work-navigation';
-import { CustomerCoverage } from './CustomerCoverage';
+import { PolicyPeriodBadge, policyDate, storedPolicyDate } from '../policies/policy-display';
+import { ReturnToWork, useWorkReturnBookmark } from '../today-work/work-navigation';
+import { workActionHref, workActionLabel } from '../today-work/work-presentation';
+import { workTimezone } from '../today-work/task-queue-read-schema';
+import { renewalStateLabels } from '../../../shared/renewal-browsing';
+import { CustomerCoverage, useCustomerCoverage } from './CustomerCoverage';
 import { CustomerInsurerNumbers } from './CustomerInsurerNumbers';
 import { CustomerVehicles } from './CustomerVehicles';
 import { SalesCasesSection } from '../sales/SalesCases';
-const sections = [
-  ['general', 'Genel bilgiler', 'Genel'],
+import { CustomerHistory } from './CustomerHistory';
+import { CustomerCallFact } from './CustomerCallFact';
+import { CustomerBranchSummary } from './CustomerActiveBranches';
+const primarySections = [
+  ['general', 'Geçmiş', undefined],
   ['contact', 'İletişim'],
   ['policies', 'Poliçeler ve yenilemeler', 'Poliçeler'],
   ['vehicles', 'Araçlar'],
-  ['sales', 'Teklif çalışmaları', 'Teklif'],
-  ['notes', 'Müşteri notları', 'Notlar'],
+  ['sales', 'Teklif çalışmaları', 'Teklifler'],
 ] as const;
+const sections = [...primarySections, ['notes', 'Not ekle']] as const;
+const nextTaskFields = {
+  taskId: z.string().min(1),
+  title: z.string().min(1),
+  dueAt: z.iso.datetime({ offset: true }),
+};
+const nextTaskSchema = z.object({
+  timezone: workTimezone,
+  task: z
+    .discriminatedUnion('kind', [
+      z.object({
+        ...nextTaskFields,
+        kind: z.literal('GENERAL'),
+        caseId: z.string().min(1).nullable(),
+      }),
+      z.object({
+        ...nextTaskFields,
+        kind: z.literal('RENEWAL_FOLLOWUP'),
+        renewalState: z.enum(Object.keys(renewalStateLabels) as RenewalStateCode[]),
+      }),
+    ])
+    .nullable(),
+});
+
+function CustomerProfileBack() {
+  const route = useLocation();
+  const { customerId } = useParams();
+  const origin = useWorkReturnBookmark();
+  const renewal = renewalProfileReturn(route.state, customerId);
+  if (renewal) {
+    return (
+      <BackLink to={renewal.to} state={renewal.state}>
+        {new URLSearchParams(renewal.to.split('?')[1]).get('section') === 'communication'
+          ? 'Görüşmeye dön'
+          : 'Yenilemeye dön'}
+      </BackLink>
+    );
+  }
+  if (origin) return <ReturnToWork />;
+  return (
+    <BackLink
+      to="/customers"
+      state={customerListReturnState(
+        route.state?.customerProfileListPositionKey === undefined
+          ? route.state?.listPositionKey
+          : route.state.customerProfileListPositionKey,
+      )}
+    >
+      Müşteri listesine dön
+    </BackLink>
+  );
+}
 function relatedPageParams(
   current: URLSearchParams,
   key: 'after' | 'renewalsAfter',
@@ -46,7 +119,17 @@ function relatedPageParams(
   return next;
 }
 
-function RelatedPolicies({ customerId }: { customerId: string }) {
+function RelatedPolicies({
+  customerId,
+  positionReady,
+  archived,
+  onReady,
+}: {
+  customerId: string;
+  positionReady: boolean;
+  archived: boolean;
+  onReady: (ready: boolean) => void;
+}) {
   const route = useLocation();
   const [params, setParams] = useSearchParams();
   const cursor = params.get('after');
@@ -54,89 +137,107 @@ function RelatedPolicies({ customerId }: { customerId: string }) {
   if (cursor) query.set('cursor', cursor);
   const decoder = useMemo(() => relatedPoliciesFor(customerId), [customerId]);
   const { data, error, loading, reload } = useCustomerResource(`/api/policies?${query}`, decoder);
+  useEffect(() => onReady(!loading), [loading, onReady]);
+  const { tableRegion, listUrl, listPositionKey, rememberPosition } = useListReturn(
+    !loading && positionReady,
+    route.pathname + route.search + '#policy',
+  );
+  const linkState = customerProfileLinkState(route.state, listUrl, listPositionKey);
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Mevcut poliçeler</CardTitle>
-      </CardHeader>
-      <CardContent>
-        {loading && <p role="status">Poliçeler yükleniyor…</p>}
-        {error && (
-          <div role="alert">
-            <p>{error.message}</p>
-            {error.status >= 500 && (
-              <Button variant="outline" onClick={reload}>
-                Poliçeleri yeniden dene
+    <div ref={tableRegion}>
+      <Card>
+        <CardHeader className="customer-section-heading">
+          <CardTitle>Poliçeler</CardTitle>
+          {!archived && (
+            <Button asChild>
+              <Link
+                to={'/policies/new?customerId=' + encodeURIComponent(customerId)}
+                state={linkState}
+                data-list-return-target="policy:new"
+                onClick={rememberPosition}
+              >
+                <Plus aria-hidden="true" /> Poliçe ekle
+              </Link>
+            </Button>
+          )}
+        </CardHeader>
+        <CardContent>
+          {loading && <p role="status">Poliçeler yükleniyor…</p>}
+          {error && (
+            <div role="alert">
+              <p>{error.message}</p>
+              {error.status >= 500 && (
+                <Button variant="outline" onClick={reload}>
+                  Poliçeleri yeniden dene
+                </Button>
+              )}
+            </div>
+          )}
+          {data && !data.items.length && <p>Görüntülenebilir poliçe bulunamadı.</p>}
+          {data && (
+            <ul className="customer-related-list">
+              {data.items.map((policy) => (
+                <li key={policy.id}>
+                  <Link
+                    className="customer-section-record"
+                    to={'/policies/' + encodeURIComponent(policy.id)}
+                    state={linkState}
+                    data-list-return-target={'policy:' + policy.id}
+                    onClick={rememberPosition}
+                  >
+                    <div className="customer-section-copy">
+                      <strong>{policy.labels?.productName ?? policy.policyNumber}</strong>
+                      {policy.labels && (
+                        <span>
+                          {policy.policyNumber} · {policy.labels.insurerName}
+                        </span>
+                      )}
+                      <span>Vade {storedPolicyDate(policy.endDate)}</span>
+                    </div>
+                    <PolicyPeriodBadge policy={{ ...policy, startDate: policy.startDate ?? '' }} />
+                    <ChevronRight aria-hidden="true" size={17} />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+          {(cursor || data?.hasMore) && (
+            <div className="customer-pagination">
+              <Button
+                variant="outline"
+                disabled={!cursor || loading}
+                onClick={() =>
+                  setParams(relatedPageParams(params, 'after', null), { state: route.state })
+                }
+              >
+                İlk sayfa
               </Button>
-            )}
-          </div>
-        )}
-        {data && !data.items.length && <p>Görüntülenebilir poliçe bulunamadı.</p>}
-        {data && (
-          <ul className="customer-related-list">
-            {data.items.map((policy) => (
-              <li key={policy.id}>
-                <Link
-                  className="customer-name"
-                  to={`/policies/${encodeURIComponent(policy.id)}`}
-                  state={route.state}
-                >
-                  {policy.policyNumber}
-                </Link>
-                {policy.labels && (
-                  <span>
-                    {policy.labels.productName} · {policy.labels.insurerName} ·{' '}
-                    {policy.labels.branchName}
-                  </span>
-                )}
-                <span>
-                  {policy.startDate ? storedPolicyDate(policy.startDate) : 'Başlangıç belirtilmedi'}{' '}
-                  – {storedPolicyDate(policy.endDate)}
-                </span>
-                <span>
-                  Kayıt durumu:{' '}
-                  {policy.status === 'ACTIVE'
-                    ? 'Aktif'
-                    : policy.status === 'CANCELLED'
-                      ? 'İptal'
-                      : 'Geçersiz'}
-                  {policy.archivedAt ? ' · Arşivlenmiş' : ''}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-        {(cursor || data?.hasMore) && (
-          <div className="customer-pagination">
-            <Button
-              variant="outline"
-              disabled={!cursor || loading}
-              onClick={() =>
-                setParams(relatedPageParams(params, 'after', null), { state: route.state })
-              }
-            >
-              İlk sayfa
-            </Button>
-            <Button
-              variant="outline"
-              disabled={loading || !data?.hasMore || !data.nextCursor}
-              onClick={() => {
-                if (data?.nextCursor)
-                  setParams(relatedPageParams(params, 'after', data.nextCursor), {
-                    state: route.state,
-                  });
-              }}
-            >
-              Sonraki poliçeler
-            </Button>
-          </div>
-        )}
-        <p className="customer-legacy-hint">İncelemek veya düzenlemek için poliçeyi açın.</p>
-      </CardContent>
-    </Card>
+              <Button
+                variant="outline"
+                disabled={loading || !data?.hasMore || !data.nextCursor}
+                onClick={() => {
+                  if (data?.nextCursor)
+                    setParams(relatedPageParams(params, 'after', data.nextCursor), {
+                      state: route.state,
+                    });
+                }}
+              >
+                Sonraki poliçeler
+              </Button>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
   );
 }
-function RelatedRenewals({ customerId }: { customerId: string }) {
+function RelatedRenewals({
+  customerId,
+  positionReady,
+}: {
+  customerId: string;
+  positionReady: boolean;
+}) {
   const route = useLocation();
   const [params, setParams] = useSearchParams();
   const cursor = params.get('renewalsAfter');
@@ -144,94 +245,110 @@ function RelatedRenewals({ customerId }: { customerId: string }) {
     `/api/customers/${encodeURIComponent(customerId)}/renewals${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`,
     relatedRenewalsSchema,
   );
-  const labels: Record<RenewalStateCode, string> = {
-    CONTACT_PENDING: 'İletişim bekleniyor',
-    CONTACTED: 'Görüşüldü',
-    QUOTE_PREPARING: 'Teklif hazırlanıyor',
-    QUOTE_SENT: 'Teklif gönderildi',
-    AWAITING_RESPONSE: 'Yanıt bekleniyor',
-    WON: 'Yenilendi',
-    LOST: 'Yenilenmedi',
-    VOIDED: 'Geçersiz',
-  };
+  const { tableRegion, listUrl, listPositionKey, rememberPosition } = useListReturn(
+    !!data && positionReady,
+    route.pathname + route.search + '#renewal',
+  );
+  const linkState = customerProfileLinkState(route.state, listUrl, listPositionKey);
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Yenilemeler</CardTitle>
-      </CardHeader>
-      <CardContent>
-        {loading && <p role="status">Yenilemeler yükleniyor…</p>}
-        {error && (
-          <div role="alert">
-            <p>{error.message}</p>
-            {error.status >= 500 && (
-              <Button variant="outline" onClick={reload}>
-                Yenilemeleri yeniden dene
+    <div ref={tableRegion}>
+      <Card>
+        <CardHeader>
+          <CardTitle>Yenilemeler</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {loading && <p role="status">Yenilemeler yükleniyor…</p>}
+          {error && (
+            <div role="alert">
+              <p>{error.message}</p>
+              {error.status >= 500 && (
+                <Button variant="outline" onClick={reload}>
+                  Yenilemeleri yeniden dene
+                </Button>
+              )}
+            </div>
+          )}
+          {data && !data.items.length && <p>Görüntülenebilir yenileme bulunamadı.</p>}
+          {data && (
+            <ul className="customer-related-list">
+              {data.items.map((item) => (
+                <li key={item.id}>
+                  <Link
+                    className="customer-section-record"
+                    to={'/renewals/' + encodeURIComponent(item.id)}
+                    state={linkState}
+                    data-list-return-target={'renewal:' + item.id}
+                    onClick={rememberPosition}
+                  >
+                    <div className="customer-section-copy">
+                      <strong>{item.policyNumber}</strong>
+                      <span>Vade {storedPolicyDate(item.policyEndDate)}</span>
+                    </div>
+                    <RenewalStatus state={item.state} />
+                    <ChevronRight aria-hidden="true" size={17} />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+          {(cursor || data?.nextCursor) && (
+            <div className="customer-pagination">
+              <Button
+                variant="outline"
+                disabled={!cursor || loading}
+                onClick={() =>
+                  setParams(relatedPageParams(params, 'renewalsAfter', null), {
+                    state: route.state,
+                  })
+                }
+              >
+                İlk yenilemeler
               </Button>
-            )}
-          </div>
-        )}
-        {data && !data.items.length && <p>Görüntülenebilir yenileme bulunamadı.</p>}
-        {data && (
-          <ul className="customer-related-list">
-            {data.items.map((item) => (
-              <li key={item.id}>
-                <Link className="customer-name" to={'/renewals/' + encodeURIComponent(item.id)}>
-                  {item.policyNumber}
-                </Link>
-                <span>Vade: {storedPolicyDate(item.policyEndDate)}</span>
-                <span>{labels[item.state]}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-        <div className="customer-pagination">
-          <Button
-            variant="outline"
-            disabled={!cursor || loading}
-            onClick={() =>
-              setParams(relatedPageParams(params, 'renewalsAfter', null), { state: route.state })
-            }
-          >
-            İlk yenilemeler
-          </Button>
-          <Button
-            variant="outline"
-            disabled={loading || !data?.nextCursor}
-            onClick={() => {
-              if (data?.nextCursor)
-                setParams(relatedPageParams(params, 'renewalsAfter', data.nextCursor), {
-                  state: route.state,
-                });
-            }}
-          >
-            Sonraki yenilemeler
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
+              <Button
+                variant="outline"
+                disabled={loading || !data?.nextCursor}
+                onClick={() => {
+                  if (data?.nextCursor)
+                    setParams(relatedPageParams(params, 'renewalsAfter', data.nextCursor), {
+                      state: route.state,
+                    });
+                }}
+              >
+                Sonraki yenilemeler
+              </Button>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
   );
 }
-function ManagementOption({ title, children }: { title: string; children: ReactNode }) {
+function ManagementOption({
+  title,
+  description,
+  icon: Icon,
+  children,
+}: {
+  title: string;
+  description: string;
+  icon: typeof Contact;
+  children: (setLocked: (locked: boolean) => void) => ReactNode;
+}) {
   const [open, setOpen] = useState(false);
-  const [visited, setVisited] = useState(false);
+  const [locked, setLocked] = useState(false);
   return (
     <>
-      <Button
-        variant="outline"
-        onClick={() => {
-          setVisited(true);
-          setOpen(true);
-        }}
-      >
-        {title}
-      </Button>
-      {visited && (
-        <CustomerEditDialog title={title} open={open} onDismiss={() => setOpen(false)}>
-          <Button variant="outline" onClick={() => setOpen(false)}>
-            Kapat
-          </Button>
-          {children}
+      <button type="button" className="customer-management-item" onClick={() => setOpen(true)}>
+        <Icon size={19} aria-hidden="true" />
+        <span>
+          <strong>{title}</strong>
+          <small>{description}</small>
+        </span>
+        <ChevronRight size={17} aria-hidden="true" />
+      </button>
+      {open && (
+        <CustomerEditDialog title={title} onDismiss={locked ? undefined : () => setOpen(false)}>
+          {children(setLocked)}
         </CustomerEditDialog>
       )}
     </>
@@ -240,6 +357,7 @@ function ManagementOption({ title, children }: { title: string; children: ReactN
 function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDetailDto }) {
   const route = useLocation();
   const [customer, setCustomer] = useState(initialCustomer);
+  const profileUrl = `/customers/${encodeURIComponent(customer.id)}`;
   const reloadReader = useRef<AbortController | null>(null);
   useEffect(() => () => reloadReader.current?.abort(), []);
   const [params] = useSearchParams();
@@ -248,6 +366,20 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
     : sections.some(([key]) => key === params.get('section'))
       ? params.get('section')!
       : 'general';
+  const coverage = useCustomerCoverage(section === 'management' ? null : customer.id, 'all');
+  const next = useCustomerResource(
+    customer.archivedAt || section === 'management'
+      ? null
+      : `/api/tasks/next?customerId=${encodeURIComponent(customer.id)}`,
+    nextTaskSchema,
+  );
+  const task = next.data?.task;
+  const {
+    tableRegion: managementRegion,
+    listUrl: managementUrl,
+    listPositionKey: managementKey,
+    rememberPosition: rememberManagement,
+  } = useListReturn(section === 'management');
   async function reloadCustomer() {
     reloadReader.current?.abort();
     const controller = new AbortController();
@@ -261,47 +393,50 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
     setCustomer((previous) => (fresh.version >= previous.version ? fresh : previous));
   }
   const [notesVisited, setNotesVisited] = useState(section === 'notes');
+  const [policiesReady, setPoliciesReady] = useState(false);
+  const [historyRevision, setHistoryRevision] = useState(0);
   const [numbersVisited, setNumbersVisited] = useState(section === 'general');
   const [vehiclesVisited, setVehiclesVisited] = useState(section === 'vehicles');
-  const navigation = useRef<HTMLElement>(null);
   useEffect(() => {
     if (section === 'notes') setNotesVisited(true);
     if (section === 'general') setNumbersVisited(true);
     if (section === 'vehicles') setVehiclesVisited(true);
   }, [section]);
-  useEffect(() => {
-    const nav = navigation.current;
-    const current = nav?.querySelector('[aria-current="page"]');
-    if (!nav || !current) return;
-    const track = nav.getBoundingClientRect();
-    const link = current.getBoundingClientRect();
-    if (link.left < track.left) nav.scrollLeft -= track.left - link.left;
-    if (link.right > track.right) nav.scrollLeft += link.right - track.right;
-  }, [section]);
-  const initials = customer.displayName
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((word) => Array.from(word)[0] ?? '')
-    .join('')
-    .toLocaleUpperCase('tr-TR');
   const customerType = customer.type === 'COMPANY' ? 'Kurumsal müşteri' : 'Bireysel müşteri';
+  const RecordIcon = customer.type === 'COMPANY' ? Building2 : UserRound;
+  const nearestExpiry = coverage.data?.nearestExpiry;
+  const primary =
+    customer.type === 'COMPANY'
+      ? customer.contacts?.find((contact) => contact.isPrimary && contact.status === 'ACTIVE')
+      : undefined;
+  const primaryContact = primary && {
+    displayName: primary.firstName + ' ' + primary.lastName,
+    role: primary.role,
+    phone: primary.phone,
+  };
+  const historyVisible = section === 'general' || section === 'notes';
+  function sectionLink([key, label, short]: (typeof sections)[number]) {
+    const selected = key === section || (key === 'general' && section === 'notes');
+    return (
+      <Link
+        key={key}
+        to={`${profileUrl}?section=${key}`}
+        state={route.state}
+        aria-label={short ? label : undefined}
+        aria-current={selected ? 'page' : undefined}
+      >
+        {short ?? label}
+      </Link>
+    );
+  }
   return (
     <div className="customer-modern customer-profile">
-      <ReturnToWork />
-      <Link
-        className="customer-back"
-        to="/customers"
-        state={customerListReturnState(route.state?.listPositionKey)}
-      >
-        <ArrowLeft size={17} aria-hidden="true" />
-        Müşteri listesine dön
-      </Link>
+      <CustomerProfileBack />
       <div className="customer-profile-top">
         <header className="customer-profile-header">
           <div className="customer-profile-identity">
-            <span className="customer-profile-initials" aria-hidden="true">
-              {initials}
+            <span className="customer-record-icon customer-profile-icon" aria-hidden="true">
+              <RecordIcon size={24} />
             </span>
             <div>
               <h1>{customer.displayName}</h1>
@@ -311,164 +446,209 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
               </p>
             </div>
           </div>
-          <div className="customer-profile-actions">
-            <Button asChild variant="outline">
-              <Link
-                to={`/claims?customerId=${encodeURIComponent(customer.id)}`}
-                aria-label="Hasar dosyaları"
-              >
-                <span className="customer-profile-action-full">Hasar dosyaları</span>
-                <span className="customer-profile-action-short">Hasar</span>
-              </Link>
-            </Button>
-            <Button asChild variant="outline">
-              <Link
-                to={`/customers/${encodeURIComponent(customer.id)}/advanced`}
-                state={route.state}
-                aria-label="Diğer müşteri işlemleri"
-              >
-                <Settings2 aria-hidden="true" />
-                İşlemler
-              </Link>
-            </Button>
-            {!customer.archivedAt && (
-              <Button asChild>
-                <Link to={`/policies/new?customerId=${encodeURIComponent(customer.id)}`}>
-                  Poliçe ekle
-                </Link>
-              </Button>
-            )}
-          </div>
-        </header>
-        <nav ref={navigation} className="customer-profile-nav" aria-label="Müşteri bölümleri">
-          {sections.map(([key, label, short]) => (
-            <Link
-              key={key}
-              to={`/customers/${encodeURIComponent(customer.id)}?section=${key}`}
-              state={route.state}
-              aria-label={short ? label : undefined}
-              aria-current={key === section ? 'page' : undefined}
+          {section === 'general' && !customer.archivedAt && (
+            <Button
+              asChild
+              variant={task ? 'outline' : 'default'}
+              className="customer-profile-note-action"
             >
-              {short ?? label}
-            </Link>
-          ))}
+              <Link to="?section=notes" state={route.state}>
+                <Plus aria-hidden="true" /> Not ekle
+              </Link>
+            </Button>
+          )}
+        </header>
+        {section === 'management' && primaryContact && (
+          <dl className="customer-profile-essentials customer-profile-call-only">
+            <CustomerCallFact phone={customer.phone} primaryContact={primaryContact} />
+          </dl>
+        )}
+        {section !== 'management' && (
+          <dl className="customer-profile-essentials">
+            <CustomerCallFact phone={customer.phone} primaryContact={primaryContact} />
+            <div>
+              <dt>
+                <CalendarDays size={16} aria-hidden="true" /> En yakın vade
+              </dt>
+              <dd>
+                {nearestExpiry ? (
+                  <>
+                    <time dateTime={nearestExpiry.endDate}>
+                      {policyDate(nearestExpiry.endDate)}
+                    </time>
+                    <span>{nearestExpiry.productName}</span>
+                  </>
+                ) : coverage.loading ? (
+                  'Vade alınıyor…'
+                ) : coverage.error ? (
+                  'Vade alınamadı'
+                ) : coverage.data?.available ? (
+                  'Yaklaşan vade yok'
+                ) : (
+                  'Poliçe görüntüleme yetkisi gerekli'
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt>
+                <Clock3 size={16} aria-hidden="true" /> Sıradaki iş
+              </dt>
+              <dd>
+                {task && next.data ? (
+                  <>
+                    {task.title}
+                    <time className="customer-profile-task-time" dateTime={task.dueAt}>
+                      {new Intl.DateTimeFormat('tr-TR', {
+                        timeZone: next.data.timezone,
+                        dateStyle: 'medium',
+                        timeStyle: 'short',
+                      }).format(new Date(task.dueAt))}
+                    </time>
+                  </>
+                ) : next.loading ? (
+                  'Takip alınıyor…'
+                ) : next.error ? (
+                  next.error.status === 403 ? (
+                    'Takip görüntüleme yetkisi gerekli'
+                  ) : (
+                    'Takip alınamadı'
+                  )
+                ) : (
+                  'Görüntüleyebildiğiniz açık takip yok'
+                )}
+                {task && (
+                  <Button asChild className="customer-profile-task-action">
+                    <Link to={workActionHref(task)}>
+                      {workActionLabel(task)} <ArrowRight aria-hidden="true" />
+                    </Link>
+                  </Button>
+                )}
+                {next.error && next.error.status >= 500 && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="customer-profile-task-action"
+                    onClick={next.reload}
+                  >
+                    Takibi yeniden dene
+                  </Button>
+                )}
+              </dd>
+            </div>
+          </dl>
+        )}
+        {section !== 'management' && (
+          <div className="customer-profile-branches">
+            <CustomerBranchSummary coverage={coverage} />
+          </div>
+        )}
+        <nav className="customer-profile-nav" aria-label="Müşteri bölümleri">
+          {primarySections.map(sectionLink)}
+          <Link
+            to={profileUrl + '/advanced'}
+            state={route.state}
+            aria-label="Diğer müşteri işlemleri"
+            aria-current={section === 'management' ? 'page' : undefined}
+          >
+            İşlemler
+          </Link>
         </nav>
       </div>
       <div className="customer-profile-content">
+        {(notesVisited || section === 'notes') && (
+          <CustomerNoteWorkspace
+            key={customer.id}
+            customerId={customer.id}
+            archived={customer.archivedAt != null}
+            visible={section === 'notes'}
+            onSaved={() => setHistoryRevision((revision) => revision + 1)}
+          />
+        )}
+        {historyVisible && (
+          <CustomerHistory
+            key={historyRevision}
+            customerId={customer.id}
+            archived={customer.archivedAt != null}
+            positionReady={!coverage.loading && !next.loading}
+            composing={section === 'notes'}
+            onFollowupPlanned={next.revalidate}
+          />
+        )}
         {section === 'management' && (
-          <Card>
-            <CardHeader>
-              <CardTitle>Müşteri işlemleri</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="customer-profile-management-actions">
-                <Link to={`/customers/${encodeURIComponent(customer.id)}`} state={route.state}>
+          <div
+            ref={managementRegion}
+            className="customer-profile-content customer-profile-sections"
+          >
+            <Card>
+              <CardHeader className="customer-section-heading">
+                <CardTitle>Müşteri işlemleri</CardTitle>
+                <BackLink to={profileUrl} state={route.state}>
                   Müşteri kartına dön
+                </BackLink>
+              </CardHeader>
+              <CardContent className="customer-management-list">
+                <Link
+                  className="customer-management-item"
+                  to={'/claims?customerId=' + encodeURIComponent(customer.id)}
+                  state={customerProfileLinkState(route.state, managementUrl, managementKey)}
+                  onClick={rememberManagement}
+                  data-list-return-target="customer:claims"
+                >
+                  <FileText size={19} aria-hidden="true" />
+                  <span>
+                    <strong>Hasar dosyaları</strong>
+                    <small>Müşteriye ait dosyaları aç</small>
+                  </span>
+                  <ChevronRight size={17} aria-hidden="true" />
                 </Link>
                 {!customer.archivedAt && (
                   <>
                     <ManagementOption
-                      title={
-                        customer.type === 'COMPANY'
-                          ? customer.hasIdentity
-                            ? 'Vergi numarası'
-                            : 'Vergi numarası eksik'
-                          : 'Kimlik bilgileri'
+                      title={customer.type === 'COMPANY' ? 'Vergi numarası' : 'Kimlik bilgileri'}
+                      description={
+                        customer.hasIdentity
+                          ? 'Kayıtlı bilgiyi yönet'
+                          : 'Henüz numara kayıtlı değil'
                       }
+                      icon={Contact}
                     >
-                      <CustomerIdentitySection
-                        customer={customer}
-                        styles={{}}
-                        onCustomerReload={reloadCustomer}
-                      />
+                      {(setLocked) => (
+                        <CustomerIdentitySection
+                          customer={customer}
+                          styles={{}}
+                          onCustomerReload={reloadCustomer}
+                          onLockChange={setLocked}
+                        />
+                      )}
                     </ManagementOption>
-                    <ManagementOption title="Kaynak müşteri numaraları">
-                      <CustomerExternalReferencesSection
-                        customer={customer}
-                        onCustomerReload={reloadCustomer}
-                      />
+                    <ManagementOption
+                      title="Kaynak müşteri numaraları"
+                      description="Diğer sistemlerdeki müşteri kayıtları"
+                      icon={Hash}
+                    >
+                      {(setLocked) => (
+                        <CustomerExternalReferencesSection
+                          customer={customer}
+                          onCustomerReload={reloadCustomer}
+                          onLockChange={setLocked}
+                        />
+                      )}
                     </ManagementOption>
                   </>
                 )}
-              </div>
-              <CustomerArchiveSection customer={customer} onCustomerReload={reloadCustomer} />
-            </CardContent>
-          </Card>
-        )}
-        <div
-          className={section === 'general' ? 'customer-profile-overview' : undefined}
-          hidden={section !== 'general' && section !== 'contact' && section !== 'policies'}
-        >
-          {(section === 'general' || section === 'policies') && (
-            <CustomerCoverage customerId={customer.id} showAllLink={section === 'general'} />
-          )}
-          {(section === 'general' || section === 'contact') && (
-            <Card
-              className={section === 'general' ? 'customer-profile-contact-summary' : undefined}
-            >
-              <CardHeader>
-                <CardTitle>{section === 'general' ? 'İletişim' : 'İletişim bilgileri'}</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <dl className="customer-profile-facts">
-                  <div>
-                    <dt>Telefon</dt>
-                    <dd>
-                      {customer.phone ? (
-                        <a href={`tel:${customer.phone}`}>{customer.phone}</a>
-                      ) : (
-                        'Belirtilmedi'
-                      )}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>E-posta</dt>
-                    <dd>
-                      {customer.email ? (
-                        <a href={`mailto:${customer.email}`}>{customer.email}</a>
-                      ) : (
-                        'Belirtilmedi'
-                      )}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Referans kişi</dt>
-                    <dd>{customer.referenceName || 'Belirtilmedi'}</dd>
-                  </div>
-                  {section === 'contact' && customer.type === 'INDIVIDUAL' && (
-                    <div>
-                      <dt>Doğum tarihi</dt>
-                      <dd>
-                        {customer.birthDate
-                          ? customer.birthDate.split('-').reverse().join('.')
-                          : 'Belirtilmedi'}
-                      </dd>
-                    </div>
-                  )}
-                  {section === 'contact' && (
-                    <div>
-                      <dt>Adres</dt>
-                      <dd>{customer.address || 'Belirtilmedi'}</dd>
-                    </div>
-                  )}
-                </dl>
-                <div className="customer-inline-edit">
-                  <CustomerContactSection
-                    key={customer.id}
-                    customer={customer}
-                    presentation="page"
-                    onUpdated={(current) =>
-                      setCustomer((previous) => (previous.id === current.id ? current : previous))
-                    }
-                  />
-                  {customer.archivedAt && (
-                    <p>Arşivlenmiş müşterinin iletişim bilgileri düzenlenemez.</p>
-                  )}
-                </div>
               </CardContent>
             </Card>
-          )}
-        </div>
+            <Card>
+              <CardHeader>
+                <CardTitle>Arşiv</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <CustomerArchiveSection customer={customer} onCustomerReload={reloadCustomer} />
+              </CardContent>
+            </Card>
+          </div>
+        )}
+        {section === 'general' && <CustomerCoverage state={coverage} showAllLink />}
         {customer.type === 'COMPANY' && section === 'contact' && (
           <CompanyContactsSection
             key={customer.id}
@@ -477,6 +657,66 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
               setCustomer((previous) => (previous.id === current.id ? current : previous))
             }
           />
+        )}
+        {section === 'contact' && (
+          <Card>
+            <CardHeader className="customer-section-heading">
+              <CardTitle>İletişim bilgileri</CardTitle>
+              <CustomerContactSection
+                key={customer.id}
+                customer={customer}
+                presentation="page"
+                onUpdated={(current) =>
+                  setCustomer((previous) => (previous.id === current.id ? current : previous))
+                }
+              />
+            </CardHeader>
+            <CardContent>
+              <dl className="customer-profile-facts">
+                <div>
+                  <dt>Telefon</dt>
+                  <dd>
+                    {customer.phone ? (
+                      <a href={`tel:${customer.phone}`}>{customer.phone}</a>
+                    ) : (
+                      'Belirtilmedi'
+                    )}
+                  </dd>
+                </div>
+                <div>
+                  <dt>E-posta</dt>
+                  <dd>
+                    {customer.email ? (
+                      <a href={`mailto:${customer.email}`}>{customer.email}</a>
+                    ) : (
+                      'Belirtilmedi'
+                    )}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Referans kişi</dt>
+                  <dd>{customer.referenceName || 'Belirtilmedi'}</dd>
+                </div>
+                {customer.type === 'INDIVIDUAL' && (
+                  <div>
+                    <dt>Doğum tarihi</dt>
+                    <dd>
+                      {customer.birthDate
+                        ? customer.birthDate.split('-').reverse().join('.')
+                        : 'Belirtilmedi'}
+                    </dd>
+                  </div>
+                )}
+                <div>
+                  <dt>Adres</dt>
+                  <dd>{customer.address || 'Belirtilmedi'}</dd>
+                </div>
+              </dl>
+              {customer.archivedAt && (
+                <p>Arşivlenmiş müşterinin iletişim bilgileri düzenlenemez.</p>
+              )}
+            </CardContent>
+          </Card>
         )}
         {(numbersVisited || section === 'general') && (
           <CustomerInsurerNumbers
@@ -487,7 +727,11 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
           />
         )}
         {section === 'sales' && (
-          <SalesCasesSection key={`sales:${customer.id}`} customer={customer} />
+          <SalesCasesSection
+            key={`sales:${customer.id}`}
+            customer={customer}
+            profileSummaryReady={!coverage.loading && !next.loading}
+          />
         )}
         {(vehiclesVisited || section === 'vehicles') && (
           <CustomerVehicles
@@ -497,18 +741,19 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
             visible={section === 'vehicles'}
           />
         )}
-        {(notesVisited || section === 'notes') && (
-          <CustomerNoteWorkspace
-            key={customer.id}
-            customerId={customer.id}
-            archived={customer.archivedAt != null}
-            visible={section === 'notes'}
-          />
-        )}
         {section === 'policies' && (
           <>
-            <RelatedPolicies customerId={customer.id} />
-            <RelatedRenewals customerId={customer.id} />
+            <CustomerCoverage state={coverage} showAllLink={false} countsOnly />
+            <RelatedPolicies
+              onReady={setPoliciesReady}
+              customerId={customer.id}
+              archived={!!customer.archivedAt}
+              positionReady={!coverage.loading && !next.loading}
+            />
+            <RelatedRenewals
+              customerId={customer.id}
+              positionReady={policiesReady && !coverage.loading && !next.loading}
+            />
           </>
         )}
       </div>
@@ -516,7 +761,6 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
   );
 }
 export default function CustomerProfilePage() {
-  const route = useLocation();
   const { customerId = '' } = useParams();
   const decoder = useMemo(() => customerDetailFor(customerId), [customerId]);
   const { data, error, loading, reload } = useCustomerResource(
@@ -534,11 +778,7 @@ export default function CustomerProfilePage() {
       <div role="alert" className="customer-state">
         <h1>Müşteri profili açılamadı</h1>
         <p>{error?.message ?? 'Kayıt kullanılamıyor.'}</p>
-        <Button asChild variant="outline">
-          <Link to="/customers" state={customerListReturnState(route.state?.listPositionKey)}>
-            Müşteri listesine dön
-          </Link>
-        </Button>
+        <CustomerProfileBack />
         {error && error.status >= 500 && <Button onClick={reload}>Yeniden dene</Button>}
       </div>
     );

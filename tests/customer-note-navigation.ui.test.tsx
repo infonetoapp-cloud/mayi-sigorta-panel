@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Link, MemoryRouter, Route, Routes } from 'react-router';
 import CustomerProfilePage from '../src/app/pages/customers/CustomerProfilePage';
 import { customerDetailFixture } from './support/customer-detail-fixture';
@@ -28,12 +28,68 @@ function mount() {
   );
   return fetcher;
 }
+it('renders the conversation outcome, contact and note in one profile timeline row', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) =>
+      url.endsWith('/history')
+        ? reply({
+            items: [
+              {
+                kind: 'INTERACTION',
+                id: 'call',
+                occurredAt: '2026-10-20T09:00:00.000Z',
+                outcome: 'CONTACT_CONFIRMED',
+                contactName: 'Örnek Temsilci',
+                content: 'Poliçe bilgileri paylaşıldı.',
+                followup: {
+                  dueAt: '2026-10-22T10:30:00.000Z',
+                  taskId: 'exact-followup',
+                  status: 'OPEN',
+                },
+              },
+              {
+                kind: 'INTERACTION',
+                id: 'old',
+                occurredAt: '2026-10-19T09:00:00.000Z',
+                outcome: 'ATTEMPT_NO_RESPONSE',
+                contactName: null,
+                content: null,
+              },
+            ],
+            nextCursor: null,
+          })
+        : reply(customerDetailFixture('a')),
+    ),
+  );
+  render(
+    <MemoryRouter initialEntries={['/customers/a']}>
+      <Routes>
+        <Route path="/customers/:customerId" element={<CustomerProfilePage />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  const name = await screen.findByText('Örnek Temsilci', { exact: true });
+  const row = within(name.closest('li')!);
+  expect(row.getByText('Müşteriyle görüşüldü')).toBeTruthy();
+  expect(row.getByText('Poliçe bilgileri paylaşıldı.')).toBeTruthy();
+  expect(row.getByText('Sonraki takip')).toBeTruthy();
+  expect(row.getByText(/22 Eki 2026.*13:30/).getAttribute('datetime')).toBe(
+    '2026-10-22T10:30:00.000Z',
+  );
+  expect(row.getByRole('link', { name: 'Takibi aç' }).getAttribute('href')).toBe(
+    '/today-work?task=exact-followup&queue=WORK&work=task',
+  );
+  const older = within(screen.getByText('Temas denemesi — yanıt yok').closest('li')!);
+  expect(older.queryByText('İrtibat')).toBeNull();
+  expect(older.queryByText('Sonraki takip')).toBeNull();
+});
 it('keeps the exact note input and draft across profile sections without writes', async () => {
   const fetcher = mount();
   const input = (await screen.findByLabelText('Yeni müşteri notu')) as HTMLTextAreaElement;
   fireEvent.change(input, { target: { value: '  İlk satır\nİkinci satır  ' } });
-  fireEvent.click(screen.getByRole('link', { name: 'Genel bilgiler' }));
-  fireEvent.click(screen.getByRole('link', { name: 'Müşteri notları' }));
+  fireEvent.click(screen.getByRole('link', { name: 'Geçmiş' }));
+  fireEvent.click(screen.getByRole('link', { name: 'Not ekle' }));
   expect(await screen.findByLabelText('Yeni müşteri notu')).toBe(input);
   expect(input.value).toBe('  İlk satır\nİkinci satır  ');
   expect(fetcher.mock.calls.filter(([url]) => url.endsWith('/notes'))).toHaveLength(1);
@@ -49,7 +105,7 @@ it('requires an explicit decision before a note can leave its customer', async (
   fireEvent.click(screen.getByRole('button', { name: 'Not taslağını iptal et' }));
   expect(input.value).toBe('');
   fireEvent.click(screen.getByRole('link', { name: 'Başka müşteri' }));
-  fireEvent.click(await screen.findByRole('link', { name: 'Müşteri notları' }));
+  fireEvent.click(await screen.findByRole('link', { name: 'Not ekle' }));
   expect(((await screen.findByLabelText('Yeni müşteri notu')) as HTMLTextAreaElement).value).toBe(
     '',
   );
@@ -74,12 +130,12 @@ it('keeps a pending request mounted through sections, blocks customer changes an
   await waitFor(() =>
     expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1),
   );
-  fireEvent.click(screen.getByRole('link', { name: 'Genel bilgiler' }));
+  fireEvent.click(screen.getByRole('link', { name: 'Geçmiş' }));
   fireEvent.click(screen.getByRole('link', { name: 'Başka müşteri' }));
   expect(
     (await screen.findByText(/^Not isteğinin sonucu henüz doğrulanmadı/)).getAttribute('role'),
   ).toBe('alert');
-  fireEvent.click(screen.getByRole('link', { name: 'Müşteri notları' }));
+  fireEvent.click(screen.getByRole('link', { name: 'Not ekle' }));
   expect(screen.getByLabelText('Yeni müşteri notu')).toBe(input);
   expect(input.disabled).toBe(true);
   await act(async () => {
@@ -113,8 +169,8 @@ it('retains an uncertain frozen note and retries only the original body/key afte
   fireEvent.change(input, { target: { value: '  Özgün not  ' } });
   fireEvent.click(screen.getByRole('button', { name: 'Notu kaydet' }));
   await screen.findByRole('button', { name: 'Aynı notu yeniden dene' });
-  fireEvent.click(screen.getByRole('link', { name: 'Genel bilgiler' }));
-  fireEvent.click(screen.getByRole('link', { name: 'Müşteri notları' }));
+  fireEvent.click(screen.getByRole('link', { name: 'Geçmiş' }));
+  fireEvent.click(screen.getByRole('link', { name: 'Not ekle' }));
   expect(input.value).toBe('  Özgün not  ');
   expect(input.disabled).toBe(true);
   fireEvent.change(input, { target: { value: 'Gecikmiş değişiklik' } });
@@ -149,8 +205,8 @@ it('preserves a rejected draft and recovers an accepted write using GET only', a
   fireEvent.change(input, { target: { value: 'Not' } });
   fireEvent.click(screen.getByRole('button', { name: 'Notu kaydet' }));
   await screen.findByText(/Not kaydedilemedi/);
-  fireEvent.click(screen.getByRole('link', { name: 'Genel bilgiler' }));
-  fireEvent.click(screen.getByRole('link', { name: 'Müşteri notları' }));
+  fireEvent.click(screen.getByRole('link', { name: 'Geçmiş' }));
+  fireEvent.click(screen.getByRole('link', { name: 'Not ekle' }));
   expect(input.value).toBe('Not');
   mode = 'accept';
   fireEvent.click(screen.getByRole('button', { name: 'Notu kaydet' }));
@@ -158,6 +214,6 @@ it('preserves a rejected draft and recovers an accepted write using GET only', a
   expect(input.value).toBe('');
   mode = 'read';
   fireEvent.click(screen.getByRole('button', { name: 'Aynı not sayfasını yeniden dene' }));
-  await screen.findByText('Henüz müşteri notu yok.');
+  await waitFor(() => expect(screen.queryByText(/Notlar okunamadı/)).toBeNull());
   expect(posts).toBe(2);
 });

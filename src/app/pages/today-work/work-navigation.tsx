@@ -1,13 +1,17 @@
 import { createContext, useContext, useRef, type ReactNode } from 'react';
-import { Link, useLocation } from 'react-router';
+import { useLocation } from 'react-router';
+import { BackLink } from '../../components/layout/BackLink';
 import type { WorkQueue } from './use-task-queue';
 export interface WorkBookmark {
   taskId: string;
   queue: WorkQueue;
+  fromOverview?: boolean;
   pageUrls: string[];
   pageScroll: number;
   queueScroll: number;
-  returnFocus?: 'customer' | 'policy';
+  rowTop?: number;
+  queueOrigin?: { scroll: number; top?: number };
+  returnFocus?: 'customer' | 'policy' | 'queue-row' | 'closed-task';
   operationScroll?: number;
   queueSearch?: string;
   appliedSearch?: string;
@@ -22,6 +26,7 @@ interface Store {
       url: string;
       target: string;
       pageScroll: number;
+      rowTop?: number;
       tableScroll: number;
       tableScrollTop: number;
       advancedOpen: boolean;
@@ -46,27 +51,35 @@ export function useWorkNavigation() {
 export function workUrl(taskId: string, queue: WorkQueue) {
   return '/today-work?' + new URLSearchParams({ task: taskId, queue });
 }
-export function ReturnToWork({ fallback = false }: { fallback?: boolean } = {}) {
+export function useWorkReturnBookmark() {
   const route = useLocation();
   const store = useWorkNavigation();
   const key: unknown = route.state?.workReturn;
-  const bookmark = typeof key === 'string' ? store?.entries.get(key) : undefined;
-  if (!bookmark)
-    return fallback ? (
-      <Link className="customer-back-link" to="/today-work">
-        ← Bugünkü İşler
-      </Link>
-    ) : null;
+  if (typeof key !== 'string') return;
+  const bookmark = store?.entries.get(key);
+  return bookmark && { key, bookmark };
+}
+export function useWorkReturnTarget() {
+  const origin = useWorkReturnBookmark();
+  if (!origin) return;
+  const { bookmark, key } = origin;
+  if (bookmark.returnFocus === 'closed-task')
+    return { to: '/today-work', state: { workContext: key }, label: 'Takip kuyruğuna dön' };
   const section = (Object.keys(workSectionLabels) as Array<keyof typeof workSectionLabels>)
     .reverse()
     .find((id) => bookmark.sections[workSectionLabels[id]]);
+  return {
+    to: workUrl(bookmark.taskId, bookmark.queue) + (section ? `&work=${section}` : ''),
+    state: { workContext: key },
+    label: bookmark.returnFocus === 'queue-row' ? 'Takibe dön' : 'Seçili takibe dön',
+  };
+}
+export function ReturnToWork({ fallback = false }: { fallback?: boolean } = {}) {
+  const target = useWorkReturnTarget();
+  if (!target) return fallback ? <BackLink to="/today-work">Takip kuyruğuna dön</BackLink> : null;
   return (
-    <Link
-      className="customer-back"
-      to={workUrl(bookmark.taskId, bookmark.queue) + (section ? `&work=${section}` : '')}
-      state={{ workContext: key }}
-    >
-      Seçili takibe dön
-    </Link>
+    <BackLink to={target.to} state={target.state}>
+      {target.label}
+    </BackLink>
   );
 }

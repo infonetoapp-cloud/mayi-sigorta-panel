@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { Button } from '../../components/ui/button';
+import { RecordEditorLayout } from '../../components/layout/RecordEditorLayout';
 import { getCsrfToken, invalidateCsrfToken } from '../../csrf';
 import type { ApiResponse, TodayTaskDto } from '../../../shared/types';
 import {
@@ -24,11 +25,13 @@ interface Attempt {
 
 export function RenewalReopenForm({
   renewalId,
+  recordName,
   canOperate,
   onRisk,
   onApplied,
 }: {
   renewalId: string;
+  recordName?: string;
   canOperate: () => boolean;
   onRisk: (risk: TaskOperationRisk) => void;
   onApplied: (message: string) => void;
@@ -46,6 +49,7 @@ export function RenewalReopenForm({
     [denied, setDenied] = useState(false);
   const active = useRef<AbortController | null>(null),
     heading = useRef<HTMLHeadingElement>(null),
+    trigger = useRef<HTMLButtonElement>(null),
     alert = useRef<HTMLParagraphElement>(null);
   const resource = useCustomerResource<unknown>(open ? root + '/cycle-context?mode=reopen' : null);
   const parsed = reopenContextSchema.safeParse(resource.data);
@@ -62,6 +66,11 @@ export function RenewalReopenForm({
   useEffect(() => {
     if (error) alert.current?.focus();
   }, [error]);
+  function closeEditor() {
+    if (busy || pending) return;
+    setOpen(false);
+    requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
+  }
   async function send(attempt: Attempt) {
     if (active.current || !canOperate() || denied) return;
     const controller = new AbortController(),
@@ -193,6 +202,7 @@ export function RenewalReopenForm({
   if (!open)
     return (
       <Button
+        ref={trigger}
         variant="outline"
         disabled={!canOperate()}
         onClick={() => {
@@ -209,10 +219,15 @@ export function RenewalReopenForm({
       </Button>
     );
   return (
-    <section className="renewal-record-card" aria-labelledby={id}>
-      <h3 id={id} ref={heading} tabIndex={-1}>
-        Yenilemeyi yeniden aç
-      </h3>
+    <RecordEditorLayout
+      id={id}
+      title="Yenilemeyi yeniden aç"
+      titleRef={heading}
+      back="Yenileme kaydına dön"
+      onBack={closeEditor}
+      locked={busy || !!pending}
+      context={<p>{recordName ?? 'Kapalı yenileme'}</p>}
+    >
       {resource.loading && <p role="status">Takip bilgisi yükleniyor…</p>}
       {!resource.loading && !context && (
         <p role="alert">Yeniden açma bilgisi okunamadı veya yetkiniz yok.</p>
@@ -310,10 +325,10 @@ export function RenewalReopenForm({
         </Button>
       )}
       {!pending && !busy && (
-        <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+        <Button type="button" variant="outline" onClick={closeEditor}>
           Vazgeç
         </Button>
       )}
-    </section>
+    </RecordEditorLayout>
   );
 }

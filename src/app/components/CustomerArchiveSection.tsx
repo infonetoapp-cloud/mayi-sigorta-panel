@@ -1,7 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { ApiResponse, CustomerDetailDto } from '../../shared/types';
 import { getCsrfToken, invalidateCsrfToken, parseAppError, type AppErrorInfo } from '../App';
+import { CustomerEditDialog } from './CustomerEditDialog';
 import { Button } from './ui/button';
+import { RecordStatus } from './ui/record-status';
 
 interface CustomerArchiveSectionProps {
   readonly customer: CustomerDetailDto;
@@ -13,17 +15,6 @@ interface ArchiveAttempt {
   readonly idempotencyKey: string;
 }
 
-const buttonStyle: React.CSSProperties = {
-  border: '1px solid #fecaca',
-  borderRadius: '0.375rem',
-  backgroundColor: '#fff1f2',
-  color: '#9f1239',
-  cursor: 'pointer',
-  fontSize: '0.8125rem',
-  fontWeight: 600,
-  padding: '0.45rem 0.75rem',
-};
-
 export const CustomerArchiveSection: React.FC<CustomerArchiveSectionProps> = ({
   customer,
   onCustomerReload,
@@ -33,6 +24,8 @@ export const CustomerArchiveSection: React.FC<CustomerArchiveSectionProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<AppErrorInfo | null>(null);
   const [retryAttempt, setRetryAttempt] = useState<ArchiveAttempt | null>(null);
+  const archivedStatus = useRef<HTMLParagraphElement>(null);
+  const focusArchivedStatus = useRef(false);
 
   useEffect(() => {
     setOpen(false);
@@ -40,6 +33,13 @@ export const CustomerArchiveSection: React.FC<CustomerArchiveSectionProps> = ({
     setError(null);
     setRetryAttempt(null);
   }, [customer.id, customer.version]);
+
+  useEffect(() => {
+    if (customer.archivedAt && focusArchivedStatus.current) {
+      archivedStatus.current?.focus({ preventScroll: true });
+      focusArchivedStatus.current = false;
+    }
+  }, [customer.archivedAt]);
 
   const execute = async (attempt: ArchiveAttempt) => {
     setSubmitting(true);
@@ -82,6 +82,7 @@ export const CustomerArchiveSection: React.FC<CustomerArchiveSectionProps> = ({
       setRetryAttempt(null);
       setOpen(false);
       setReasonCode('');
+      focusArchivedStatus.current = true;
       await onCustomerReload();
     } catch (cause) {
       setError(parseAppError(undefined, undefined, cause));
@@ -108,75 +109,66 @@ export const CustomerArchiveSection: React.FC<CustomerArchiveSectionProps> = ({
     });
   };
 
-  if (customer.archivedAt) {
-    return (
-      <div style={{ padding: '0.75rem', background: '#f1f5f9', color: '#475569' }}>
-        Bu müşteri arşivlenmiştir. Geçmiş kayıtları korunur.
-      </div>
-    );
+  function cancel() {
+    setOpen(false);
+    setReasonCode('');
+    setError(null);
+    setRetryAttempt(null);
   }
+  if (customer.archivedAt)
+    return (
+      <p className="customer-archive-status" ref={archivedStatus} tabIndex={-1}>
+        <RecordStatus>Arşivlenmiş</RecordStatus>
+        <span>Bu müşteri arşivlenmiş. Geçmiş kayıtları korunur.</span>
+      </p>
+    );
 
   return (
-    <section style={{ borderTop: '1px solid #e2e8f0', paddingTop: '1rem' }}>
-      {!open ? (
-        <Button type="button" style={buttonStyle} onClick={() => setOpen(true)}>
-          Müşteriyi Arşivle
-        </Button>
-      ) : (
-        <form onSubmit={submit} style={{ display: 'grid', gap: '0.75rem' }}>
-          <strong>Müşteriyi arşivle</strong>
-          <p style={{ margin: 0, color: '#475569', fontSize: '0.8125rem' }}>
-            Arşivleme silme işlemi değildir. Müşteri geçmişi korunur; açık bağımlılıklar varsa
-            sunucu işlemi reddeder.
-          </p>
-          <label style={{ display: 'grid', gap: '0.25rem', fontSize: '0.8125rem' }}>
-            Arşiv Nedeni
-            <select
-              value={reasonCode}
-              onChange={(event) => setReasonCode(event.target.value)}
-              disabled={submitting || !!retryAttempt}
-            >
-              <option value="">Neden seçin</option>
-              <option value="PORTFOLIO_CLOSED">Müşteriyle çalışma sona erdi</option>
-              <option value="DUPLICATE">Mükerrer müşteri kaydı</option>
-              <option value="DATA_CLEANUP">Hatalı veya deneme kaydı</option>
-              <option value="OTHER">Diğer</option>
-            </select>
-          </label>
-          {error && (
-            <div role="alert" style={{ color: '#b91c1c', fontSize: '0.8125rem' }}>
-              {error.message}
-              {error.isRetryable && retryAttempt && (
-                <Button
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => void execute(retryAttempt)}
-                >
-                  Tekrar Dene
+    <>
+      <p className="customer-archive-status">
+        <RecordStatus tone="success">Aktif</RecordStatus>
+      </p>
+      <Button variant="danger" onClick={() => setOpen(true)}>
+        Müşteriyi arşivle
+      </Button>
+      {open && (
+        <CustomerEditDialog title="Müşteriyi arşivle" compact>
+          <form onSubmit={submit} className="customer-edit-dialog-form customer-management-form">
+            <p>
+              Geçmiş kayıtlar korunur. Arşivlemeden önce açık poliçeleri ve işleri sonuçlandırın.
+            </p>
+            <label>
+              Arşiv nedeni
+              <select
+                value={reasonCode}
+                onChange={(event) => setReasonCode(event.target.value)}
+                disabled={submitting || !!retryAttempt}
+              >
+                <option value="">Neden seçin</option>
+                <option value="PORTFOLIO_CLOSED">Müşteriyle çalışma sona erdi</option>
+                <option value="DUPLICATE">Mükerrer müşteri kaydı</option>
+                <option value="DATA_CLEANUP">Hatalı veya deneme kaydı</option>
+                <option value="OTHER">Diğer</option>
+              </select>
+            </label>
+            {error && <p role="alert">{error.message}</p>}
+            <div className="customer-edit-actions">
+              {error?.isRetryable && retryAttempt ? (
+                <Button disabled={submitting} onClick={() => void execute(retryAttempt)}>
+                  Tekrar dene
+                </Button>
+              ) : (
+                <Button type="submit" variant="danger" disabled={submitting || !reasonCode}>
+                  {submitting ? 'Arşivleniyor…' : 'Arşivlemeyi onayla'}
                 </Button>
               )}
+              <Button variant="outline" disabled={submitting || !!retryAttempt} onClick={cancel}>
+                Vazgeç
+              </Button>
             </div>
-          )}
-          <div style={{ display: 'flex', gap: '0.5rem' }}>
-            <Button type="submit" style={buttonStyle} disabled={submitting || !!retryAttempt}>
-              {submitting ? 'Arşivleniyor...' : 'Arşivlemeyi Onayla'}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={submitting || !!retryAttempt}
-              onClick={() => {
-                setOpen(false);
-                setReasonCode('');
-                setError(null);
-                setRetryAttempt(null);
-              }}
-            >
-              Vazgeç
-            </Button>
-          </div>
-        </form>
+          </form>
+        </CustomerEditDialog>
       )}
-    </section>
+    </>
   );
 };

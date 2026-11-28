@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { CompanyContactsSection } from '../src/app/components/CompanyContactsSection';
 import type { CustomerDetailDto, CompanyContactDto } from '../src/shared/types';
 import { invalidateCsrfToken } from '../src/app/csrf';
@@ -56,9 +56,9 @@ function fixture(
   return { updated, fetcher };
 }
 function create() {
-  fireEvent.click(screen.getByRole('button', { name: 'Yetkili ekle' }));
-  fireEvent.change(screen.getByLabelText('Yetkili adı'), { target: { value: 'Yeni' } });
-  fireEvent.change(screen.getByLabelText('Yetkili soyadı'), { target: { value: 'Kişi' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Kişi ekle' }));
+  fireEvent.change(screen.getByLabelText('Ad'), { target: { value: 'Yeni' } });
+  fireEvent.change(screen.getByLabelText('Soyad'), { target: { value: 'Kişi' } });
 }
 it('allows only the already pending exact retry after a parent becomes archived', async () => {
   let posts = 0;
@@ -74,40 +74,44 @@ it('allows only the already pending exact retry after a parent becomes archived'
   );
   const view = render(<CompanyContactsSection customer={customer} onUpdated={updated} />);
   create();
-  fireEvent.click(screen.getByRole('button', { name: 'Yetkiliyi kaydet' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Kişiyi kaydet' }));
   await screen.findByRole('button', { name: 'Aynı işlemi yeniden dene' });
   view.rerender(<CompanyContactsSection customer={archived} onUpdated={updated} />);
   fireEvent.click(screen.getByRole('button', { name: 'Aynı işlemi yeniden dene' }));
-  await screen.findByText('Yetkili eklendi.');
+  await screen.findByText('İrtibat kişisi eklendi.');
   const attempts = fetcher.mock.calls.filter(([, init]) => init?.method === 'POST');
   expect(attempts).toHaveLength(2);
   expect(attempts[0]![1]).toEqual(attempts[1]![1]);
-  expect(screen.queryByRole('button', { name: 'Yetkili ekle' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Kişi ekle' })).toBeNull();
 });
 it('validates contact names and email before sending any mutation', async () => {
   const { updated, fetcher } = fixture();
   render(<CompanyContactsSection customer={customer} onUpdated={updated} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Yetkili ekle' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Yetkiliyi kaydet' }));
-  expect(screen.getByText('Yetkili adı zorunludur; en fazla 100 karakter olabilir.')).toBeTruthy();
-  fireEvent.change(screen.getByLabelText('Yetkili adı'), { target: { value: 'Yeni' } });
-  fireEvent.change(screen.getByLabelText('Yetkili soyadı'), { target: { value: 'Yetkili' } });
-  fireEvent.change(screen.getByLabelText('Yetkili e-postası'), { target: { value: 'invalid' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Yetkiliyi kaydet' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Kişi ekle' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Kişiyi kaydet' }));
+  expect(screen.getByText('Ad zorunludur; en fazla 100 karakter olabilir.')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Ad'), { target: { value: 'Yeni' } });
+  fireEvent.change(screen.getByLabelText('Soyad'), { target: { value: 'Yetkili' } });
+  fireEvent.change(screen.getByLabelText('E-posta'), { target: { value: 'invalid' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Kişiyi kaydet' }));
   expect(screen.getByText('Geçerli bir e-posta girin.')).toBeTruthy();
   expect(fetcher).not.toHaveBeenCalled();
 });
 it('confirms primary selection with the exact target/version and keeps task assignment out of payloads', async () => {
-  const { updated, fetcher } = fixture();
-  render(<CompanyContactsSection customer={customer} onUpdated={updated} />);
-  fireEvent.click(
-    within(screen.getByRole('region', { name: 'İkinci Yetkili' })).getByRole('button', {
-      name: 'Birincil yap',
-    }),
+  const fresh = { ...customer, contacts: [contact('İkinci', true), contact('Birinci')] };
+  const { updated, fetcher } = fixture((url, init) =>
+    url === '/api/customers/company' && !init?.method ? response(fresh) : undefined,
   );
+  render(<CompanyContactsSection customer={customer} onUpdated={updated} />);
+  const row = within(screen.getByRole('region', { name: 'İkinci Yetkili' }));
+  fireEvent.click(row.getByRole('button', { name: 'İrtibat kişisini düzenle' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Ana irtibat yap' }));
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Vazgeç' }));
   expect(fetcher).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'Birincil yapmayı onayla' }));
-  await screen.findByText('Birincil yetkili değiştirildi.');
+  fireEvent.click(screen.getByRole('button', { name: 'Ana irtibatı değiştir' }));
+  await screen.findByText('Ana irtibat kişisi değiştirildi.');
+  expect(row.getByText('Ana irtibat')).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(row.getByRole('heading')));
   const post = fetcher.mock.calls.find(([, init]) => init?.method === 'POST')!;
   expect(post[0]).toBe('/api/customers/company/contacts/%C4%B0kinci/set-primary');
   expect(JSON.parse(String(post[1]!.body))).toEqual({ expectedVersion: 1 });
@@ -120,11 +124,11 @@ it.each([403, 404])(
     );
     render(<CompanyContactsSection customer={customer} onUpdated={updated} />);
     create();
-    fireEvent.click(screen.getByRole('button', { name: 'Yetkiliyi kaydet' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Kişiyi kaydet' }));
     await screen.findByRole('alert');
     expect(screen.queryByText('unsafe SQL detail')).toBeNull();
     expect(screen.queryByRole('region', { name: 'Birinci Yetkili' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Yetkili ekle' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Kişi ekle' })).toBeNull();
     expect(updated).not.toHaveBeenCalled();
   },
 );
@@ -137,7 +141,7 @@ it('ends the session on a revoked write without reusing the action under a diffe
     );
     render(<CompanyContactsSection customer={customer} onUpdated={updated} />);
     create();
-    fireEvent.click(screen.getByRole('button', { name: 'Yetkiliyi kaydet' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Kişiyi kaydet' }));
     await screen.findByRole('alert');
     expect(ended).toHaveBeenCalledOnce();
     expect(updated).not.toHaveBeenCalled();
@@ -155,12 +159,10 @@ it('becomes read-only when a conflict refresh discovers that the company was arc
   );
   render(<CompanyContactsSection customer={customer} onUpdated={updated} />);
   create();
-  fireEvent.click(screen.getByRole('button', { name: 'Yetkiliyi kaydet' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Güncel yetkilileri yükle' }));
-  await screen.findByText('Arşivlenmiş müşterinin yetkili geçmişi salt okunurdur.');
-  expect(screen.getByRole('button', { name: 'Yetkiliyi kaydet' }).hasAttribute('disabled')).toBe(
-    true,
-  );
+  fireEvent.click(screen.getByRole('button', { name: 'Kişiyi kaydet' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Güncel irtibat listesini yükle' }));
+  await screen.findByText('Arşivlenmiş müşteride irtibat bilgileri salt okunur.');
+  expect(screen.getByRole('button', { name: 'Kişiyi kaydet' }).hasAttribute('disabled')).toBe(true);
 });
 it('shows active/inactive contact history and no company actions for individual or archived customers', () => {
   const { updated } = fixture();
@@ -174,26 +176,26 @@ it('shows active/inactive contact history and no company actions for individual 
     />,
   );
   expect(screen.getByText('Pasif Yetkili')).toBeTruthy();
-  expect(screen.getByText('Birincil yetkili')).toBeTruthy();
+  expect(screen.getByText('Ana irtibat')).toBeTruthy();
   view.rerender(
     <CompanyContactsSection
       customer={{ ...customer, archivedAt: '2026-01-02T00:00:00Z' }}
       onUpdated={updated}
     />,
   );
-  expect(screen.queryByRole('button', { name: 'Yetkili ekle' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Kişi ekle' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Pasifleştir' })).toBeNull();
   view.rerender(
     <CompanyContactsSection customer={{ ...customer, type: 'INDIVIDUAL' }} onUpdated={updated} />,
   );
-  expect(screen.queryByRole('heading', { name: 'Şirket yetkilileri' })).toBeNull();
+  expect(screen.queryByRole('heading', { name: 'İrtibat kişileri' })).toBeNull();
 });
 it('creates with secure protocol and only updates the profile from an authorized detail readback', async () => {
   const { updated, fetcher } = fixture();
   render(<CompanyContactsSection customer={customer} onUpdated={updated} />);
   create();
-  fireEvent.click(screen.getByRole('button', { name: 'Yetkiliyi kaydet' }));
-  await screen.findByText('Yetkili eklendi.');
+  fireEvent.click(screen.getByRole('button', { name: 'Kişiyi kaydet' }));
+  await screen.findByText('İrtibat kişisi eklendi.');
   expect(updated).toHaveBeenCalledWith(customer);
   const post = fetcher.mock.calls.find(([, init]) => init?.method === 'POST')!;
   expect(post[0]).toBe('/api/customers/company/contacts');
@@ -221,28 +223,33 @@ it('locks an uncertain create and retries the exact serialized body and key', as
   );
   render(<CompanyContactsSection customer={customer} onUpdated={updated} />);
   create();
-  fireEvent.click(screen.getByRole('button', { name: 'Yetkiliyi kaydet' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Kişiyi kaydet' }));
   const retry = await screen.findByRole('button', { name: 'Aynı işlemi yeniden dene' });
-  expect(screen.getByLabelText('Yetkili adı').closest('fieldset')!.hasAttribute('disabled')).toBe(
-    true,
-  );
+  expect(screen.getByLabelText('Ad').closest('fieldset')!.hasAttribute('disabled')).toBe(true);
   fireEvent.click(retry);
-  await screen.findByText('Yetkili eklendi.');
+  await screen.findByText('İrtibat kişisi eklendi.');
   const attempts = fetcher.mock.calls.filter(([, init]) => init?.method === 'POST');
   expect(attempts).toHaveLength(2);
   expect(attempts[0]![1]).toEqual(attempts[1]![1]);
 });
 it('requires explicit deactivation confirmation and sends only the selected contact version', async () => {
-  const { updated, fetcher } = fixture();
-  render(<CompanyContactsSection customer={customer} onUpdated={updated} />);
-  fireEvent.click(
-    within(screen.getByRole('region', { name: 'Birinci Yetkili' })).getByRole('button', {
-      name: 'Pasifleştir',
-    }),
+  const fresh = {
+    ...customer,
+    contacts: [contact('İkinci'), { ...contact('Birinci'), status: 'INACTIVE' }],
+  };
+  const { updated, fetcher } = fixture((url, init) =>
+    url === '/api/customers/company' && !init?.method ? response(fresh) : undefined,
   );
+  render(<CompanyContactsSection customer={customer} onUpdated={updated} />);
+  const row = within(screen.getByRole('region', { name: 'Birinci Yetkili' }));
+  fireEvent.click(row.getByRole('button', { name: 'İrtibat kişisini düzenle' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Pasifleştir' }));
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Vazgeç' }));
   expect(fetcher).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Pasifleştirmeyi onayla' }));
-  await screen.findByText('Yetkili pasifleştirildi.');
+  await screen.findByText('İrtibat kişisi pasifleştirildi.');
+  expect(row.getByText('Pasif')).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(row.getByRole('heading')));
   const post = fetcher.mock.calls.find(([, init]) => init?.method === 'POST')!;
   expect(post[0]).toBe('/api/customers/company/contacts/Birinci/deactivate');
   expect(JSON.parse(String(post[1]!.body))).toEqual({ expectedVersion: 1 });
@@ -268,18 +275,16 @@ it('keeps edit draft on conflict, refreshes latest version and submits only chan
   const view = render(<CompanyContactsSection customer={customer} onUpdated={updated} />);
   fireEvent.click(
     within(screen.getByRole('region', { name: 'İkinci Yetkili' })).getByRole('button', {
-      name: 'Yetkiliyi düzenle',
+      name: 'İrtibat kişisini düzenle',
     }),
   );
-  fireEvent.change(screen.getByLabelText('Yetkili e-postası'), {
+  fireEvent.change(screen.getByLabelText('E-posta'), {
     target: { value: 'new@demo.invalid' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Değişiklikleri kaydet' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Güncel yetkilileri yükle' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Güncel irtibat listesini yükle' }));
   await screen.findByText('Başkasının görevi');
-  expect((screen.getByLabelText('Yetkili e-postası') as HTMLInputElement).value).toBe(
-    'new@demo.invalid',
-  );
+  expect((screen.getByLabelText('E-posta') as HTMLInputElement).value).toBe('new@demo.invalid');
   // An unrelated parent refresh must not silently advance the compared CAS.
   view.rerender(
     <CompanyContactsSection
@@ -291,7 +296,7 @@ it('keeps edit draft on conflict, refreshes latest version and submits only chan
     />,
   );
   fireEvent.click(screen.getByRole('button', { name: 'Karşılaştırdım, değişiklikleri kaydet' }));
-  await screen.findByText('Yetkili bilgileri güncellendi.');
+  await screen.findByText('İrtibat bilgileri güncellendi.');
   const attempts = fetcher.mock.calls.filter(([, init]) => init?.method === 'PATCH');
   expect(JSON.parse(String(attempts[1]![1]!.body))).toEqual({
     expectedVersion: 3,
@@ -309,9 +314,9 @@ it('never repeats a committed write when authorized refresh fails', async () => 
   );
   render(<CompanyContactsSection customer={customer} onUpdated={updated} />);
   create();
-  fireEvent.click(screen.getByRole('button', { name: 'Yetkiliyi kaydet' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Güncel yetkilileri yükle' }));
-  await screen.findByText('Yetkili eklendi.');
+  fireEvent.click(screen.getByRole('button', { name: 'Kişiyi kaydet' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Güncel irtibat listesini yükle' }));
+  await screen.findByText('İrtibat kişisi eklendi.');
   expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
 });
 it.each(['csrf', 'detail'])(
@@ -327,7 +332,7 @@ it.each(['csrf', 'detail'])(
       <CompanyContactsSection key="company" customer={customer} onUpdated={updated} />,
     );
     create();
-    fireEvent.click(screen.getByRole('button', { name: 'Yetkiliyi kaydet' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Kişiyi kaydet' }));
     await vi.waitFor(() =>
       expect(fetcher.mock.calls.some(([url]) => url === delayedUrl)).toBe(true),
     );
@@ -364,7 +369,7 @@ it('ignores a late mutation after switching to a different keyed customer profil
     <CompanyContactsSection key="company" customer={customer} onUpdated={updated} />,
   );
   create();
-  fireEvent.click(screen.getByRole('button', { name: 'Yetkiliyi kaydet' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Kişiyi kaydet' }));
   await screen.findByRole('status');
   view.rerender(
     <CompanyContactsSection
@@ -375,5 +380,5 @@ it('ignores a late mutation after switching to a different keyed customer profil
   );
   await act(async () => release(response(contact('Yeni'), 201)));
   expect(updated).not.toHaveBeenCalled();
-  expect(screen.queryByText('Yetkili eklendi.')).toBeNull();
+  expect(screen.queryByText('İrtibat kişisi eklendi.')).toBeNull();
 });

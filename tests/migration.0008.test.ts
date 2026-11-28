@@ -9,10 +9,10 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execSync, spawnSync } from 'node:child_process';
+import { historicalMigrationHash } from './support/migration-evidence';
 
 const root = resolve(__dirname, '..');
 const wrangler = resolve(root, 'node_modules/wrangler/bin/wrangler.js');
@@ -32,11 +32,7 @@ const hashes: Record<string, string> = {
 describe('M2-T05 migration 0008', () => {
   it('preserves historical SQL and creates exactly one 0008', () => {
     for (const [file, expected] of Object.entries(hashes)) {
-      expect(
-        createHash('sha256')
-          .update(readFileSync(resolve(root, 'db/migrations', file)))
-          .digest('hex'),
-      ).toBe(expected);
+      expect(historicalMigrationHash(resolve(root, 'db/migrations', file)), file).toBe(expected);
     }
     expect(
       readdirSync(resolve(root, 'db/migrations')).filter((file) => file.startsWith('0008_')),

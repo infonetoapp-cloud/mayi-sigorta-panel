@@ -1,9 +1,9 @@
-import { NavLink } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
 import type { RefObject, ReactNode } from 'react';
 import { Button } from '../ui/button';
 import { warmWorkspacePage } from '../../workspace-page-imports';
-import { navigation } from './navigation';
+import { navigation, workspaceSection } from './navigation';
 
 export function Sidebar({
   owner,
@@ -12,7 +12,7 @@ export function Sidebar({
   onCollapse,
   onClose,
   sidebarRef,
-  mobileAccountActions,
+  account,
 }: {
   owner: boolean;
   collapsed: boolean;
@@ -20,13 +20,15 @@ export function Sidebar({
   onCollapse: () => void;
   onClose: () => void;
   sidebarRef: RefObject<HTMLElement | null>;
-  mobileAccountActions?: ReactNode;
+  account?: ReactNode;
 }) {
+  const route = useLocation();
+  const currentSection = workspaceSection(route.pathname, route.state?.fromOverview === true);
   const link = (item: (typeof navigation)[number]) => (
-    <NavLink
+    <Link
       key={item.path}
       to={item.path}
-      end={!['/customers', '/policies', '/today-work', '/renewals'].includes(item.path)}
+      aria-current={currentSection === item.path ? 'page' : undefined}
       aria-label={item.label}
       title={collapsed ? item.label : undefined}
       onClick={onClose}
@@ -34,11 +36,11 @@ export function Sidebar({
         if (event.pointerType === 'mouse') warmWorkspacePage(item.path);
       }}
       onFocus={() => warmWorkspacePage(item.path)}
-      className={({ isActive }) => `sidebar-link${isActive ? ' sidebar-link-active' : ''}`}
+      className={`sidebar-link${currentSection === item.path ? ' sidebar-link-active' : ''}`}
     >
       <item.icon size={19} aria-hidden="true" />
       <span className="sidebar-label">{item.label}</span>
-    </NavLink>
+    </Link>
   );
   return (
     <aside
@@ -75,16 +77,18 @@ export function Sidebar({
         </Button>
       </div>
       <nav aria-label="Ana menü">
-        <p className="sidebar-section-label">ÇALIŞMA ALANI</p>
-        {navigation.filter((item) => !item.ownerOnly).map(link)}
-        {owner && (
-          <>
-            <p className="sidebar-section-label sidebar-management">YÖNETİM</p>
-            {navigation.filter((item) => item.ownerOnly).map(link)}
-          </>
-        )}
+        {navigation
+          .filter((item) => owner || !item.ownerOnly)
+          .map((item) =>
+            item.path === '/catalogs' ? (
+              <div className="sidebar-management" key={item.path}>
+                {link(item)}
+              </div>
+            ) : (
+              link(item)
+            ),
+          )}
       </nav>
-      {mobileOpen && mobileAccountActions}
       <div className="sidebar-footer">
         <Button
           variant="ghost"
@@ -92,11 +96,13 @@ export function Sidebar({
           aria-controls="app-sidebar"
           aria-expanded={!collapsed}
           aria-label={collapsed ? 'Menüyü genişlet' : 'Menüyü daralt'}
+          title={collapsed ? 'Menüyü genişlet' : undefined}
           onClick={onCollapse}
         >
           {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
           <span className="sidebar-label">Menüyü daralt</span>
         </Button>
+        {account}
       </div>
     </aside>
   );

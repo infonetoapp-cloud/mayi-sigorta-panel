@@ -48,11 +48,11 @@ async function create(catalog: string) {
   await screen.findByText('Test kart');
   fireEvent.click(screen.getByRole('button', { name: catalog }));
   await screen.findByText('Test kart');
-  fireEvent.click(screen.getByRole('button', { name: '+ Yeni Ekle' }));
-  fireEvent.change(screen.getByLabelText('Kod (Semantik Değer - Değiştirilemez)'), {
+  fireEvent.click(screen.getByRole('button', { name: 'Yeni kayıt ekle' }));
+  fireEvent.change(screen.getByLabelText('Kayıt kodu'), {
     target: { value: 'NEW' },
   });
-  fireEvent.change(screen.getByLabelText('İsim / Tanım'), { target: { value: 'Yeni kayıt' } });
+  fireEvent.change(screen.getByLabelText('Kayıt adı'), { target: { value: 'Yeni kayıt' } });
 }
 it('validates installment bounds and freezes the exact mutation after an uncertain response', async () => {
   const writes = fixture(true);
@@ -65,7 +65,7 @@ it('validates installment bounds and freezes the exact mutation after an uncerta
   expect(writes).toHaveLength(0);
   fireEvent.change(maximum, { target: { value: '9' } });
   fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
-  const retry = await screen.findByRole('button', { name: 'Tekrar Dene' });
+  const retry = await screen.findByRole('button', { name: 'Tekrar dene' });
   expect(
     (maximum as HTMLInputElement).disabled || maximum.closest('fieldset[disabled]'),
   ).toBeTruthy();
@@ -78,6 +78,18 @@ it('validates installment bounds and freezes the exact mutation after an uncerta
     maxInstallments: 9,
   });
 });
+it('asks for confirmation before deactivating the exact catalog record', async () => {
+  const writes = fixture();
+  fireEvent.click(await screen.findByRole('button', { name: 'Pasifleştir' }));
+  await screen.findByRole('heading', { name: 'Katalog kaydını pasifleştir' });
+  expect(writes).toHaveLength(0);
+  fireEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+  expect(writes).toHaveLength(0);
+  fireEvent.click(screen.getByRole('button', { name: 'Pasifleştir' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Pasifleştir' }));
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(JSON.parse(writes[0]!.body)).toEqual({ expectedVersion: 7 });
+});
 it('preserves an existing 36-installment catalog limit when only the name changes', async () => {
   const writes = fixture();
   await screen.findByText('Test kart');
@@ -85,7 +97,7 @@ it('preserves an existing 36-installment catalog limit when only the name change
   await screen.findByText('Test kart');
   fireEvent.click(screen.getByRole('button', { name: 'Düzenle' }));
   expect((screen.getByLabelText('En fazla taksit sayısı') as HTMLInputElement).value).toBe('36');
-  fireEvent.change(screen.getByLabelText('İsim / Tanım'), { target: { value: 'Yeni ad' } });
+  fireEvent.change(screen.getByLabelText('Kayıt adı'), { target: { value: 'Yeni ad' } });
   fireEvent.click(screen.getByRole('button', { name: 'Güncelle' }));
   await waitFor(() => expect(writes).toHaveLength(1));
   expect(JSON.parse(writes[0]!.body)).toEqual({ name: 'Yeni ad', expectedVersion: 7 });

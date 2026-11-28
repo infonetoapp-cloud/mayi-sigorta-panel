@@ -1,10 +1,22 @@
 import { buildSafeAuditRecord } from '../audit';
 import { followupReasons } from '../../../shared/followup-reasons';
+import { z } from 'zod';
+import {
+  laterPlanAuditAction,
+  renewalPlanSource,
+  renewalTaskRestorable,
+  standaloneCompletionAuditAction,
+  taskCancellationAuditAction,
+} from '../../tasks/renewal-plan-source';
 import { computePayloadHash } from '../canonical';
 import { IdempotencyConflictError } from '../idempotency';
 import { OptimisticConcurrencyError } from '../../db/optimistic';
 import type {
   RenewalTaskAssignmentDto,
+  RenewalTaskCancellationDto,
+  RenewalTaskCompletionDto,
+  RenewalTaskPlanDto,
+  RenewalTaskScheduleDto,
   RenewalTaskReplacementCompletionDto,
 } from '../../../shared/types';
 import {
@@ -82,9 +94,17 @@ export type RenewalTaskCompletionReplayLookupInput = Pick<
   | 'expectedTaskVersion'
   | 'replacementDueAt'
 >;
+type CompletionSource = Omit<
+  ExecuteRenewalTaskReplacementCompletionInput,
+  'replacementTaskId' | 'replacementDueAt' | 'followupReason'
+>;
 
 const ACTION = 'renewal.task.assign';
 const COMPLETION_ACTION = 'renewal.task.complete_with_replacement';
+const COMPLETE_ONLY_ACTION = 'renewal.task.complete';
+const PLAN_ONLY_ACTION = 'renewal.task.plan';
+const RESCHEDULE_AUDIT_ACTION = 'renewal.task.rescheduled';
+const RESTORE_AUDIT_ACTION = 'renewal.task.restored';
 
 function fingerprint(input: RenewalTaskAssignmentReplayLookupInput): Promise<string> {
   return computePayloadHash({
@@ -559,7 +579,8 @@ function completionFingerprint(input: RenewalTaskCompletionReplayLookupInput): P
 }
 
 function completionAuthorityStatement(
-  input: ExecuteRenewalTaskReplacementCompletionInput,
+  input: CompletionSource,
+  requireCreate = true,
 ): D1PreparedStatement {
   const dependencyScopeValid =
     input.taskUpdateScope === 'ASSIGNED' || input.taskReadScope === 'AGENCY';
@@ -592,9 +613,13 @@ function completionAuthorityStatement(
              AND EXISTS(SELECT 1 FROM membership_permissions task_read
                WHERE task_read.membership_id=m.id AND task_read.permission_code='task.read'
                  AND task_read.scope=?)
-             AND EXISTS(SELECT 1 FROM membership_permissions task_create
+             ${
+               requireCreate
+                 ? `AND EXISTS(SELECT 1 FROM membership_permissions task_create
                WHERE task_create.membership_id=m.id AND task_create.permission_code='task.create'
-                 AND task_create.scope='UNSCOPED')
+                 AND task_create.scope='UNSCOPED')`
+                 : ''
+             }
              AND EXISTS(SELECT 1 FROM membership_permissions renewal_read
                WHERE renewal_read.membership_id=m.id AND renewal_read.permission_code='renewal.read'
                  AND renewal_read.scope=?)
@@ -695,9 +720,7 @@ function replacementAssigneeAssertion(
     );
 }
 
-function renewalVersionAssertion(
-  input: ExecuteRenewalTaskReplacementCompletionInput,
-): D1PreparedStatement {
+function renewalVersionAssertion(input: CompletionSource): D1PreparedStatement {
   return input.db
     .prepare(
       `INSERT INTO d1_cas_assertions(id,expected,actual,failure_code)
@@ -720,15 +743,20 @@ function renewalVersionAssertion(
     );
 }
 
-function completeTaskStatement(
-  input: ExecuteRenewalTaskReplacementCompletionInput,
+function updateOpenTaskStatement(
+  input: CompletionSource,
   now: string,
+  change: { dueAt: string } | { complete: true },
 ): D1PreparedStatement {
+  const update =
+    'dueAt' in change
+      ? 'due_at=?'
+      : "status='COMPLETED',completed_at=?,completed_by_membership_id=?";
+  const values = 'dueAt' in change ? [change.dueAt] : [now, input.actorMembershipId];
   return input.db
     .prepare(
       `UPDATE tasks
-       SET status='COMPLETED',completed_at=?,completed_by_membership_id=?,
-           version=version+1,updated_at=?
+       SET ${update},version=version+1,updated_at=?
        WHERE agency_id=? AND id=? AND renewal_id=? AND kind='RENEWAL_FOLLOWUP'
          AND status='OPEN' AND version=?
          AND assignee_membership_id IS ?
@@ -741,8 +769,7 @@ function completeTaskStatement(
              AND p.status='ACTIVE' AND p.archived_at IS NULL AND c.archived_at IS NULL)`,
     )
     .bind(
-      now,
-      input.actorMembershipId,
+      ...values,
       now,
       input.agencyId,
       input.taskId,
@@ -754,9 +781,14 @@ function completeTaskStatement(
     );
 }
 
+function completeTaskStatement(input: CompletionSource, now: string) {
+  return updateOpenTaskStatement(input, now, { complete: true });
+}
+
 function insertReplacementTaskStatement(
   input: ExecuteRenewalTaskReplacementCompletionInput,
   now: string,
+  planOnly = false,
 ): D1PreparedStatement {
   if (input.followupReason && !Object.hasOwn(followupReasons, input.followupReason))
     throw new TaskValidationError('INVALID_FOLLOWUP_REASON');
@@ -772,11 +804,12 @@ function insertReplacementTaskStatement(
        JOIN policies p ON p.agency_id=r.agency_id AND p.id=r.expiring_policy_id
        JOIN customers c ON c.agency_id=p.agency_id AND c.id=p.customer_id
        WHERE t.agency_id=? AND t.id=? AND t.renewal_id=? AND t.kind='RENEWAL_FOLLOWUP'
-         AND t.status='COMPLETED' AND t.version=?+1
+         AND t.status='COMPLETED' AND t.version=?
          AND t.assignee_membership_id IS r.assignee_membership_id
          AND r.version=? AND r.assignee_membership_id IS ? AND r.closed_at IS NULL
          AND r.state NOT IN ('WON','LOST','VOIDED')
-         AND p.status='ACTIVE' AND p.archived_at IS NULL AND c.archived_at IS NULL`,
+         AND p.status='ACTIVE' AND p.archived_at IS NULL AND c.archived_at IS NULL
+         ${planOnly ? `AND ${renewalPlanSource('t')}` : ''}`,
     )
     .bind(
       input.replacementTaskId,
@@ -789,7 +822,7 @@ function insertReplacementTaskStatement(
       input.agencyId,
       input.taskId,
       input.renewalId,
-      input.expectedTaskVersion,
+      input.expectedTaskVersion + (planOnly ? 0 : 1),
       input.expectedRenewalVersion,
       input.replacementAssigneeMembershipId,
     );
@@ -885,10 +918,15 @@ function replacementAuditStatement(
 }
 
 function completionReceiptStatement(
-  input: ExecuteRenewalTaskReplacementCompletionInput,
+  input: CompletionSource,
   fingerprintValue: string,
-  result: RenewalTaskReplacementCompletionDto,
+  result:
+    | RenewalTaskCompletionDto
+    | RenewalTaskPlanDto
+    | RenewalTaskScheduleDto
+    | RenewalTaskCancellationDto,
   now: string,
+  action = COMPLETION_ACTION,
 ): D1PreparedStatement {
   return input.db
     .prepare(
@@ -902,7 +940,7 @@ function completionReceiptStatement(
       input.agencyId,
       input.actorUserId,
       input.actorMembershipId,
-      COMPLETION_ACTION,
+      action,
       input.idempotencyKey.trim(),
       fingerprintValue,
       JSON.stringify(result),
@@ -965,10 +1003,14 @@ function parseCompletionReceipt(
   return body as unknown as RenewalTaskReplacementCompletionDto;
 }
 
-async function findCompletionReplay(
-  input: RenewalTaskCompletionReplayLookupInput,
+async function readCompletionReceipt(
+  input: Pick<
+    CompletionSource,
+    'db' | 'agencyId' | 'actorUserId' | 'actorMembershipId' | 'idempotencyKey'
+  >,
+  action: string,
   fingerprintValue: string,
-): Promise<RenewalTaskReplacementCompletionDto | null> {
+): Promise<unknown> {
   const row = await input.db
     .prepare(
       `SELECT action,payload_fingerprint,status,response_status,response_body
@@ -977,9 +1019,9 @@ async function findCompletionReplay(
     )
     .bind(input.agencyId, input.actorUserId, input.actorMembershipId, input.idempotencyKey.trim())
     .first<CompletionReplayRecord>();
-  if (!row) return null;
+  if (!row) return undefined;
   if (
-    row.action !== COMPLETION_ACTION ||
+    row.action !== action ||
     row.payload_fingerprint !== fingerprintValue ||
     row.status !== 'COMPLETED' ||
     row.response_status !== 200 ||
@@ -987,13 +1029,19 @@ async function findCompletionReplay(
   ) {
     throw new IdempotencyConflictError('IDEMPOTENCY_CONFLICT');
   }
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(row.response_body);
+    return JSON.parse(row.response_body) as unknown;
   } catch {
     throw new TaskReplayNotAuthorizedError();
   }
-  return parseCompletionReceipt(parsed, input);
+}
+
+async function findCompletionReplay(
+  input: RenewalTaskCompletionReplayLookupInput,
+  fingerprintValue: string,
+): Promise<RenewalTaskReplacementCompletionDto | null> {
+  const body = await readCompletionReceipt(input, COMPLETION_ACTION, fingerprintValue);
+  return body === undefined ? null : parseCompletionReceipt(body, input);
 }
 
 export async function lookupRenewalTaskCompletionReplay(
@@ -1085,7 +1133,7 @@ function completionReplayTargetAssertion(
     );
 }
 
-async function assertCompletionReplayAuthority(
+export async function assertCompletionReplayAuthority(
   input: ExecuteRenewalTaskReplacementCompletionInput,
   result: RenewalTaskReplacementCompletionDto,
 ): Promise<void> {
@@ -1106,6 +1154,36 @@ async function assertCompletionReplayAuthority(
   }
 }
 
+export function buildRenewalTaskReplacement(
+  input: ExecuteRenewalTaskReplacementCompletionInput,
+  now: string,
+) {
+  const result: RenewalTaskReplacementCompletionDto = {
+    renewalId: input.renewalId,
+    completedTaskId: input.taskId,
+    replacementTaskId: input.replacementTaskId,
+    replacementDueAt: input.replacementDueAt,
+    completedTaskVersion: input.expectedTaskVersion + 1,
+    replacementTaskVersion: 1,
+    renewalVersion: input.expectedRenewalVersion,
+    completedAt: now,
+  };
+  return {
+    result,
+    statements: [
+      completionAuthorityStatement(input),
+      replacementAssigneeAssertion(input),
+      renewalVersionAssertion(input),
+      completeTaskStatement(input, now),
+      casAssertion(input.db, 'OPTIMISTIC_CONCURRENCY_CONFLICT'),
+      insertReplacementTaskStatement(input, now),
+      casAssertion(input.db, 'OPTIMISTIC_CONCURRENCY_CONFLICT'),
+      completionAuditStatement(input, now),
+      replacementAuditStatement(input, now),
+    ],
+  };
+}
+
 export async function executeRenewalTaskReplacementCompletion(
   input: ExecuteRenewalTaskReplacementCompletionInput,
 ): Promise<{ data: RenewalTaskReplacementCompletionDto; replayed: boolean }> {
@@ -1118,28 +1196,11 @@ export async function executeRenewalTaskReplacementCompletion(
   }
 
   const now = new Date().toISOString();
-  const result: RenewalTaskReplacementCompletionDto = {
-    renewalId: input.renewalId,
-    completedTaskId: input.taskId,
-    replacementTaskId: input.replacementTaskId,
-    replacementDueAt: input.replacementDueAt,
-    completedTaskVersion: input.expectedTaskVersion + 1,
-    replacementTaskVersion: 1,
-    renewalVersion: input.expectedRenewalVersion,
-    completedAt: now,
-  };
+  const { result, statements } = buildRenewalTaskReplacement(input, now);
   try {
     await input.db.batch([
-      completionAuthorityStatement(input),
       completionReceiptStatement(input, fingerprintValue, result, now),
-      replacementAssigneeAssertion(input),
-      renewalVersionAssertion(input),
-      completeTaskStatement(input, now),
-      casAssertion(input.db, 'OPTIMISTIC_CONCURRENCY_CONFLICT'),
-      insertReplacementTaskStatement(input, now),
-      casAssertion(input.db, 'OPTIMISTIC_CONCURRENCY_CONFLICT'),
-      completionAuditStatement(input, now),
-      replacementAuditStatement(input, now),
+      ...statements,
     ]);
   } catch (error) {
     if (isReceiptRace(error)) {
@@ -1156,4 +1217,395 @@ export async function executeRenewalTaskReplacementCompletion(
     mapBatchError(error);
   }
   return { data: result, replayed: false };
+}
+
+function extraTaskAudit(
+  input: CompletionSource,
+  action: string,
+  targetId: string,
+  now: string,
+  metadata: unknown,
+): D1PreparedStatement {
+  const audit = buildSafeAuditRecord({
+    agencyId: input.agencyId,
+    actorUserId: input.actorUserId,
+    actorMembershipId: input.actorMembershipId,
+    action,
+    targetType: 'tasks',
+    targetId,
+    correlationId: crypto.randomUUID(),
+    idempotencyKey: input.idempotencyKey,
+    outcome: 'SUCCESS',
+    createdAt: now,
+    metadata,
+  });
+  return input.db
+    .prepare(
+      `INSERT INTO audit_events
+       (id,agency_id,actor_user_id,actor_membership_id,action,target_type,target_id,
+        correlation_id,idempotency_key,outcome,metadata_json,created_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+    )
+    .bind(
+      audit.id,
+      audit.agencyId,
+      audit.actorUserId,
+      audit.actorMembershipId,
+      audit.action,
+      audit.targetType,
+      audit.targetId,
+      audit.correlationId,
+      audit.idempotencyKey,
+      audit.outcome,
+      audit.metadataJson,
+      audit.createdAt,
+    );
+}
+
+async function runExtraTaskOperation<
+  T extends
+    | RenewalTaskCompletionDto
+    | RenewalTaskPlanDto
+    | RenewalTaskScheduleDto
+    | RenewalTaskCancellationDto,
+>(
+  input: CompletionSource,
+  action: string,
+  resultSchema: z.ZodType<T>,
+  effect: (data: T) => D1PreparedStatement,
+  build: (now: string) => { data: T; statements: D1PreparedStatement[] },
+  requireCreate: boolean,
+): Promise<{ data: T; replayed: boolean }> {
+  const fingerprintValue = await computePayloadHash({
+    action,
+    target: { renewalId: input.renewalId, taskId: input.taskId },
+    payload: input.payload,
+  });
+  const authority = () => completionAuthorityStatement(input, requireCreate);
+  async function replay() {
+    const body = await readCompletionReceipt(input, action, fingerprintValue);
+    if (body === undefined) return null;
+    const result = resultSchema.safeParse(body);
+    if (!result.success) throw new TaskReplayNotAuthorizedError();
+    try {
+      await input.db.batch([authority(), effect(result.data)]);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (
+        message.includes('BUSINESS_MUTATION_FAILED') ||
+        message.includes('MEMBERSHIP_PERMISSION_NOT_FOUND')
+      )
+        throw new TaskReplayNotAuthorizedError();
+      throw error;
+    }
+    return { data: result.data, replayed: true };
+  }
+  const prior = await replay();
+  if (prior) return prior;
+  const now = new Date().toISOString();
+  const { data, statements } = build(now);
+  try {
+    await input.db.batch([
+      authority(),
+      renewalVersionAssertion(input),
+      completionReceiptStatement(input, fingerprintValue, data, now, action),
+      ...statements,
+    ]);
+  } catch (error) {
+    if (isReceiptRace(error)) {
+      const raced = await replay();
+      if (raced) return raced;
+    }
+    if (String(error).includes('BUSINESS_MUTATION_FAILED'))
+      throw new TaskConstraintError('REPLACEMENT_ASSIGNEE_NOT_ACTIVE');
+    mapBatchError(error);
+  }
+  return { data, replayed: false };
+}
+
+function taskEffect(
+  input: CompletionSource,
+  taskId: string,
+  event: string,
+  timestamp: string,
+  predicate: string,
+  values: (string | number)[],
+) {
+  return input.db
+    .prepare(
+      `INSERT INTO d1_cas_assertions(id,expected,actual,failure_code)
+       SELECT ?,1,CASE WHEN EXISTS(
+         SELECT 1 FROM tasks t JOIN audit_events event ON event.agency_id=t.agency_id
+           AND event.target_type='tasks' AND event.target_id=t.id AND event.action=?
+           AND event.created_at=? AND event.actor_user_id=? AND event.actor_membership_id=?
+           AND event.idempotency_key=? AND event.outcome='SUCCESS'
+         JOIN agency_memberships m ON m.agency_id=t.agency_id AND m.id=event.actor_membership_id
+         WHERE t.agency_id=? AND t.renewal_id=? AND t.id=? AND t.kind='RENEWAL_FOLLOWUP'
+           AND (m.type='OWNER' OR t.assignee_membership_id=m.id) AND ${predicate}
+       ) THEN 1 ELSE 0 END,'BUSINESS_MUTATION_FAILED'`,
+    )
+    .bind(
+      crypto.randomUUID(),
+      event,
+      timestamp,
+      input.actorUserId,
+      input.actorMembershipId,
+      input.idempotencyKey,
+      input.agencyId,
+      input.renewalId,
+      taskId,
+      ...values,
+    );
+}
+
+export function executeRenewalTaskCompletion(input: CompletionSource) {
+  const version = input.expectedTaskVersion + 1;
+  return runExtraTaskOperation<RenewalTaskCompletionDto>(
+    input,
+    COMPLETE_ONLY_ACTION,
+    z.strictObject({
+      renewalId: z.literal(input.renewalId),
+      completedTaskId: z.literal(input.taskId),
+      completedTaskVersion: z.literal(version),
+      renewalVersion: z.literal(input.expectedRenewalVersion),
+      completedAt: z.iso.datetime({ precision: 3 }),
+    }),
+    (data) =>
+      taskEffect(
+        input,
+        input.taskId,
+        standaloneCompletionAuditAction,
+        data.completedAt,
+        "t.status='COMPLETED' AND t.version=? AND t.completed_at=? AND t.completed_by_membership_id=?",
+        [version, data.completedAt, input.actorMembershipId],
+      ),
+    (now) => ({
+      data: {
+        renewalId: input.renewalId,
+        completedTaskId: input.taskId,
+        completedTaskVersion: version,
+        renewalVersion: input.expectedRenewalVersion,
+        completedAt: now,
+      },
+      statements: [
+        completeTaskStatement(input, now),
+        casAssertion(input.db, 'OPTIMISTIC_CONCURRENCY_CONFLICT'),
+        extraTaskAudit(input, standaloneCompletionAuditAction, input.taskId, now, {
+          changedFields: ['status', 'completedAt'],
+          targetVersion: version,
+        }),
+      ],
+    }),
+    false,
+  );
+}
+
+export function executeRenewalTaskPlan(input: ExecuteRenewalTaskReplacementCompletionInput) {
+  const event = laterPlanAuditAction;
+  return runExtraTaskOperation<RenewalTaskPlanDto>(
+    input,
+    PLAN_ONLY_ACTION,
+    z.strictObject({
+      renewalId: z.literal(input.renewalId),
+      taskId: z.uuidv4(),
+      taskVersion: z.literal(1),
+      renewalVersion: z.literal(input.expectedRenewalVersion),
+      dueAt: z.literal(input.replacementDueAt),
+      plannedAt: z.iso.datetime({ precision: 3 }),
+    }),
+    (data) =>
+      taskEffect(
+        input,
+        data.taskId,
+        event,
+        data.plannedAt,
+        `(t.due_at=? OR EXISTS(SELECT 1 FROM audit_events changed
+          WHERE changed.agency_id=t.agency_id AND changed.target_type='tasks'
+            AND changed.target_id=t.id AND changed.action='${RESCHEDULE_AUDIT_ACTION}'
+            AND changed.outcome='SUCCESS' AND changed.created_at>=t.created_at))
+          AND t.created_at=? AND t.created_by_membership_id=? AND json_extract(event.metadata_json,'$.referenceId')=?`,
+        [data.dueAt, data.plannedAt, input.actorMembershipId, input.taskId],
+      ),
+    (now) => {
+      if (Date.parse(input.replacementDueAt) <= Date.parse(now))
+        throw new TaskValidationError('FOLLOWUP_MUST_BE_FUTURE');
+      return {
+        data: {
+          renewalId: input.renewalId,
+          taskId: input.replacementTaskId,
+          taskVersion: 1,
+          renewalVersion: input.expectedRenewalVersion,
+          dueAt: input.replacementDueAt,
+          plannedAt: now,
+        },
+        statements: [
+          replacementAssigneeAssertion(input),
+          insertReplacementTaskStatement(input, now, true),
+          casAssertion(input.db, 'OPTIMISTIC_CONCURRENCY_CONFLICT'),
+          extraTaskAudit(input, event, input.replacementTaskId, now, {
+            referenceId: input.taskId,
+            changedFields: ['status', 'dueAt'],
+          }),
+        ],
+      };
+    },
+    true,
+  );
+}
+
+export function executeRenewalTaskReschedule(input: CompletionSource, dueAt: string) {
+  const event = RESCHEDULE_AUDIT_ACTION;
+  const version = input.expectedTaskVersion + 1;
+  return runExtraTaskOperation<RenewalTaskScheduleDto>(
+    input,
+    'renewal.task.reschedule',
+    z.strictObject({
+      renewalId: z.literal(input.renewalId),
+      taskId: z.literal(input.taskId),
+      taskVersion: z.literal(version),
+      renewalVersion: z.literal(input.expectedRenewalVersion),
+      dueAt: z.literal(dueAt),
+      updatedAt: z.iso.datetime({ precision: 3 }),
+    }),
+    (data) =>
+      taskEffect(
+        input,
+        input.taskId,
+        event,
+        data.updatedAt,
+        "t.version>=? AND json_extract(event.metadata_json,'$.targetVersion')=? AND (t.version>? OR t.due_at=?)",
+        [version, version, version, data.dueAt],
+      ),
+    (now) => {
+      if (Date.parse(dueAt) <= Date.parse(now))
+        throw new TaskValidationError('FOLLOWUP_MUST_BE_FUTURE');
+      return {
+        data: {
+          renewalId: input.renewalId,
+          taskId: input.taskId,
+          dueAt,
+          taskVersion: version,
+          renewalVersion: input.expectedRenewalVersion,
+          updatedAt: now,
+        },
+        statements: [
+          updateOpenTaskStatement(input, now, { dueAt }),
+          casAssertion(input.db, 'OPTIMISTIC_CONCURRENCY_CONFLICT'),
+          extraTaskAudit(input, event, input.taskId, now, {
+            changedFields: ['dueAt'],
+            targetVersion: version,
+          }),
+        ],
+      };
+    },
+    false,
+  );
+}
+
+export function executeRenewalTaskCancellation(input: CompletionSource) {
+  const version = input.expectedTaskVersion + 1;
+  return runExtraTaskOperation<RenewalTaskCancellationDto>(
+    input,
+    'renewal.task.cancel',
+    z.strictObject({
+      renewalId: z.literal(input.renewalId),
+      taskId: z.literal(input.taskId),
+      taskVersion: z.literal(version),
+      renewalVersion: z.literal(input.expectedRenewalVersion),
+      cancelledAt: z.iso.datetime({ precision: 3 }),
+    }),
+    (data) =>
+      taskEffect(
+        input,
+        input.taskId,
+        taskCancellationAuditAction,
+        data.cancelledAt,
+        `json_extract(event.metadata_json,'$.targetVersion')=? AND (
+          (t.status='COMPLETED' AND t.version=? AND t.completed_at=? AND t.completed_by_membership_id=?)
+          OR (t.version>? AND EXISTS(SELECT 1 FROM audit_events restored
+            WHERE restored.agency_id=t.agency_id AND restored.target_type='tasks'
+              AND restored.target_id=t.id AND restored.action='${RESTORE_AUDIT_ACTION}'
+              AND restored.outcome='SUCCESS' AND restored.created_at>=event.created_at
+              AND json_extract(restored.metadata_json,'$.targetVersion')=?)))`,
+        [version, version, data.cancelledAt, input.actorMembershipId, version, version + 1],
+      ),
+    (now) => ({
+      data: {
+        renewalId: input.renewalId,
+        taskId: input.taskId,
+        taskVersion: version,
+        renewalVersion: input.expectedRenewalVersion,
+        cancelledAt: now,
+      },
+      statements: [
+        completeTaskStatement(input, now),
+        casAssertion(input.db, 'OPTIMISTIC_CONCURRENCY_CONFLICT'),
+        extraTaskAudit(input, taskCancellationAuditAction, input.taskId, now, {
+          changedFields: ['status'],
+          targetVersion: version,
+        }),
+      ],
+    }),
+    false,
+  );
+}
+
+export function executeRenewalTaskRestore(input: CompletionSource, dueAt: string) {
+  const version = input.expectedTaskVersion + 1;
+  return runExtraTaskOperation<RenewalTaskScheduleDto>(
+    input,
+    'renewal.task.restore',
+    z.strictObject({
+      renewalId: z.literal(input.renewalId),
+      taskId: z.literal(input.taskId),
+      taskVersion: z.literal(version),
+      renewalVersion: z.literal(input.expectedRenewalVersion),
+      dueAt: z.iso.datetime({ precision: 3 }),
+      updatedAt: z.iso.datetime({ precision: 3 }),
+    }),
+    (data) =>
+      taskEffect(
+        input,
+        input.taskId,
+        RESTORE_AUDIT_ACTION,
+        data.updatedAt,
+        "t.version>=? AND json_extract(event.metadata_json,'$.targetVersion')=? AND (t.version>? OR (t.status='OPEN' AND t.due_at=?))",
+        [version, version, version, data.dueAt],
+      ),
+    (now) => ({
+      data: {
+        renewalId: input.renewalId,
+        taskId: input.taskId,
+        dueAt,
+        taskVersion: version,
+        renewalVersion: input.expectedRenewalVersion,
+        updatedAt: now,
+      },
+      statements: [
+        input.db
+          .prepare(
+            `UPDATE tasks AS t SET status='OPEN',completed_at=NULL,completed_by_membership_id=NULL,
+            version=version+1,updated_at=?
+           WHERE t.agency_id=? AND t.id=? AND t.renewal_id=? AND t.kind='RENEWAL_FOLLOWUP'
+             AND t.version=? AND t.due_at=? AND t.assignee_membership_id IS ?
+             AND ${renewalTaskRestorable('t')}`,
+          )
+          .bind(
+            now,
+            input.agencyId,
+            input.taskId,
+            input.renewalId,
+            input.expectedTaskVersion,
+            dueAt,
+            input.replacementAssigneeMembershipId,
+          ),
+        casAssertion(input.db, 'OPTIMISTIC_CONCURRENCY_CONFLICT'),
+        extraTaskAudit(input, RESTORE_AUDIT_ACTION, input.taskId, now, {
+          changedFields: ['status'],
+          targetVersion: version,
+        }),
+      ],
+    }),
+    false,
+  );
 }

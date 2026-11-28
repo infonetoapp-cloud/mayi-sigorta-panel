@@ -130,6 +130,7 @@ try {
       stage = `create-${index}-${kind}`;
       console.info('POLICY_FORM_STAGE', stage);
       await page.goto('https://localhost:8443/customers/' + origin);
+      await page.getByRole('link', { name: 'Poliçeler ve yenilemeler', exact: true }).click();
       await page.getByRole('link', { name: 'Poliçe ekle', exact: true }).click();
       await page.waitForURL('**/policies/new?customerId=' + origin);
       stage = `create-${index}-${kind}-preselect`;
@@ -155,7 +156,7 @@ try {
       await page.getByLabel('Bitiş tarihi', { exact: true }).fill('2027-12-31');
       await page.getByLabel('Brüt prim', { exact: true }).fill('1234.56');
       stage = `create-${index}-${kind}-responsive`;
-      for (const width of [1440, 768, 360]) {
+      for (const width of [1440, 768, 390, 320]) {
         await page.setViewportSize({ width, height: 900 });
         assert.equal(
           await page.evaluate(
@@ -326,7 +327,6 @@ try {
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto('https://localhost:8443/policies');
     await page.getByLabel('Poliçe numarası', { exact: true }).fill(createdNumber);
-    await page.getByRole('button', { name: 'Filtrele', exact: true }).click();
     await page.getByRole('link', { name: createdNumber, exact: true }).click();
     stage = `parties-${index}`;
     console.info('POLICY_FORM_STAGE', stage);
@@ -362,7 +362,7 @@ try {
     await context.close();
   }
   console.info(
-    'POLICY_FORM_BROWSER PASS: OWNER/Ahmet/Ayşe; modern policy create/edit/handoff and insured-party regression; signed/zero/absent amendment differences; external references and duplicate prevention; pinned CAS/exact retries/GET-only readback;1440/768/360; history/reload/back-forward; revocation cleanup; CSP/runtime.',
+    'POLICY_FORM_BROWSER PASS: OWNER/Ahmet/Ayşe; modern policy create/edit/handoff and insured-party regression; signed/zero/absent amendment differences; external references and duplicate prevention; pinned CAS/exact retries/GET-only readback; 1440/768/390/320; history/reload/back-forward; revocation cleanup; CSP/runtime.',
   );
 } catch (error) {
   const location =

@@ -38,6 +38,11 @@ it('production internal commissioning keeps public closure, private recovery and
               service: 'mayisigorta-document-backup',
               entrypoint: 'DocumentBackupCapability',
             },
+            {
+              binding: 'OPS_BACKUP_STATUS',
+              service: 'mayisigorta-backup-status',
+              entrypoint: 'BackupStatus',
+            },
           ]
         : [],
     );
@@ -68,6 +73,7 @@ it('production internal commissioning keeps public closure, private recovery and
   );
   const unchanged = structuredClone(c);
   unchanged.env.production.triggers.crons = ['*/5 * * * *'];
+  unchanged.env.production.services = unchanged.env.production.services?.slice(0, 1);
   expect(unchanged.env.production.secrets.required).toEqual([
     ...prior.env.production.secrets.required,
     'TURNSTILE_SITE_KEY',

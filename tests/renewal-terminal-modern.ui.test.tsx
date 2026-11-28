@@ -187,7 +187,7 @@ it('opens without writes and requires a reason and separate confirmation, pins b
 
   expect(writes(f)).toHaveLength(0);
 
-  expect(form().textContent).toContain('P-1');
+  expect(screen.getByRole('complementary', { name: 'İlgili kayıt' }).textContent).toContain('P-1');
 
   expect(form().textContent).not.toContain('Görev sürümü:');
 
@@ -369,7 +369,7 @@ it.each([503, 408, 429])(
 
     submit();
 
-    await screen.findByText(/Sonuç belirsiz/);
+    await screen.findByText(/Yenileme sonucunu doğrulayamadık/);
 
     expect(
       (screen.getByRole('button', { name: 'Geçersiz olarak işaretle' }) as HTMLButtonElement)
@@ -546,7 +546,7 @@ it('compares dual CAS after 409, adopts only the explicit same target and reconf
 
   submit();
 
-  await screen.findByText(/Sonuçlandırma çakıştı/);
+  await screen.findByText(/Siz işlem yaparken takip değişti/);
 
   f.read.mockResolvedValue({
     current: { ...task, renewalVersion: 4, taskVersion: 8 },
@@ -595,13 +595,13 @@ it('never silently switches to a replacement primary task on 409 comparison', as
 
   submit();
 
-  await screen.findByText(/Sonuçlandırma çakıştı/);
+  await screen.findByText(/Siz işlem yaparken takip değişti/);
 
   f.read.mockResolvedValue({ current: { ...task, taskId: 'replacement' }, apply: vi.fn() });
 
   fireEvent.click(screen.getByRole('button', { name: 'Güncel aynı hedefi karşılaştır' }));
 
-  await screen.findByText(/Başka birincil göreve geçilmedi/);
+  await screen.findByText(/Bu takip artık sonuçlandırılamıyor/);
 
   expect(screen.queryByRole('button', { name: 'Güncel aynı hedefi benimse' })).toBeNull();
 
@@ -630,7 +630,7 @@ it.each(['LOST', 'VOIDED'])(
       fireEvent.click(screen.getByRole('button', { name: 'Geçersiz olarak kaydet' }));
     }
 
-    await screen.findByText(/Sonuçlandırma çakıştı/);
+    await screen.findByText(/Siz işlem yaparken takip değişti/);
 
     const originalBody = writes(f)[0]![1]!.body;
 
@@ -646,7 +646,7 @@ it.each(['LOST', 'VOIDED'])(
 
     fireEvent.click(screen.getByRole('button', { name: 'Güncel aynı hedefi karşılaştır' }));
 
-    await screen.findByText(/Başka birincil göreve geçilmedi/);
+    await screen.findByText(/Bu takip artık sonuçlandırılamıyor/);
 
     expect(screen.queryByRole('button', { name: 'Güncel aynı hedefi benimse' })).toBeNull();
 
@@ -710,7 +710,7 @@ it.each([200, 401])(
   },
 );
 
-it('does not erase an open outcome draft when its action is clicked again', async () => {
+it('keeps the active outcome draft and hides its redundant start action', async () => {
   fixture();
 
   await open();
@@ -721,7 +721,7 @@ it('does not erase an open outcome draft when its action is clicked again', asyn
     target: { value: 'Korunacak açıklama' },
   });
 
-  fireEvent.click(screen.getByRole('button', { name: 'Yenilenmedi olarak sonuçlandır' }));
+  expect(screen.queryByRole('button', { name: 'Yenilenmedi olarak sonuçlandır' })).toBeNull();
 
   expect((screen.getByLabelText('Diğer kayıp açıklaması') as HTMLTextAreaElement).value).toBe(
     'Korunacak açıklama',

@@ -206,7 +206,9 @@ it('retries an ambiguous POST with exact body URL and key', async () => {
   });
   await choose();
   confirm();
-  await screen.findByText(/Sonuç belirsiz/);
+  await screen.findByText(
+    'Poliçe kaydını doğrulayamadık. Aynı işlemi bu ekrandan yeniden deneyin.',
+  );
   fireEvent.click(screen.getByRole('button', { name: 'Aynı kazanıldı isteğini yeniden dene' }));
   await waitFor(() => expect(f.applied).toHaveBeenCalled());
   expect(writes(f)).toHaveLength(2);
@@ -236,7 +238,9 @@ it.each([408, 429, 500, 503])(
     const f = fixture((_u, i) => (i?.method === 'POST' ? response({}, status) : undefined));
     await choose();
     confirm();
-    await screen.findByText(/Sonuç belirsiz/);
+    await screen.findByText(
+      'Poliçe kaydını doğrulayamadık. Aynı işlemi bu ekrandan yeniden deneyin.',
+    );
     expect(
       screen.queryByRole('button', { name: 'Kazanılacak yenilemenin kayıtlarını karşılaştır' }),
     ).toBeNull();
@@ -326,7 +330,9 @@ it('does not silently adopt replacement Task B after409 even with equal numeric 
   fireEvent.click(
     screen.getByRole('button', { name: 'Kazanılacak yenilemenin kayıtlarını karşılaştır' }),
   );
-  await screen.findByText(/Başka primary Task benimsenmedi/);
+  await screen.findByText(
+    'Bu takip veya poliçe artık bağlanamıyor. Taslağı kapatıp güncel kaydı seçin.',
+  );
   expect(screen.queryByRole('button', { name: 'Aynı Task ile poliçeyi yeniden seç' })).toBeNull();
   expect(JSON.parse(writes(f)[0]![1]!.body as string).expectedPrimaryTaskId).toBe('t');
 });

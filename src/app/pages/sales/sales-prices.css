@@ -1,5 +1,131 @@
+.sales-record-tabs {
+  margin-block: var(--space-4);
+}
+.sales-record-page .page-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.sales-record-section[hidden],
+.sales-price-entry[hidden] {
+  display: none;
+}
+.sales-record-section:not([hidden]) {
+  display: grid;
+  gap: var(--space-4);
+  min-inline-size: 0;
+}
+.sales-record-page:has(> .sales-record-section:not([hidden]) .record-editor-view)
+  > :is(.page-back-link, .page-heading, .sales-record-tabs),
+.sales-record-page:has(> .sales-record-section:not([hidden]) .record-editor-view)
+  .sales-record-links {
+  display: none;
+}
+.sales-followup-card:has(.record-editor-view) {
+  border: 0;
+  background: transparent;
+}
+.sales-followup-card:has(.record-editor-view) > [data-slot='card-header'] {
+  display: none;
+}
+.sales-followup-card:has(.record-editor-view) > [data-slot='card-content'] {
+  padding: 0;
+}
+.sales-followup-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+.sales-followup-summary > p {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+}
+.sales-followup-summary > p > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--muted-foreground);
+}
+.sales-followup-summary > p > strong {
+  font-size: 1.125rem;
+}
+.sales-followup-summary .customer-form-actions {
+  margin: 0;
+}
+.sales-price-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0 0 var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+.sales-price-summary > div {
+  min-inline-size: 0;
+  padding: var(--space-4);
+}
+.sales-price-summary > div + div {
+  border-inline-start: 1px solid var(--border);
+}
+.sales-price-summary dt {
+  color: var(--muted-foreground);
+  font-size: var(--text-body);
+}
+.sales-price-summary dd {
+  margin: var(--space-1) 0 0;
+  font-size: 1.125rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.sales-price-entry .renewal-offer-form {
+  margin-block-end: var(--space-4);
+}
+.sales-record-section .record-editor-view :is(.customer-edit-form, .issue-policy-form),
+.sales-prices .record-editor-view .sales-price-form {
+  margin-block-start: 0;
+}
+.record-editor-view .sales-link-policy-form {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  max-inline-size: none;
+}
+.sales-link-policy-form > fieldset {
+  margin-block-start: 0;
+}
+.sales-link-policy-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.sales-link-policy-search > input {
+  flex: 1 1 8rem;
+}
+.quote-section .quote-sent-operation:has(.record-editor-view) {
+  flex-basis: 100%;
+  min-inline-size: 0;
+}
+@media (width < 560px) {
+  .sales-record-tabs > button {
+    flex: 1 1 40%;
+  }
+  .sales-price-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sales-price-summary > div:last-child {
+    grid-column: 1 / -1;
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--border);
+  }
+}
 .sales-prices {
   min-inline-size: 0;
+  border-radius: 0.5rem;
 }
 .sales-prices .customer-form-actions {
   display: flex;
@@ -9,7 +135,7 @@
   margin-block: 1rem;
 }
 .sales-prices [data-slot='button'] {
-  min-block-size: 3rem;
+  min-block-size: 48px;
   white-space: normal;
   text-align: center;
 }
@@ -19,7 +145,7 @@
   max-inline-size: 100%;
   max-block-size: min(38rem, 80dvh);
   border: 1px solid var(--border);
-  border-radius: 0.75rem;
+  border-radius: 0.5rem;
 }
 .sales-price-table {
   inline-size: 100%;
@@ -29,7 +155,7 @@
 .sales-price-table th,
 .sales-price-table td {
   text-align: start;
-  padding: 1rem;
+  padding: 0.75rem;
   border-block-end: 1px solid var(--border);
   vertical-align: middle;
 }
@@ -37,8 +163,8 @@
   position: sticky;
   inset-block-start: 0;
   z-index: 2;
-  background: #e7eef9;
-  color: #1b3558;
+  background: var(--table-heading);
+  color: var(--foreground);
 }
 .sales-price-table tbody th {
   position: sticky;
@@ -47,15 +173,15 @@
   z-index: 1;
   min-inline-size: 11rem;
 }
-.sales-price-table tbody tr:nth-child(even) :is(th, td) {
-  background: #f6f9ff;
-}
 .sales-price-table td p {
   margin-block: 0.5rem 0;
   overflow-wrap: anywhere;
 }
+.sales-price-table .sales-price-value {
+  min-inline-size: 8rem;
+}
 .sales-price-amount {
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
   font-size: 1rem;
 }
@@ -66,24 +192,33 @@
   font-weight: 500;
   color: var(--muted-foreground);
 }
-.sales-price-badge {
-  display: inline-block;
-  border: 1px solid #9bb8e8;
-  background: #e1edff;
-  color: #154783;
-  border-radius: 0.375rem;
-  padding: 0.25rem 0.5rem;
-  font-size: 0.85rem;
-}
 .sales-price-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
 }
+.sales-price-extra-actions {
+  flex-basis: 100%;
+}
+.sales-price-extra-actions summary {
+  min-block-size: 44px;
+  align-content: center;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
 .sales-price-money-fields {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(7rem, 1fr);
   gap: 1rem;
+}
+.sales-price-amount-field {
+  display: grid;
+  gap: 0.4rem;
+  max-inline-size: 23rem;
+}
+.sales-price-default {
+  margin-block: 0 0.625rem;
+  color: var(--muted-foreground);
 }
 .sales-price-money-fields > div {
   display: grid;
@@ -108,14 +243,14 @@
   box-sizing: border-box;
 }
 .sales-price-success {
-  background: #e1f5e9;
-  border-inline-start: 4px solid #188349;
+  background: var(--success-surface);
+  border-inline-start: 3px solid var(--success);
   padding: 0.75rem 1rem;
-  color: #125b34;
+  color: var(--success);
 }
 .sales-price-history {
   margin-block-start: 1.25rem;
-  border-block-start: 2px solid var(--border);
+  border-block-start: 1px solid var(--border);
 }
 .sales-price-revisions {
   list-style: none;
@@ -124,9 +259,8 @@
   gap: 0.75rem;
 }
 .sales-price-revisions li {
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
-  padding: 1rem;
+  border-block-start: 1px solid var(--border);
+  padding-block: 0.75rem;
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem 1rem;
@@ -147,54 +281,92 @@
     min-inline-size: 0;
   }
   .sales-price-table thead {
-    display: none;
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
-  .sales-price-table tr {
-    border-block-end: 2px solid var(--border);
+  .sales-price-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.375rem 0.75rem;
+    padding: 0.75rem;
+    border-block-end: 1px solid var(--border);
+  }
+  .sales-price-table tbody tr:last-child {
+    border-block-end: 0;
   }
   .sales-price-table tbody th {
-    inset-block-start: 0;
-    z-index: 1;
-    background: #e7eef9;
+    position: static;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
   }
-  .sales-price-table td {
+  .sales-price-table tbody :is(th, td) {
     border: 0;
-    padding-block: 0.65rem;
+    padding: 0;
   }
-  .sales-price-table td::before {
-    content: attr(data-label) ': ';
-    display: block;
-    color: var(--muted-foreground);
-    font-size: 0.8rem;
-    margin-block-end: 0.35rem;
+  .sales-price-table .sales-price-value {
+    text-align: end;
+    min-inline-size: 0;
+    max-inline-size: 8rem;
+  }
+  .sales-price-table :is(.sales-price-information, .sales-price-controls) {
+    grid-column: 1 / -1;
   }
 }
 @media (max-width: 40rem) {
+  .sales-price-table-wrap {
+    max-block-size: none;
+  }
   .sales-price-money-fields {
     grid-template-columns: minmax(0, 1fr);
   }
   .sales-prices .customer-form-actions > [data-slot='button'] {
     flex: 1 1 100%;
   }
+  .sales-price-actions {
+    gap: 0.375rem;
+  }
   .sales-price-actions > [data-slot='button'] {
-    flex: 1 1 100%;
+    flex: 1 1 7rem;
+    padding-inline: 0.5rem;
   }
 }
-
-.sales-price-state-customer_accepted {
-  background: #dcf3e4;
-  border-color: #71aa86;
-  color: #155f32;
+.sales-prices .sales-price-actions [data-variant='outline'] {
+  border-color: var(--control-border);
 }
-.sales-price-state-acceptance_revoked {
-  background: #fff0d6;
-  border-color: #d7a24d;
-  color: #754600;
+.sales-prices .sales-price-form {
+  margin-block-start: 0;
+  padding: 0;
+  border: 0;
 }
-.sales-price-state-not_shared {
-  background: #edf0f5;
-  border-color: #a8b2c2;
-  color: #3d4b60;
+.sales-record-links {
+  margin-block: 0.75rem;
+}
+.sales-case-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.75rem;
+  border-block-start: 1px solid var(--border);
+  padding-block: 0.625rem;
+}
+.sales-case-row .customer-name {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+  color: var(--foreground);
+  text-decoration: none;
+}
+.sales-case-row .customer-name:hover {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.sales-case-row small {
+  flex-basis: 100%;
+  color: var(--muted-foreground);
 }
 .sales-price-events {
   min-inline-size: 0;

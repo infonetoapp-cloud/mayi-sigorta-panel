@@ -86,12 +86,25 @@ export function useCustomerResource<T>(url: string | null, decoder?: ZodType<T>)
     setResult(undefined);
     return read();
   }
+  async function prepareUpdate(signal: AbortSignal) {
+    if (url === null) throw new CustomerReadError(404);
+    const data = await readCustomerResource<T>(url, signal, decoder);
+    return {
+      data,
+      apply() {
+        activeRead.current?.abort();
+        setResult({ url, data });
+      },
+    };
+  }
   const current = result?.url === url ? result : undefined;
   return {
     data: current?.data,
     error: current?.error,
     loading: url !== null && !current,
     reload: () => void refresh().catch(() => {}),
+    revalidate: () => void read().catch(() => {}),
     refresh,
+    prepareUpdate,
   };
 }

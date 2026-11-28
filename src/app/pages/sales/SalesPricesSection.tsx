@@ -1,62 +1,32 @@
 import { SalesPriceEventsPanel } from './SalesPriceEventsPanel';
 import { salesPriceEventLabels } from '../../../shared/sales-price-events';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { z } from 'zod';
 import {
   salesPricePageSchema,
   salesPriceHistorySchema,
-  salesPriceRevisionSchema,
-  salesPriceResultSchema,
   salesPriceCreateSchema,
   salesPriceReviseSchema,
   type SalesPriceRevision,
-  type SalesPriceCommandResult,
 } from '../../../shared/sales-prices';
-import type { ApiResponse } from '../../../shared/types';
 import type { SalesCaseDto } from '../../../shared/sales';
 import { Button } from '../../components/ui/button';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/ui/card';
+import { RecordEditorLayout } from '../../components/layout/RecordEditorLayout';
 import { CustomerNumberGuard } from '../customers/CustomerNumberGuard';
 import { useCustomerResource, readCustomerResource } from '../customers/customer-resource';
-import { getCsrfToken, invalidateCsrfToken } from '../../csrf';
+import { SalesWriteError } from './sales-write';
+import { verifyPriceCommand, type PriceAttempt } from './sales-price-write';
+import { restoreWorkspaceOffset } from '../../components/layout/workspace-scroll';
+import { formatMoneyMinor } from '../../lib/monetary';
+import { priceInsurersSchema, priceMinor } from './price-input';
+import { OfferAmountForm } from './OfferAmountForm';
+export { priceMinor } from './price-input';
 export type PriceRisk = { dirty: boolean; unresolved: boolean };
 type Draft = { price: SalesPriceRevision | null; caseVersion: number };
-type Attempt = {
-  body: string;
-  key: string;
-  priceId: string | null;
-  result?: SalesPriceCommandResult;
-};
-const insurerSchema = z
-  .array(
-    z
-      .object({
-        id: z.string().min(1),
-        name: z.string().min(1),
-        isDefault: z.boolean().optional(),
-        status: z.enum(['ACTIVE', 'INACTIVE']),
-      })
-      .passthrough(),
-  )
-  .max(1000);
 const formatAmount = (minor: number) => {
   const value = BigInt(minor);
   return `${value / 100n},${String(value % 100n).padStart(2, '0')}`;
 };
-export function priceMinor(value: string): number | null {
-  let amount = value.trim();
-  if (amount.length > 24) return null;
-  if (amount.includes(',')) {
-    if (!/^(?:\d+|\d{1,3}(?:\.\d{3})+),\d{1,2}$/.test(amount)) return null;
-    amount = amount.replaceAll('.', '').replace(',', '.');
-  } else if (/^\d{1,3}(?:\.\d{3})+$/.test(amount)) amount = amount.replaceAll('.', '');
-  if (!/^\d+(?:\.\d{1,2})?$/.test(amount)) return null;
-  const [whole, decimal = ''] = amount.split('.');
-  const minor = BigInt(whole!) * 100n + BigInt(decimal.padEnd(2, '0'));
-  return minor <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(minor) : null;
-}
-const money = (value: number, currency: string) =>
-  new Intl.NumberFormat('tr-TR', { style: 'currency', currency }).format(value / 100);
 const when = (value: string) =>
   new Intl.DateTimeFormat('tr-TR', {
     timeZone: 'Europe/Istanbul',
@@ -91,10 +61,14 @@ function History({
     `/api/sales-cases/${encodeURIComponent(caseId)}/prices/${encodeURIComponent(price.priceId)}/history?limit=20${cursor ? '&cursor=' + encodeURIComponent(cursor) : ''}`,
   );
   const decoded = salesPriceHistorySchema.safeParse(read.data);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
   return (
     <section className="sales-price-history" aria-label={`${price.insurerName} fiyat geçmişi`}>
       <div className="customer-form-actions">
-        <h3>{price.insurerName} · Fiyat geçmişi</h3>
+        <h3 ref={heading} tabIndex={-1}>
+          {price.insurerName} · Fiyat geçmişi
+        </h3>
         <Button variant="outline" onClick={onClose}>
           Geçmişi kapat
         </Button>
@@ -130,10 +104,10 @@ function History({
           <ol className="sales-price-revisions">
             {decoded.data.revisions.map((v) => (
               <li key={v.revisionId}>
-                <strong>{money(v.amountMinor, v.currency)}</strong>
+                <strong>{formatMoneyMinor(v.amountMinor, v.currency)}</strong>
                 <span>{when(v.createdAt)}</span>
                 <Button variant="outline" onClick={() => setEventRevision(v)}>
-                  Bu fiyatın paylaşım geçmişi
+                  Bu fiyatın durum geçmişi
                 </Button>
                 {v.termsNote && <p>{v.termsNote}</p>}
                 {v.offeredPeriod && (
@@ -169,6 +143,11 @@ export function SalesPricesSection({
   canOperate = () => true,
   onRisk,
   onChanged,
+  onAvailability,
+  renewalHistory = false,
+  quickEntry = false,
+  recordName,
+  guardNavigation = true,
 }: {
   caseId: string;
   caseVersion: number;
@@ -176,6 +155,11 @@ export function SalesPricesSection({
   canOperate?: () => boolean;
   onRisk?: (r: PriceRisk) => void;
   onChanged?: () => void;
+  onAvailability?: (caseId: string, writable: boolean) => void;
+  renewalHistory?: boolean;
+  quickEntry?: boolean;
+  recordName?: string;
+  guardNavigation?: boolean;
 }) {
   const base = `/api/sales-cases/${encodeURIComponent(caseId)}`;
   const tableId = useId(),
@@ -186,13 +170,14 @@ export function SalesPricesSection({
   const [eventPrice, setEventPrice] = useState<SalesPriceRevision | null>(null);
   const [eventRisk, setEventRisk] = useState<PriceRisk>({ dirty: false, unresolved: false });
   const eventBlocked = eventRisk.dirty || eventRisk.unresolved;
-  const [insurer, setInsurer] = useState(''),
+  const [quickRisk, setQuickRisk] = useState<PriceRisk>({ dirty: false, unresolved: false });
+  const [insurerChoice, setInsurerChoice] = useState<string | null>(null),
     [amount, setAmount] = useState(''),
     [currency, setCurrency] = useState('TRY'),
     [terms, setTerms] = useState(''),
     [start, setStart] = useState(''),
     [end, setEnd] = useState('');
-  const [pending, setPending] = useState<Attempt | null>(null),
+  const [pending, setPending] = useState<PriceAttempt | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [conflict, setConflict] = useState(false),
@@ -206,12 +191,69 @@ export function SalesPricesSection({
   const catalogs = useCustomerResource<unknown>(
       draft && !draft.price ? '/api/catalogs/insurers' : null,
     ),
-    insurers = insurerSchema.safeParse(catalogs.data);
+    insurers = priceInsurersSchema.safeParse(catalogs.data);
+  const activeInsurers = insurers.success
+    ? insurers.data.filter(({ status }) => status === 'ACTIVE')
+    : [];
+  const defaultInsurer = activeInsurers.find(({ isDefault }) => isDefault);
+  const insurer = insurerChoice ?? defaultInsurer?.id ?? '';
+  const priceCompany = activeInsurers.find(({ id }) => id === insurer)?.name;
+  const currencyLabel = currency === 'TRY' ? 'TL' : currency;
+  const insurerField = (
+    <>
+      <label htmlFor={formId + '-insurer'}>Sigorta şirketi (zorunlu)</label>
+      <select
+        id={formId + '-insurer'}
+        name="insurerId"
+        required
+        value={insurer}
+        onChange={(e) => setInsurerChoice(e.target.value)}
+      >
+        <option value="" disabled>
+          Şirket seçin
+        </option>
+        {activeInsurers.map((i) => (
+          <option key={i.id} value={i.id}>
+            {i.name}
+            {i.isDefault ? ' (Varsayılan)' : ''}
+          </option>
+        ))}
+      </select>
+    </>
+  );
   const saving = useRef(false),
     live = useRef(true),
     errorRef = useRef<HTMLParagraphElement>(null),
     formHeading = useRef<HTMLHeadingElement>(null);
+  const listRegion = useRef<HTMLDivElement>(null);
+  const priceTitle = useRef<HTMLSpanElement>(null);
+  const origin = useRef<{ action: string; top: number } | null>(null);
+  const panelOpen = !!(draft || history || eventPrice);
   const locked = busy || !!pending;
+  const writable = page.success && page.data.canManage;
+  const quickBlocked = quickRisk.dirty || quickRisk.unresolved;
+  const dirty = !!draft || eventRisk.dirty || quickRisk.dirty;
+  const unresolved = locked || eventRisk.unresolved || quickRisk.unresolved;
+  const recordedOffers = renewalHistory || quickEntry;
+  const latest =
+    quickEntry && !cursor && page.success && !page.data.hasMore
+      ? page.data.items.reduce<(typeof page.data.items)[number] | undefined>(
+          (current, row) => (!current || row.createdAt > current.createdAt ? row : current),
+          undefined,
+        )
+      : undefined;
+  function closePriceEditor() {
+    if (locked || eventBlocked) return;
+    setDraft(null);
+    setError('');
+    setConflict(false);
+  }
+  async function resolveCase() {
+    const fresh = await readCustomerResource<SalesCaseDto>(base);
+    if (fresh.id !== caseId || !Number.isSafeInteger(fresh.version) || fresh.version < 1)
+      throw new SalesWriteError(400, 'CASE_MISMATCH', 'Teklif çalışması doğrulanamadı.');
+    return fresh;
+  }
   useEffect(() => {
     live.current = true;
     return () => {
@@ -219,18 +261,54 @@ export function SalesPricesSection({
     };
   }, []);
   useEffect(() => {
-    onRisk?.({ dirty: !!draft || eventRisk.dirty, unresolved: locked || eventRisk.unresolved });
-  }, [draft, locked, eventRisk, onRisk]);
+    onRisk?.({ dirty, unresolved });
+  }, [dirty, unresolved, onRisk]);
+  useEffect(() => {
+    onAvailability?.(caseId, writable);
+  }, [caseId, writable, onAvailability]);
   useEffect(() => {
     if (error) errorRef.current?.focus();
   }, [error]);
   useEffect(() => {
     if (draft) formHeading.current?.focus();
   }, [draft]);
+  useEffect(() => {
+    if (panelOpen || read.loading || !origin.current) return;
+    const frame = requestAnimationFrame(() => {
+      const position = origin.current;
+      if (!position) return;
+      origin.current = null;
+      const target =
+        Array.from(
+          listRegion.current?.querySelectorAll<HTMLButtonElement>('[data-price-action]') ?? [],
+        ).find((button) => !button.disabled && button.dataset.priceAction === position.action) ??
+        priceTitle.current;
+      if (target) {
+        target.focus({ preventScroll: true });
+        restoreWorkspaceOffset(target, position.top);
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [panelOpen, read.loading]);
+  function rememberAction(button: HTMLButtonElement) {
+    if (button.dataset.priceAction)
+      origin.current = {
+        action: button.dataset.priceAction,
+        top: button.getBoundingClientRect().top,
+      };
+  }
   function open(price: SalesPriceRevision | null) {
-    if (locked || eventBlocked || !canOperate() || !page.success || !page.data.canManage) return;
+    if (
+      locked ||
+      eventBlocked ||
+      quickBlocked ||
+      !canOperate() ||
+      !page.success ||
+      !page.data.canManage
+    )
+      return;
     setDraft({ price, caseVersion });
-    setInsurer(price?.insurerId ?? '');
+    setInsurerChoice(price?.insurerId ?? null);
     setAmount(price ? formatAmount(price.amountMinor) : '');
     setCurrency(price?.currency ?? 'TRY');
     setTerms(price?.termsNote ?? '');
@@ -242,94 +320,15 @@ export function SalesPricesSection({
     setHistory(null);
     setEventPrice(null);
   }
-  async function verify(a: Attempt) {
+  async function verify(a: PriceAttempt) {
     if (saving.current) return;
     saving.current = true;
     setBusy(true);
     setError('');
     try {
-      let accepted = a;
-      if (!a.result) {
-        const csrf = await getCsrfToken();
-        const response = await fetch(
-          a.priceId
-            ? `${base}/prices/${encodeURIComponent(a.priceId)}/revisions`
-            : `${base}/prices`,
-          {
-            method: 'POST',
-            headers: {
-              'content-type': 'application/json',
-              'x-csrf-token': csrf,
-              'idempotency-key': a.key,
-            },
-            body: a.body,
-          },
-        );
-        if (!live.current) return;
-        const json = (await response.json()) as ApiResponse<unknown>;
-        if (!response.ok || !json.success) {
-          if (response.status === 401) {
-            invalidateCsrfToken();
-            document.dispatchEvent(new Event('mayi-session-ended'));
-          }
-          if (response.status === 403) invalidateCsrfToken();
-          const code = !json.success ? json.error.code : 'UNKNOWN';
-          if (
-            [400, 413, 415].includes(response.status) ||
-            (response.status === 409 && code !== 'IDEMPOTENCY_CONFLICT')
-          )
-            setPending(null);
-          if (response.status === 409 && code !== 'IDEMPOTENCY_CONFLICT') setConflict(true);
-          throw Error(!json.success ? json.error.message : 'Fiyat kaydı doğrulanamadı.');
-        }
-        const result = salesPriceResultSchema.parse(json.data),
-          command = JSON.parse(a.body) as {
-            expectedCaseVersion: number;
-            expectedPriceVersion?: number;
-          };
-        if (
-          result.caseId !== caseId ||
-          result.caseVersion !== command.expectedCaseVersion + 1 ||
-          result.priceVersion !== (command.expectedPriceVersion ?? 0) + 1 ||
-          result.revisionNumber !== result.priceVersion ||
-          (a.priceId && result.priceId !== a.priceId)
-        )
-          throw Error('Kayıt sonucu seçilen fiyatla eşleşmedi.');
-        accepted = { ...a, result };
-        setPending(accepted);
-      }
-      const result = accepted.result!;
-      const proof = salesPriceResultSchema.parse(
-        await readCustomerResource(
-          `${base}/price-operations/${encodeURIComponent(result.operationId)}`,
-        ),
-      );
-      if (JSON.stringify(proof) !== JSON.stringify(result))
-        throw Error('Kayıtlı fiyat işlemi doğrulanamadı.');
-      const revision = salesPriceRevisionSchema.parse(
-        await readCustomerResource(
-          `${base}/prices/${encodeURIComponent(result.priceId)}/revisions/${encodeURIComponent(result.revisionId)}`,
-        ),
-      );
-      const command = JSON.parse(a.body) as {
-        amountMinor: number;
-        currency: string;
-        termsNote: string | null;
-        offeredPeriod: unknown;
-        insurerId?: string;
-      };
-      if (
-        revision.priceId !== result.priceId ||
-        revision.revisionId !== result.revisionId ||
-        revision.priceVersion !== result.priceVersion ||
-        revision.revisionNumber !== result.revisionNumber ||
-        revision.amountMinor !== command.amountMinor ||
-        revision.currency !== command.currency ||
-        revision.termsNote !== command.termsNote ||
-        JSON.stringify(revision.offeredPeriod) !== JSON.stringify(command.offeredPeriod) ||
-        (command.insurerId && revision.insurerId !== command.insurerId)
-      )
-        throw Error('Kaydedilen fiyat bilgileri eşleşmedi.');
+      await verifyPriceCommand(caseId, a, (accepted) => {
+        if (live.current) setPending(accepted);
+      });
       if (live.current) {
         setPending(null);
         setDraft(null);
@@ -340,7 +339,13 @@ export function SalesPricesSection({
         onChanged?.();
       }
     } catch (e) {
-      if (live.current) setError(e instanceof Error ? e.message : 'Fiyat doğrulanamadı.');
+      if (live.current) {
+        if (e instanceof SalesWriteError && e.definitive) {
+          setPending(null);
+          if (e.status === 409) setConflict(true);
+        }
+        setError(e instanceof Error ? e.message : 'Fiyat doğrulanamadı.');
+      }
     } finally {
       saving.current = false;
       if (live.current) setBusy(false);
@@ -411,384 +416,496 @@ export function SalesPricesSection({
     }
   }
   return (
-    <Card className="sales-prices">
-      <CardHeader>
-        <CardTitle>
-          <span id={tableId}>Şirket fiyatları</span>
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        <CustomerNumberGuard
-          protectSearch
-          dirty={!!draft || eventRisk.dirty}
-          unresolved={locked || eventRisk.unresolved}
-          label="Şirket fiyatı"
-        />
-        <p>Şirketi seçin, fiyatı girin. Fiyat güncellemeleri geçmişte saklanır.</p>
-        {message && (
-          <p role="status" className="sales-price-success">
-            {message}
-          </p>
-        )}
-        {read.loading && <p role="status">Şirket fiyatları yükleniyor…</p>}
-        {(read.error || (!read.loading && active && !page.success)) && (
-          <div role="alert">
-            <p>Şirket fiyatları okunamadı. Kayıtlar değiştirilmedi.</p>
-            <Button variant="outline" disabled={locked || eventBlocked} onClick={read.reload}>
-              Fiyatları yeniden yükle
-            </Button>
-            {cursor && (
-              <Button
-                variant="outline"
-                disabled={locked || eventBlocked}
-                onClick={() => setCursor(null)}
-              >
-                İlk sayfaya dön
-              </Button>
-            )}
-          </div>
-        )}
-        {error && (
-          <p role="alert" tabIndex={-1} ref={errorRef} className="customer-error">
-            {error}
-          </p>
-        )}
-        {pending && (
-          <div className="policy-lifecycle-summary">
-            <p>Fiyat kaydı doğrulanana kadar bilgiler korunuyor.</p>
-            <Button disabled={busy} onClick={() => void verify(pending)}>
-              {pending.result ? 'Kayıtlı fiyatı doğrula' : 'Aynı fiyat kaydını tekrar kontrol et'}
-            </Button>
-          </div>
-        )}
-        {busy && <p role="status">Fiyat kaydı kontrol ediliyor…</p>}
-        {page.success && (
-          <>
-            <div className="customer-form-actions">
-              {!draft && page.data.canManage && (
-                <Button
-                  disabled={locked || eventBlocked || !canOperate()}
-                  onClick={() => open(null)}
-                >
-                  Şirket fiyatı ekle
-                </Button>
-              )}
-              <Button
-                variant="outline"
-                disabled={!!draft || locked || eventBlocked}
-                onClick={read.reload}
-              >
-                Fiyatları yenile
-              </Button>
-            </div>
-            {!page.data.items.length && <p>Henüz şirket fiyatı girilmedi.</p>}
-            {!!page.data.items.length && (
-              <div
-                className="sales-price-table-wrap"
-                role="region"
-                aria-labelledby={tableId}
-                tabIndex={0}
-              >
-                <table className="sales-price-table">
-                  <caption className="sr-only">Sigorta şirketlerinin kayıtlı fiyatları</caption>
-                  <thead>
-                    <tr>
-                      <th scope="col">Sigorta şirketi</th>
-                      <th scope="col">Fiyat</th>
-                      <th scope="col">Bilgi</th>
-                      <th scope="col">İşlem</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {page.data.items.map((row) => (
-                      <tr
-                        key={
-                          row.source === 'PRICE_REVISION'
-                            ? `price:${row.priceId}`
-                            : `quote:${row.quoteId}`
-                        }
-                      >
-                        <th scope="row">
-                          <strong>{row.insurerName}</strong>
-                          <span className="sales-price-source">
-                            {row.source === 'PRICE_REVISION' ? 'Fiyat kaydı' : 'Kayıtlı teklif'}
-                          </span>
-                        </th>
-                        <td data-label="Fiyat">
-                          <strong className="sales-price-amount">
-                            {money(row.amountMinor, row.currency)}
-                          </strong>
-                        </td>
-                        <td data-label="Bilgi">
-                          {row.source === 'QUOTE_VERSION' ? (
-                            <span className="sales-price-badge">
-                              {quoteStatus[row.quoteStatus]}
-                            </span>
-                          ) : (
-                            <>
-                              <span
-                                className={
-                                  'sales-price-badge sales-price-state-' +
-                                  (row.eventState ?? 'NOT_SHARED').toLowerCase()
-                                }
-                              >
-                                {row.eventState && row.eventState !== 'NOT_SHARED'
-                                  ? salesPriceEventLabels[row.eventState]
-                                  : 'Henüz iletilmedi'}
-                              </span>
-                              <small className="sales-price-source">
-                                Fiyat kaydı: {when(row.createdAt)}
-                              </small>
-                            </>
-                          )}
-                          {row.termsNote && <p>{row.termsNote}</p>}
-                          {row.source === 'PRICE_REVISION' && row.offeredPeriod && (
-                            <p>
-                              {date(row.offeredPeriod.startDate)} –{' '}
-                              {date(row.offeredPeriod.endDate)}
-                            </p>
-                          )}
-                        </td>
-                        <td data-label="İşlem">
-                          <div className="sales-price-actions">
-                            {row.source === 'PRICE_REVISION' ? (
-                              <>
-                                {page.data.canManage && (
-                                  <Button
-                                    variant="outline"
-                                    disabled={!!draft || locked || eventBlocked || !canOperate()}
-                                    onClick={() => open(row)}
-                                  >
-                                    Fiyatı güncelle
-                                  </Button>
-                                )}
-                                <Button
-                                  variant="outline"
-                                  disabled={locked || eventBlocked}
-                                  onClick={() => setHistory(row)}
-                                >
-                                  Fiyat geçmişi
-                                </Button>
-                                <Button
-                                  variant="outline"
-                                  disabled={!!draft || locked || eventBlocked}
-                                  onClick={() => {
-                                    setEventPrice(row);
-                                    setHistory(null);
-                                  }}
-                                >
-                                  Paylaşım / onay
-                                </Button>
-                              </>
-                            ) : (
-                              <span>Kayıtlı teklifin onay ve poliçe bağlantısı korunur.</span>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+    <>
+      {quickEntry && (
+        <div hidden={panelOpen} className="sales-price-entry">
+          {latest && (
+            <dl className="sales-price-summary">
+              <div>
+                <dt>Son teklifin şirketi</dt>
+                <dd>{latest.insurerName}</dd>
               </div>
-            )}
-            {(cursor || page.data.hasMore) && (
-              <div className="customer-form-actions">
-                <Button
-                  variant="outline"
-                  disabled={!cursor || !!draft || locked || eventBlocked}
-                  onClick={() => setCursor(null)}
-                >
-                  Fiyatların ilk sayfası
-                </Button>
-                <Button
-                  variant="outline"
-                  disabled={!page.data.nextCursor || !!draft || locked || eventBlocked}
-                  onClick={() => setCursor(page.data.nextCursor)}
-                >
-                  Diğer şirket fiyatları
-                </Button>
+              <div>
+                <dt>Son teklif</dt>
+                <dd>{formatMoneyMinor(latest.amountMinor, latest.currency)}</dd>
               </div>
-            )}
-          </>
-        )}
-        {draft && (
-          <form
-            className="customer-edit-form sales-case-form sales-price-form"
-            aria-label={draft.price ? 'Şirket fiyatını güncelle' : 'Şirket fiyatı ekle'}
-            action={
-              draft.price
-                ? `${base}/prices/${encodeURIComponent(draft.price.priceId)}/revisions`
-                : `${base}/prices`
-            }
-            method="post"
-            onSubmit={submit}
-          >
-            <h3 tabIndex={-1} ref={formHeading}>
-              {draft.price ? `${draft.price.insurerName} · Fiyatı güncelle` : 'Şirket fiyatı ekle'}
-            </h3>
-            {conflict && (
-              <div className="policy-lifecycle-summary">
-                <p>Başka bir işlem çalışma veya fiyatı değiştirmiş. Girdiğiniz tutar korunuyor.</p>
-                <Button
-                  variant="outline"
-                  disabled={locked || eventBlocked}
-                  onClick={() => void refreshDraft()}
-                >
-                  Taslağı koru, güncel fiyatı kontrol et
-                </Button>
+              <div>
+                <dt>Kayıt zamanı</dt>
+                <dd>
+                  <time dateTime={latest.createdAt}>{when(latest.createdAt)}</time>
+                </dd>
               </div>
-            )}
-            <fieldset disabled={locked || conflict}>
-              <legend>Fiyat bilgileri</legend>
-              {!draft.price && (
-                <>
-                  {catalogs.loading && <p role="status">Sigorta şirketleri yükleniyor…</p>}
-                  {catalogs.error && (
-                    <p role="alert">
-                      Şirketler okunamadı.{' '}
-                      <Button variant="outline" onClick={catalogs.reload}>
-                        Şirketleri yeniden yükle
-                      </Button>
-                    </p>
-                  )}
-                  <label htmlFor={formId + '-insurer'}>Sigorta şirketi (zorunlu)</label>
-                  <select
-                    id={formId + '-insurer'}
-                    name="insurerId"
-                    required
-                    value={insurer}
-                    onChange={(e) => setInsurer(e.target.value)}
-                  >
-                    <option value="">Şirket seçin</option>
-                    {insurers.success &&
-                      insurers.data
-                        .filter((i) => i.status === 'ACTIVE')
-                        .map((i) => (
-                          <option key={i.id} value={i.id}>
-                            {i.name}
-                            {i.isDefault ? ' (Varsayılan)' : ''}
-                          </option>
-                        ))}
-                  </select>
-                </>
-              )}
-              <div className="sales-price-money-fields">
-                <div>
-                  <label htmlFor={formId + '-amount'}>Fiyat (zorunlu)</label>
-                  <input
-                    id={formId + '-amount'}
-                    name="amount"
-                    type="text"
-                    inputMode="decimal"
-                    required
-                    maxLength={24}
-                    value={amount}
-                    aria-describedby={formId + '-hint'}
-                    onChange={(e) => {
-                      setAmount(e.target.value);
-                      setError('');
-                    }}
-                  />
-                  <small id={formId + '-hint'}>Örnek: 12.500,50</small>
-                </div>
-                <div>
-                  <label htmlFor={formId + '-currency'}>Para birimi</label>
-                  <select
-                    id={formId + '-currency'}
-                    name="currency"
-                    required
-                    value={currency}
-                    onChange={(e) => setCurrency(e.target.value)}
-                  >
-                    {[...new Set(['TRY', 'USD', 'EUR', currency])].map((c) => (
-                      <option key={c} value={c}>
-                        {c === 'TRY' ? 'TL' : c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-              <details>
-                <summary>Koşul veya farklı teklif dönemi ekle (isteğe bağlı)</summary>
-                <label htmlFor={formId + '-terms'}>Kısa koşul notu</label>
-                <textarea
-                  id={formId + '-terms'}
-                  name="termsNote"
-                  maxLength={1000}
-                  rows={3}
-                  value={terms}
-                  onChange={(e) => setTerms(e.target.value)}
-                />
-                <div className="sales-price-money-fields">
-                  <div>
-                    <label htmlFor={formId + '-start'}>Teklif dönemi başlangıcı</label>
-                    <input
-                      id={formId + '-start'}
-                      name="startDate"
-                      type="date"
-                      value={start}
-                      onChange={(e) => setStart(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor={formId + '-end'}>Teklif dönemi bitişi</label>
-                    <input
-                      id={formId + '-end'}
-                      name="endDate"
-                      type="date"
-                      value={end}
-                      onChange={(e) => setEnd(e.target.value)}
-                    />
-                  </div>
-                </div>
-                <small>
-                  Yalnız şirket teklifinde farklı bir dönem belirtilmişse iki tarihi birlikte girin.
-                </small>
-              </details>
-            </fieldset>
-            <div className="customer-form-actions">
-              <Button type="submit" disabled={locked || conflict}>
-                Fiyatı kaydet
-              </Button>
-              <Button
-                variant="outline"
-                disabled={locked || eventBlocked}
-                onClick={() => {
-                  setDraft(null);
-                  setError('');
-                  setConflict(false);
-                }}
-              >
-                Vazgeç
-              </Button>
-            </div>
-          </form>
-        )}
-        {eventPrice && (
-          <SalesPriceEventsPanel
-            key={eventPrice.revisionId}
-            caseId={caseId}
-            price={eventPrice}
-            canWrite={page.success && page.data.canManage}
-            canOperate={() => !draft && !locked && canOperate()}
-            onRisk={setEventRisk}
-            onChanged={() => {
-              onRisk?.({ dirty: false, unresolved: false });
+            </dl>
+          )}
+          <OfferAmountForm
+            enabled={writable}
+            canOperate={() => !draft && !locked && !eventBlocked && canOperate()}
+            resolveCase={resolveCase}
+            onRisk={setQuickRisk}
+            onSaved={() => {
+              setCursor(null);
               read.reload();
               onChanged?.();
             }}
-            onClose={() => setEventPrice(null)}
           />
-        )}
-        {history && (
-          <History
-            key={history.priceId}
-            caseId={caseId}
-            price={history}
-            onClose={() => setHistory(null)}
-          />
-        )}
-      </CardContent>
-    </Card>
+        </div>
+      )}
+      <Card className="sales-prices">
+        <CardHeader>
+          <CardTitle>
+            <span id={tableId} ref={priceTitle} tabIndex={-1}>
+              {recordedOffers ? 'Kayıtlı teklifler' : 'Şirket fiyatları'}
+            </span>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {guardNavigation && (
+            <CustomerNumberGuard
+              protectSearch
+              dirty={dirty}
+              unresolved={unresolved}
+              label="Şirket fiyatı"
+            />
+          )}
+          {!panelOpen && !recordedOffers && (
+            <p>Aldığınız fiyatı elle girin. Güncellemeler geçmişte saklanır.</p>
+          )}
+          {message && (
+            <p role="status" className="sales-price-success">
+              {message}
+            </p>
+          )}
+          {read.loading && (
+            <p role="status">
+              {recordedOffers ? 'Kayıtlı teklifler yükleniyor…' : 'Şirket fiyatları yükleniyor…'}
+            </p>
+          )}
+          {(read.error || (!read.loading && active && !page.success)) && (
+            <div role="alert">
+              <p>
+                {recordedOffers
+                  ? 'Kayıtlı teklifler okunamadı.'
+                  : 'Şirket fiyatları okunamadı. Kayıtlar değiştirilmedi.'}
+              </p>
+              <Button variant="outline" disabled={locked || eventBlocked} onClick={read.reload}>
+                Fiyatları yeniden yükle
+              </Button>
+              {cursor && (
+                <Button
+                  variant="outline"
+                  disabled={locked || eventBlocked}
+                  onClick={() => setCursor(null)}
+                >
+                  İlk sayfaya dön
+                </Button>
+              )}
+            </div>
+          )}
+          {error && (
+            <p role="alert" tabIndex={-1} ref={errorRef} className="customer-error">
+              {error}
+            </p>
+          )}
+          {pending && (
+            <div className="policy-lifecycle-summary">
+              <p>Fiyat kaydı doğrulanana kadar bilgiler korunuyor.</p>
+              <Button disabled={busy} onClick={() => void verify(pending)}>
+                {pending.result ? 'Kayıtlı fiyatı doğrula' : 'Aynı fiyat kaydını tekrar kontrol et'}
+              </Button>
+            </div>
+          )}
+          {busy && <p role="status">Fiyat kaydı kontrol ediliyor…</p>}
+          {page.success && (
+            <div ref={listRegion} hidden={panelOpen}>
+              {!recordedOffers && (
+                <div className="customer-form-actions">
+                  {!draft && page.data.canManage && (
+                    <Button
+                      disabled={locked || eventBlocked || !canOperate()}
+                      data-price-action="new"
+                      onClick={(event) => {
+                        rememberAction(event.currentTarget);
+                        open(null);
+                      }}
+                    >
+                      Fiyat gir
+                    </Button>
+                  )}
+                  <Button
+                    variant="outline"
+                    disabled={!!draft || locked || eventBlocked}
+                    onClick={read.reload}
+                  >
+                    Fiyatları yenile
+                  </Button>
+                </div>
+              )}
+              {quickEntry && writable && (
+                <details className="sales-price-extra-actions">
+                  <summary>Diğer teklif işlemleri</summary>
+                  <Button
+                    variant="outline"
+                    disabled={locked || eventBlocked || quickBlocked || !canOperate()}
+                    data-price-action="new"
+                    onClick={(event) => {
+                      rememberAction(event.currentTarget);
+                      open(null);
+                    }}
+                  >
+                    Ayrıntılı teklif kaydı
+                  </Button>
+                </details>
+              )}
+              {!page.data.items.length && (
+                <p>
+                  {recordedOffers ? 'Henüz teklif kaydı yok.' : 'Henüz şirket fiyatı girilmedi.'}
+                </p>
+              )}
+              {!!page.data.items.length && (
+                <div
+                  className="sales-price-table-wrap"
+                  role="region"
+                  aria-labelledby={tableId}
+                  tabIndex={0}
+                >
+                  <table className="sales-price-table" role="table">
+                    <caption className="sr-only">Sigorta şirketlerinin kayıtlı fiyatları</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Sigorta şirketi</th>
+                        <th scope="col">Fiyat</th>
+                        <th scope="col">Bilgi</th>
+                        <th scope="col">İşlem</th>
+                      </tr>
+                    </thead>
+                    <tbody role="rowgroup">
+                      {page.data.items.map((row) => (
+                        <tr
+                          role="row"
+                          key={
+                            row.source === 'PRICE_REVISION'
+                              ? `price:${row.priceId}`
+                              : `quote:${row.quoteId}`
+                          }
+                        >
+                          <th scope="row" role="rowheader">
+                            <strong>{row.insurerName}</strong>
+                            <span className="sales-price-source">
+                              {row.source === 'PRICE_REVISION' ? 'Fiyat kaydı' : 'Kayıtlı teklif'}
+                            </span>
+                          </th>
+                          <td role="cell" data-label="Fiyat" className="sales-price-value">
+                            <strong className="sales-price-amount">
+                              {formatMoneyMinor(row.amountMinor, row.currency)}
+                            </strong>
+                          </td>
+                          <td
+                            role="cell"
+                            data-label="Durum ve koşullar"
+                            className="sales-price-information"
+                          >
+                            {row.source === 'QUOTE_VERSION' ? (
+                              <span
+                                className="record-status"
+                                data-tone={
+                                  row.quoteStatus === 'ACCEPTED'
+                                    ? 'success'
+                                    : row.quoteStatus === 'REJECTED'
+                                      ? 'danger'
+                                      : undefined
+                                }
+                              >
+                                {quoteStatus[row.quoteStatus]}
+                              </span>
+                            ) : (
+                              <>
+                                <span
+                                  className="record-status"
+                                  data-tone={
+                                    row.eventState === 'CUSTOMER_ACCEPTED'
+                                      ? 'success'
+                                      : row.eventState === 'ACCEPTANCE_REVOKED'
+                                        ? 'waiting'
+                                        : undefined
+                                  }
+                                >
+                                  {row.eventState && row.eventState !== 'NOT_SHARED'
+                                    ? salesPriceEventLabels[row.eventState]
+                                    : 'Kaydedildi'}
+                                </span>
+                                <small className="sales-price-source">
+                                  Fiyat kaydı: {when(row.createdAt)}
+                                </small>
+                              </>
+                            )}
+                            {row.termsNote && <p>{row.termsNote}</p>}
+                            {row.source === 'PRICE_REVISION' && row.offeredPeriod && (
+                              <p>
+                                {date(row.offeredPeriod.startDate)} –{' '}
+                                {date(row.offeredPeriod.endDate)}
+                              </p>
+                            )}
+                          </td>
+                          <td role="cell" data-label="İşlem" className="sales-price-controls">
+                            <div className="sales-price-actions">
+                              {row.source === 'PRICE_REVISION' ? (
+                                <>
+                                  {page.data.canManage && (
+                                    <Button
+                                      variant="outline"
+                                      disabled={
+                                        !!draft ||
+                                        locked ||
+                                        eventBlocked ||
+                                        quickBlocked ||
+                                        !canOperate()
+                                      }
+                                      data-price-action={row.priceId + ':edit'}
+                                      onClick={(event) => {
+                                        rememberAction(event.currentTarget);
+                                        open(row);
+                                      }}
+                                    >
+                                      Fiyatı güncelle
+                                    </Button>
+                                  )}
+                                  <Button
+                                    variant="outline"
+                                    disabled={locked || eventBlocked}
+                                    data-price-action={row.priceId + ':history'}
+                                    onClick={(event) => {
+                                      rememberAction(event.currentTarget);
+                                      setHistory(row);
+                                    }}
+                                  >
+                                    Fiyat geçmişi
+                                  </Button>
+                                  <details className="sales-price-extra-actions">
+                                    <summary>Diğer işlemler</summary>
+                                    <Button
+                                      variant="outline"
+                                      disabled={!!draft || locked || eventBlocked}
+                                      data-price-action={row.priceId + ':events'}
+                                      onClick={(event) => {
+                                        rememberAction(event.currentTarget);
+                                        setEventPrice(row);
+                                        setHistory(null);
+                                      }}
+                                    >
+                                      Durum kaydı
+                                    </Button>
+                                  </details>
+                                </>
+                              ) : (
+                                <span>Kayıtlı teklifin onay ve poliçe bağlantısı korunur.</span>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {(cursor || page.data.hasMore) && (
+                <div className="customer-form-actions">
+                  <Button
+                    variant="outline"
+                    disabled={!cursor || !!draft || locked || eventBlocked}
+                    onClick={() => setCursor(null)}
+                  >
+                    Fiyatların ilk sayfası
+                  </Button>
+                  <Button
+                    variant="outline"
+                    disabled={!page.data.nextCursor || !!draft || locked || eventBlocked}
+                    onClick={() => setCursor(page.data.nextCursor)}
+                  >
+                    {recordedOffers ? 'Sonraki teklifler' : 'Diğer şirket fiyatları'}
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+          {draft && (
+            <RecordEditorLayout
+              id={formId + '-heading'}
+              title={draft.price ? 'Teklif tutarını düzelt' : 'Teklif tutarı'}
+              titleRef={formHeading}
+              back="Tekliflere dön"
+              onBack={closePriceEditor}
+              locked={locked || eventBlocked}
+              context={
+                <>
+                  <p>{recordName ?? 'Teklif çalışması'}</p>
+                  {draft.price && (
+                    <p>
+                      {draft.price.insurerName} ·{' '}
+                      {formatMoneyMinor(draft.price.amountMinor, draft.price.currency)}
+                    </p>
+                  )}
+                </>
+              }
+            >
+              <form
+                className="customer-edit-form sales-case-form sales-price-form"
+                aria-label={draft.price ? 'Şirket fiyatını güncelle' : 'Fiyat gir'}
+                action={
+                  draft.price
+                    ? `${base}/prices/${encodeURIComponent(draft.price.priceId)}/revisions`
+                    : `${base}/prices`
+                }
+                method="post"
+                onSubmit={submit}
+              >
+                {conflict && (
+                  <div className="policy-lifecycle-summary">
+                    <p>
+                      Başka bir işlem çalışma veya fiyatı değiştirmiş. Girdiğiniz tutar korunuyor.
+                    </p>
+                    <Button
+                      variant="outline"
+                      disabled={locked || eventBlocked}
+                      onClick={() => void refreshDraft()}
+                    >
+                      Taslağı koru, güncel fiyatı kontrol et
+                    </Button>
+                  </div>
+                )}
+                <fieldset disabled={locked || conflict}>
+                  <legend className="sr-only">Fiyat bilgileri</legend>
+                  {priceCompany && !draft.price && (
+                    <p className="sales-price-default">
+                      {priceCompany} · {currencyLabel}
+                    </p>
+                  )}
+                  {!draft.price && (
+                    <>
+                      {catalogs.loading && <p role="status">Sigorta şirketleri yükleniyor…</p>}
+                      {catalogs.error && (
+                        <p role="alert">
+                          Şirketler okunamadı.{' '}
+                          <Button variant="outline" onClick={catalogs.reload}>
+                            Şirketleri yeniden yükle
+                          </Button>
+                        </p>
+                      )}
+                      {!defaultInsurer && !catalogs.loading && insurerField}
+                    </>
+                  )}
+                  <div className="sales-price-amount-field">
+                    <label htmlFor={formId + '-amount'}>Fiyat (zorunlu)</label>
+                    <input
+                      id={formId + '-amount'}
+                      name="amount"
+                      type="text"
+                      inputMode="decimal"
+                      required
+                      maxLength={24}
+                      value={amount}
+                      aria-describedby={formId + '-hint'}
+                      onChange={(e) => {
+                        setAmount(e.target.value);
+                        setError('');
+                      }}
+                    />
+                    <small id={formId + '-hint'}>Örnek: 12.500,50</small>
+                  </div>
+                  <details>
+                    <summary>Fiyat ayrıntıları</summary>
+                    {!draft.price && defaultInsurer && insurerField}
+                    <label htmlFor={formId + '-currency'}>Para birimi</label>
+                    <select
+                      id={formId + '-currency'}
+                      name="currency"
+                      required
+                      value={currency}
+                      onChange={(e) => setCurrency(e.target.value)}
+                    >
+                      {[...new Set(['TRY', 'USD', 'EUR', currency])].map((c) => (
+                        <option key={c} value={c}>
+                          {c === 'TRY' ? 'TL' : c}
+                        </option>
+                      ))}
+                    </select>
+                    <label htmlFor={formId + '-terms'}>Kısa koşul notu</label>
+                    <textarea
+                      id={formId + '-terms'}
+                      name="termsNote"
+                      maxLength={1000}
+                      rows={3}
+                      value={terms}
+                      onChange={(e) => setTerms(e.target.value)}
+                    />
+                    <div className="sales-price-money-fields">
+                      <div>
+                        <label htmlFor={formId + '-start'}>Teklif dönemi başlangıcı</label>
+                        <input
+                          id={formId + '-start'}
+                          name="startDate"
+                          type="date"
+                          value={start}
+                          onChange={(e) => setStart(e.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor={formId + '-end'}>Teklif dönemi bitişi</label>
+                        <input
+                          id={formId + '-end'}
+                          name="endDate"
+                          type="date"
+                          value={end}
+                          onChange={(e) => setEnd(e.target.value)}
+                        />
+                      </div>
+                    </div>
+                    <small>
+                      Yalnız şirket teklifinde farklı bir dönem belirtilmişse iki tarihi birlikte
+                      girin.
+                    </small>
+                  </details>
+                </fieldset>
+                <div className="customer-form-actions record-editor-actions">
+                  <Button type="submit" disabled={locked || conflict || (!draft.price && !insurer)}>
+                    Fiyatı kaydet
+                  </Button>
+                  <Button
+                    variant="outline"
+                    disabled={locked || eventBlocked}
+                    onClick={closePriceEditor}
+                  >
+                    Vazgeç
+                  </Button>
+                </div>
+              </form>
+            </RecordEditorLayout>
+          )}
+          {eventPrice && (
+            <SalesPriceEventsPanel
+              key={eventPrice.revisionId}
+              caseId={caseId}
+              price={eventPrice}
+              canWrite={page.success && page.data.canManage}
+              canOperate={() => !draft && !locked && !quickBlocked && canOperate()}
+              onRisk={setEventRisk}
+              onChanged={() => {
+                onRisk?.({ dirty: false, unresolved: false });
+                read.reload();
+                onChanged?.();
+              }}
+              onClose={() => setEventPrice(null)}
+            />
+          )}
+          {history && (
+            <History
+              key={history.priceId}
+              caseId={caseId}
+              price={history}
+              onClose={() => setHistory(null)}
+            />
+          )}
+        </CardContent>
+      </Card>
+    </>
   );
 }

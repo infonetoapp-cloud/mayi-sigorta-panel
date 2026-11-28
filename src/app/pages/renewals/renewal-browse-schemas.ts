@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { renewalStateLabels } from '../../../shared/renewal-browsing';
 import type { RenewalStateCode } from '../../../shared/types';
+import { renewalFollowupContextFor } from '../today-work/task-queue-read-schema';
+import type { InteractionHistory } from '../today-work/interaction-model';
 
 const text = z.string().min(1);
 const version = z.number().int().positive();
@@ -62,4 +64,45 @@ export function renewalDetailFor(id: string) {
           record.policy.status === 'ACTIVE' &&
           !['WON', 'LOST', 'VOIDED'].includes(record.state))),
   );
+}
+
+const interactionHistory = z.object({
+  interactions: z.array(
+    z.object({
+      id: text,
+      outcome: nullableText.optional(),
+      channel: nullableText.optional(),
+      occurred_at: nullableText.optional(),
+      note: nullableText.optional(),
+      author_name: nullableText.optional(),
+      company_contact_id: nullableText.optional(),
+      company_contact_name: nullableText.optional(),
+    }),
+  ),
+  lastContactAt: nullableText,
+  lastAttemptAt: nullableText,
+  customerType: z.enum(['INDIVIDUAL', 'COMPANY']),
+  companyContacts: z.array(
+    z.object({
+      id: text,
+      displayName: z.string(),
+      role: nullableText,
+      isPrimary: z.boolean().optional(),
+    }),
+  ),
+}) satisfies z.ZodType<InteractionHistory>;
+
+export function renewalConversationFor(id: string) {
+  return z.object({
+    renewal: renewalDetailFor(id),
+    branches: z
+      .object({
+        available: z.boolean(),
+        types: z.array(z.object({ label: z.string(), count: z.number().int().nonnegative() })),
+      })
+      .nullable(),
+    followup: renewalFollowupContextFor(id),
+    followupUnavailable: z.boolean(),
+    history: interactionHistory.nullable(),
+  });
 }

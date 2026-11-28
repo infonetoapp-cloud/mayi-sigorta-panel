@@ -4,55 +4,18 @@ import { ChevronUp, KeyRound, LogOut, ShieldCheck, UserRound } from 'lucide-reac
 import type { AuthSessionDto } from '../../AuthShell';
 import { Button } from '../ui/button';
 
-export function MobileAccountActions({
-  busy,
-  onReauth,
-  onLogout,
-  onClose,
-}: {
-  busy: boolean;
-  onReauth: () => void;
-  onLogout: () => void;
-  onClose: () => void;
-}) {
-  return (
-    <section className="sidebar-account" aria-label="Hesap işlemleri">
-      <p className="sidebar-section-label">HESAP</p>
-      <Link className="sidebar-link" to="/account/password" onClick={onClose}>
-        <KeyRound size={19} aria-hidden="true" /> Şifremi değiştir
-      </Link>
-      <Button
-        variant="ghost"
-        className="sidebar-link"
-        onClick={() => {
-          onReauth();
-          onClose();
-        }}
-      >
-        <ShieldCheck size={19} aria-hidden="true" /> Şifremi doğrula
-      </Button>
-      <Button
-        variant="ghost"
-        className="sidebar-link sidebar-account-logout"
-        disabled={busy}
-        onClick={onLogout}
-      >
-        <LogOut size={19} aria-hidden="true" /> Çıkış Yap
-      </Button>
-    </section>
-  );
-}
-
 export function AccountMenu({
   session,
   busy,
   onReauth,
   onLogout,
+  onNavigate,
 }: {
   session: AuthSessionDto;
   busy: boolean;
   onReauth: () => void;
   onLogout: () => void;
+  onNavigate?: () => void;
 }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -133,6 +96,7 @@ export function AccountMenu({
         variant="ghost"
         className="account-menu-trigger"
         aria-label="Hesap menüsü"
+        title={session.isOwner ? 'Hesabım · Acente sahibi' : 'Hesabım · Çalışan'}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={id}
@@ -185,7 +149,11 @@ export function AccountMenu({
             if ((event.target as Element).closest('a,button')) close();
           }}
         >
-          <Link to="/account/password" role={nativeFocusgroup ? undefined : 'menuitem'}>
+          <Link
+            to="/account/password"
+            onClick={onNavigate}
+            role={nativeFocusgroup ? undefined : 'menuitem'}
+          >
             <KeyRound size={16} aria-hidden="true" />
             Şifremi değiştir
           </Link>

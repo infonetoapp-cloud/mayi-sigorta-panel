@@ -3,9 +3,10 @@ import { matchPath, useLocation, useNavigationType } from 'react-router';
 import type { AuthSessionDto } from '../../AuthShell';
 import { Sidebar } from './Sidebar';
 import { Header } from './Header';
-import { AccountMenu, MobileAccountActions } from './AccountMenu';
+import { AccountMenu } from './AccountMenu';
 import { PageContainer } from './PageContainer';
-import { navigation } from './navigation';
+import { navigation, workspaceSection } from './navigation';
+import { scrollWorkspace } from './workspace-scroll';
 export function AppShell({
   session,
   busy,
@@ -26,10 +27,16 @@ export function AppShell({
   const mainRef = useRef<HTMLElement>(null);
   const location = useLocation();
   const navigationType = useNavigationType();
+  const currentSection = workspaceSection(location.pathname, location.state?.fromOverview === true);
+  const sectionLabel = navigation.find((item) => item.path === currentSection)?.label;
+  const closeDrawer = () => {
+    setMobileOpen(false);
+    toggleRef.current?.focus();
+  };
   const focusPage = useEffectEvent(() => {
     mainRef.current?.focus({ preventScroll: true });
     if (navigationType !== 'POP') {
-      document.scrollingElement?.scrollTo({ top: 0, behavior: 'instant' });
+      scrollWorkspace(0);
     }
   });
   useEffect(() => {
@@ -46,10 +53,12 @@ export function AppShell({
       ['/customers/*', 'Müşteri çalışma alanı'],
       ['/policies/:id/*', 'Poliçe çalışma alanı'],
       ['/renewals/:id', 'Yenileme detayı'],
-      ['/today-work/*', 'Bugünkü İşler'],
+      ['/today-work/*', 'Takip kuyruğu'],
       ['/tasks/:taskId', 'Görev detayı'],
       ['/sales-cases/:caseId', 'Teklif çalışması'],
       ['/account/password', 'Şifremi değiştir'],
+      ['/ops/readiness', 'İşletim durumu'],
+      ['/workload', 'İş yükü özeti'],
     ] as const;
     const title =
       navigation.find((item) => item.path === pathname)?.label ??
@@ -60,13 +69,19 @@ export function AppShell({
   }, [location.pathname]);
   useEffect(() => {
     if (!mobileOpen) return;
+    const mobile = typeof matchMedia === 'function' ? matchMedia('(max-width: 900px)') : undefined;
+    const resize = () => {
+      if (mobile && !mobile.matches) setMobileOpen(false);
+    };
+    mobile?.addEventListener('change', resize);
     sidebarRef.current?.querySelector('a')?.focus();
     const close = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
       if (event.key === 'Escape') {
         setMobileOpen(false);
         toggleRef.current?.focus();
       }
-      if (event.key === 'Tab' && matchMedia('(max-width: 900px)').matches) {
+      if (event.key === 'Tab' && mobile?.matches) {
         const controls = Array.from(
           sidebarRef.current?.querySelectorAll<HTMLElement>('a[href], button:not(:disabled)') ?? [],
         ).filter((el) => el.getClientRects().length > 0);
@@ -82,26 +97,34 @@ export function AppShell({
       }
     };
     document.addEventListener('keydown', close);
-    return () => document.removeEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('keydown', close);
+      mobile?.removeEventListener('change', resize);
+    };
   }, [mobileOpen]);
   return (
-    <div className="app-shell" data-collapsed={collapsed}>
+    <div className="app-shell" data-collapsed={collapsed} data-mobile-open={mobileOpen}>
       <a href="#main-content" className="skip-link">
         İçeriğe geç
       </a>
+      {mobileOpen && <div className="sidebar-scrim" aria-hidden="true" onClick={closeDrawer} />}
       <Sidebar
         owner={session.isOwner}
         collapsed={collapsed}
         mobileOpen={mobileOpen}
         sidebarRef={sidebarRef}
         onCollapse={() => setCollapsed((value) => !value)}
-        onClose={() => setMobileOpen(false)}
-        mobileAccountActions={
-          <MobileAccountActions
+        onClose={closeDrawer}
+        account={
+          <AccountMenu
+            session={session}
             busy={busy}
-            onReauth={onReauth}
+            onReauth={() => {
+              setMobileOpen(false);
+              onReauth();
+            }}
             onLogout={onLogout}
-            onClose={() => setMobileOpen(false)}
+            onNavigate={() => setMobileOpen(false)}
           />
         }
       />
@@ -110,13 +133,14 @@ export function AppShell({
           mobileOpen={mobileOpen}
           toggleRef={toggleRef}
           onToggle={() => setMobileOpen((value) => !value)}
+          section={
+            location.pathname === '/account/password' ? 'Hesabım' : (sectionLabel ?? 'Panel')
+          }
         />
         <main id="main-content" ref={mainRef} tabIndex={-1} className="app-main">
           <PageContainer>{children}</PageContainer>
         </main>
-        <footer className="app-footer">Mayı Sigorta · Birlikte, güvenle.</footer>
       </div>
-      <AccountMenu session={session} busy={busy} onReauth={onReauth} onLogout={onLogout} />
     </div>
   );
 }
