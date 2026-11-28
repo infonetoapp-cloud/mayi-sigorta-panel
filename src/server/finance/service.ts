@@ -123,14 +123,13 @@ export async function listFinance(
     g = gate(ctx);
   const where = [g.sql],
     params: unknown[] = [...g.params];
-  if (q.view === 'OPEN') where.push(`r.status='ACTIVE' AND r.amount_minor>${collected}`);
-  if (q.view === 'COLLECTED') where.push(`r.status='ACTIVE' AND r.amount_minor=${collected}`);
+  const balanceFilters = (amount: string) => [
+    ...(q.view === 'OPEN' || q.due === 'OVERDUE' ? [`r.amount_minor>${amount}`] : []),
+    ...(q.view === 'COLLECTED' ? [`r.amount_minor=${amount}`] : []),
+  ];
+  if (q.view !== 'ALL' || q.due === 'OVERDUE') where.push("r.status='ACTIVE'");
   if (q.due !== 'ALL') {
-    where.push(
-      q.due === 'OVERDUE'
-        ? `r.status='ACTIVE' AND r.amount_minor>${collected} AND r.due_date<?`
-        : 'r.due_date=?',
-    );
+    where.push(q.due === 'OVERDUE' ? 'r.due_date<?' : 'r.due_date=?');
     params.push(today);
   }
   if (q.policyId) {
@@ -159,6 +158,7 @@ export async function listFinance(
   });
   const totalWhere = where.join(' AND '),
     totalParams = [...params];
+  where.push(...balanceFilters(collected));
   if (q.cursor) {
     try {
       const c = z
@@ -177,6 +177,7 @@ export async function listFinance(
       throw new FinanceError(400, 'CURSOR_INVALID');
     }
   }
+  const totalsBalanceFilters = balanceFilters('r.paid_minor');
   const [page, totals] = await db.batch([
     db
       .prepare(
@@ -185,7 +186,18 @@ export async function listFinance(
       .bind(...params, q.limit + 1),
     db
       .prepare(
-        `SELECT r.currency,sum(CASE WHEN r.status='ACTIVE' THEN r.amount_minor ELSE 0 END) AS amountMinor,sum(CASE WHEN r.status='ACTIVE' THEN ${collected} ELSE 0 END) AS collectedMinor,sum(CASE WHEN r.status='ACTIVE' THEN r.amount_minor-${collected} ELSE 0 END) AS remainingMinor FROM finance_receivables r ${joins} WHERE ${totalWhere} GROUP BY r.currency`,
+        `WITH balances AS MATERIALIZED (
+          SELECT r.currency,r.amount_minor,r.status,
+            CASE WHEN r.status='ACTIVE' THEN ${collected} ELSE 0 END AS paid_minor
+          FROM finance_receivables r ${joins} WHERE ${totalWhere}
+        )
+        SELECT r.currency,
+          sum(CASE WHEN r.status='ACTIVE' THEN r.amount_minor ELSE 0 END) AS amountMinor,
+          sum(r.paid_minor) AS collectedMinor,
+          sum(CASE WHEN r.status='ACTIVE' THEN r.amount_minor-r.paid_minor ELSE 0 END) AS remainingMinor
+        FROM balances r
+        ${totalsBalanceFilters.length ? `WHERE ${totalsBalanceFilters.join(' AND ')}` : ''}
+        GROUP BY r.currency`,
       )
       .bind(...totalParams),
   ]);
