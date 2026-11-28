@@ -193,7 +193,7 @@
   background: var(--card);
   color: var(--selected-text);
 }
-.employee-workspace[data-detail='true'] :is(.today-toolbar, .today-statistics)[hidden] {
+.employee-workspace[data-detail='true'] .today-toolbar[hidden] {
   display: none;
 }
 .employee-workspace[data-detail='true'] .today-overview {
@@ -668,10 +668,6 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
   gap: 0.5rem;
-}
-.crm-workspace.employee-workspace .today-statistics {
-  position: static;
-  margin-top: 0.5rem;
 }
 @media (max-width: 1100px) {
   .page-container:has(> .employee-workspace) {

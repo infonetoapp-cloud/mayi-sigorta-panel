@@ -89,6 +89,7 @@ export function useTaskQueue(owner: boolean, bookmark?: WorkBookmark) {
             restoreTask = exact.taskId;
             restored = {
               ...raw,
+              sharedTaskId: context.sharedTaskId,
               ...(queue === 'UNASSIGNED'
                 ? {
                     unassignedItems: [
@@ -149,6 +150,7 @@ export function useTaskQueue(owner: boolean, bookmark?: WorkBookmark) {
             else
               data = {
                 ...fresh,
+                sharedTaskId: prior.sharedTaskId,
                 items: [
                   ...prior.items,
                   ...fresh.items.filter(
@@ -336,12 +338,24 @@ export function useTaskQueue(owner: boolean, bookmark?: WorkBookmark) {
         apply() {
           if (signal.aborted || request !== generation.current) return;
           cancel();
-          pages.current.clear();
+          if (!currentPage.sharedTaskId) pages.current.clear();
           for (const item of [...currentPage.items, ...currentPage.unassignedItems])
             pages.current.set(item.taskId, readUrl);
-          setState({
+          setState((previous) => ({
             data: {
               ...currentPage,
+              ...(currentPage.sharedTaskId && previous.data
+                ? {
+                    items: [
+                      ...previous.data.items.filter(
+                        (item) => item.taskId !== currentPage.sharedTaskId,
+                      ),
+                      ...currentPage.items,
+                    ],
+                    nextCursor: previous.data.nextCursor,
+                    hasMore: previous.data.hasMore,
+                  }
+                : {}),
               canSeeUnassigned: owner && currentPage.canSeeUnassigned,
               canSeeReassignment: owner && !!currentPage.canSeeReassignment,
               unassignedItems:
@@ -350,7 +364,7 @@ export function useTaskQueue(owner: boolean, bookmark?: WorkBookmark) {
             authority: authority + 1,
             failures: {},
             loading: null,
-          });
+          }));
           setCapabilities({
             unassigned: owner && currentPage.canSeeUnassigned,
             reassignment: owner && !!currentPage.canSeeReassignment,

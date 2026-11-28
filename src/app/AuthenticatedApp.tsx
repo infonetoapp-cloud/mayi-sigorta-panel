@@ -8,7 +8,6 @@ import { PageHeader, WorkspaceFeedback } from './components/layout/PageContainer
 import { navigation } from './components/layout/navigation';
 import { BackLink } from './components/layout/BackLink';
 import { Button } from './components/ui/button';
-import { TaskStatisticsPanel } from './components/TaskStatisticsPanel';
 import { WorkNavigationProvider } from './pages/today-work/work-navigation';
 import { CustomerListContextProvider } from './pages/customers/customer-list-context';
 import { workspacePageImports } from './workspace-page-imports';
@@ -172,7 +171,7 @@ export function AuthenticatedApp({
               element={
                 <PageBoundary resetKey="renewals">
                   <Suspense fallback={<p role="status">Sayfa yükleniyor…</p>}>
-                    <RenewalListPage />
+                    <RenewalListPage owner={session.isOwner} />
                   </Suspense>
                 </PageBoundary>
               }
@@ -248,7 +247,7 @@ export function AuthenticatedApp({
               { path: '/policies/legacy', page: <PolicyLegacyPage /> },
               { path: '/policies/new', page: <PolicyFormPage /> },
               { path: '/policies/:policyId/edit', page: <PolicyFormPage /> },
-              { path: '/policies/:policyId', page: <PolicyDetailPage /> },
+              { path: '/policies/:policyId', page: <PolicyDetailPage owner={session.isOwner} /> },
             ].map(({ path, page }) => (
               <Route
                 key={path}
@@ -309,20 +308,7 @@ export function AuthenticatedApp({
               path="/account/password"
               element={<PasswordPage renderPassword={renderPassword} />}
             />
-            <Route
-              path="/workload"
-              element={
-                session.isOwner ? (
-                  <>
-                    <BackLink to="/">Genel Bakış’a dön</BackLink>
-                    <PageHeader title="İş yükü özeti" />
-                    <TaskStatisticsPanel refreshKey={0} standalone />
-                  </>
-                ) : (
-                  <DeniedPage />
-                )
-              }
-            />
+            <Route path="/workload" element={<Navigate to="/" replace />} />
             <Route
               path="*"
               element={

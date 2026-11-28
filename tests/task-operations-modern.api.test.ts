@@ -261,7 +261,7 @@ it('supports server-null assignment and rejects suspended/inactive targets until
     }
   }
 });
-it('denies member directory/assignment, other private work and cross-agency commands without evidence', async () => {
+it('denies reassignment by colleagues and denies cross-agency changes', async () => {
   const t = await seed('tc-ayse');
   for (const actor of ['tc-ahmet', 'tc-foreign']) {
     const before = await snapshot();
@@ -271,9 +271,19 @@ it('denies member directory/assignment, other private work and cross-agency comm
     expect([403, 404]).toContain(
       (await post(path(t, 'assign'), assign(t, 'membership-tc-ahmet'), actor)).status,
     );
-    expect([403, 404]).toContain((await post(path(t), complete(t), actor)).status);
     expect(await snapshot()).toBe(before);
   }
+  const before = await snapshot();
+  expect([403, 404]).toContain((await post(path(t), complete(t), 'tc-foreign')).status);
+  expect(await snapshot()).toBe(before);
+
+  const result = await post(path(t), complete(t), 'tc-ahmet');
+  expect(result.status, await result.clone().text()).toBe(200);
+  const { replacementTaskId } = await data<{ replacementTaskId: string }>(result);
+  const own = await f.request('/api/tasks/today', 'GET', cookies['tc-ayse']);
+  const colleague = await f.request('/api/tasks/today', 'GET', cookies['tc-ahmet']);
+  expect(await own.text()).toContain(replacementTaskId);
+  expect(await colleague.text()).not.toContain(replacementTaskId);
 });
 it('denies HEALTH without explicit grant and revoked permissions/session under live authorization', async () => {
   const t = await seed();

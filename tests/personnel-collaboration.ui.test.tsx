@@ -61,7 +61,7 @@ it('defaults to full worker grants and keeps an editable restricted draft', asyn
     grants: createFullPersonnelGrants(),
   });
 });
-it('preserves existing grants until explicit draft transition and secure confirmation', async () => {
+it('keeps shared customer visibility fixed while other permissions remain a draft', async () => {
   const fetcher = vi.fn(
     async () =>
       new Response(
@@ -76,7 +76,7 @@ it('preserves existing grants until explicit draft transition and secure confirm
                 type: 'MEMBER',
                 status: 'ACTIVE',
                 version: 2,
-                grants: [{ permission_code: 'customer.read', scope: 'ASSIGNED' }],
+                grants: [{ permission_code: 'customer.read', scope: 'AGENCY' }],
               },
             ],
             nextCursor: null,
@@ -88,16 +88,17 @@ it('preserves existing grants until explicit draft transition and secure confirm
   vi.stubGlobal('fetch', fetcher);
   render(<PersonnelPanel />);
   fireEvent.click(await screen.findByRole('button', { name: 'İzinleri düzenle' }));
-  expect(
-    (screen.getByLabelText('Müşteri Görüntüleme kapsamı') as unknown as HTMLSelectElement).value,
-  ).toBe('ASSIGNED');
+  const customerRead = screen.getByRole('checkbox', {
+    name: 'Müşteri Görüntüleme',
+  }) as HTMLInputElement;
+  expect(customerRead.checked).toBe(true);
+  expect(customerRead.disabled).toBe(true);
+  expect(screen.queryByLabelText('Müşteri Görüntüleme kapsamı')).toBeNull();
   expect(fetcher).toHaveBeenCalledTimes(1);
   fireEvent.click(
     screen.getByRole('button', { name: 'Standart ortak çalışma izinlerini taslağa uygula' }),
   );
-  expect(
-    (screen.getByLabelText('Müşteri Görüntüleme kapsamı') as unknown as HTMLSelectElement).value,
-  ).toBe('AGENCY');
+  expect(customerRead.checked).toBe(true);
   expect(
     (screen.getByLabelText('Görev Görüntüleme kapsamı') as unknown as HTMLSelectElement).value,
   ).toBe('ASSIGNED');
@@ -105,7 +106,8 @@ it('preserves existing grants until explicit draft transition and secure confirm
   fireEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
   fireEvent.click(screen.getByRole('button', { name: 'İzinleri düzenle' }));
   expect(
-    (screen.getByLabelText('Müşteri Görüntüleme kapsamı') as unknown as HTMLSelectElement).value,
-  ).toBe('ASSIGNED');
+    (screen.getByRole('checkbox', { name: 'Müşteri Görüntüleme' }) as HTMLInputElement).disabled,
+  ).toBe(true);
+  expect(screen.queryByLabelText('Görev Görüntüleme kapsamı')).toBeNull();
   expect(fetcher).toHaveBeenCalledTimes(1);
 });

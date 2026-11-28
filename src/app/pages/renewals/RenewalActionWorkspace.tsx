@@ -178,10 +178,7 @@ export function RenewalActionWorkspace({
       {record.loading && <p role="status">İşlem bilgileri yükleniyor…</p>}
       {record.error && (
         <div role="alert">
-          <p>
-            Bu yenilemeyi görüntüleyebilirsiniz; ilgili takip için işlem erişimi doğrulanamadı.
-            Başka çalışanın takibi açılmadı.
-          </p>
+          <p>Bu yenilemenin takip bilgisi alınamadı.</p>
           <Button variant="outline" onClick={record.reload}>
             İşlem erişimini tekrar kontrol et
           </Button>

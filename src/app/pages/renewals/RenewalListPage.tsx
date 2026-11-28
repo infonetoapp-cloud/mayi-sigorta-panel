@@ -10,6 +10,7 @@ import { storedPolicyDate } from '../policies/policy-display';
 import { RenewalStatus } from './RenewalStatus';
 import { renewalBrowsePageSchema } from './renewal-browse-schemas';
 import { renewalWorkAction } from '../today-work/work-presentation';
+import { FollowupQueueButton } from '../today-work/FollowupQueueButton';
 import { renewalStateLabels } from '../../../shared/renewal-browsing';
 import {
   deadlinePresentation,
@@ -17,7 +18,7 @@ import {
   istanbulDay,
   shiftDeadlineDay,
 } from './renewal-deadline';
-export default function RenewalListPage() {
+export default function RenewalListPage({ owner = false }: { owner?: boolean }) {
   const [params, setParams] = useSearchParams();
   const dateErrorId = useId();
   const dateStart = useRef<HTMLInputElement>(null);
@@ -86,13 +87,7 @@ export default function RenewalListPage() {
       <PageHeader
         title="Yenilemeler"
         description="Vadesi yaklaşan poliçeler ve sıradaki işlemler."
-        action={
-          <Button variant="outline" asChild>
-            <Link to="/today-work">
-              Takip kuyruğu <ArrowRight aria-hidden="true" />
-            </Link>
-          </Button>
-        }
+        action={<FollowupQueueButton owner={owner} onOpen={rememberPosition} />}
       />
       {params.get('view') !== 'CLOSED' && (
         <div

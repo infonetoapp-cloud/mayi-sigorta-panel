@@ -1342,6 +1342,7 @@ export function taskRecordResolver(context: ScopeResolutionContext): boolean {
     // Task service sets this only after authorizing every linked customer/policy/renewal read.
     const record = resource as Record<string, unknown>;
     if (record.parentReadAuthorized !== true) return false;
+    if (record.sharedFollowup === true) return record.agencyId === context.agencyId;
     if (record.isCollection === true) return true;
     if (
       context.effectiveScope === 'ASSIGNED' &&
@@ -2955,12 +2956,19 @@ async function evaluate(
   }
 
   // 8. Yetki ve Kapsam Değerlendirmesi (BLOCKER-1 & IMPORTANT-1)
-  // Legacy AGENCY grants cannot override task privacy, including composite/export actions.
+  const sharedFollowup =
+    resourceSnapshot?.sharedFollowup === true &&
+    resourceSnapshot.parentReadAuthorized === true &&
+    (request.action === 'task.read' ||
+      request.action === 'task.update' ||
+      request.action === 'task.create');
+  // Team follow-up operations have verified parents. Reports and other workflows keep their scope.
   if (activeMembership.type !== 'OWNER') {
     for (const code of graph.keys()) {
       if (isOwnerOnlyPermission(code)) return deny('OWNER_REQUIRED');
       if (
         (code.startsWith('task.') || code === 'report.operations') &&
+        !sharedFollowup &&
         resourceSnapshot?.isCollection !== true &&
         resourceSnapshot?.taskAssigneeMembershipId !== activeMembership.id
       )

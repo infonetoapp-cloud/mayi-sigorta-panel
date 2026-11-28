@@ -445,10 +445,10 @@ function artifactChange(change: (a: AuthBackupArtifact) => void, rehashRows = fa
   return b;
 }
 
-it('restores current 0041 profile, vehicles, notes and pending generation, resumes exactly once and remains sealed', async () => {
-  expect(source.backup.manifest.schemaVersion).toBe('0041');
-  expect(source.backup.manifest.highestMigration).toBe('0041_renewal_interaction_followups.sql');
-  expect(source.backup.manifest.history).toHaveLength(42);
+it('restores current 0042 profile, vehicles, notes and pending generation, resumes exactly once and remains sealed', async () => {
+  expect(source.backup.manifest.schemaVersion).toBe('0042');
+  expect(source.backup.manifest.highestMigration).toBe('0042_shared_customer_visibility.sql');
+  expect(source.backup.manifest.history).toHaveLength(43);
   const restored = await restoreSyntheticAuthBackup(source.backup);
   try {
     for (const table of [
@@ -1128,7 +1128,7 @@ it('manifest is canonical/deterministic and contains hashes only, not credential
     source.backup.manifestSha256,
   );
   expect(m.history.map((r) => r.name.slice(0, 4))).toEqual(
-    Array.from({ length: 42 }, (_, i) => String(i).padStart(4, '0')),
+    Array.from({ length: 43 }, (_, i) => String(i).padStart(4, '0')),
   );
   expect(JSON.stringify(m)).not.toContain('synthetic-verifier');
   expect(JSON.stringify(m)).not.toContain('a'.repeat(64));

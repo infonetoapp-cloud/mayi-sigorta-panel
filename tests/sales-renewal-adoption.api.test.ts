@@ -194,7 +194,7 @@ it('keeps shared summaries separate from private Task admission and enforces age
   );
   const ownerCase = await adopted(privateSource);
   // Admission above uses renewal-assigned quote access even though the customer belongs to the owner.
-  // Shared reading below has an explicit broader quote.read grant; task.read AGENCY still cannot open another employee's Task.
+  // The dedicated task context also requires access to the shared quote and its renewal.
   await f.db
     .prepare(
       "UPDATE membership_permissions SET scope='AGENCY' WHERE membership_id='membership-adopt-staff' AND permission_code='quote.read'",
@@ -210,7 +210,7 @@ it('keeps shared summaries separate from private Task admission and enforces age
   expect(
     (await f.request(`/api/sales-cases/${ownerCase.caseId}/task`, 'GET', cookies['adopt-staff']))
       .status,
-  ).toBe(404);
+  ).toBe(200);
   expect(
     (await f.request(`/api/sales-cases/${data.caseId}`, 'GET', cookies['adopt-foreign'])).status,
   ).toBe(404);

@@ -28,8 +28,8 @@ async function read(url = path, cookie = f.owner) {
   expect(response.headers.get('cache-control')).toContain('no-store');
   return customerHistoryPage.parse(((await response.json()) as { data: unknown }).data);
 }
-async function post(url: string, body: unknown, key = crypto.randomUUID()) {
-  return f.request(url, 'POST', f.owner, body, await f.csrf(f.owner), {
+async function post(url: string, body: unknown, key = crypto.randomUUID(), cookie = f.owner) {
+  return f.request(url, 'POST', cookie, body, await f.csrf(cookie), {
     'idempotency-key': key,
   });
 }
@@ -206,8 +206,7 @@ it('merges a conversation note before pagination and enforces interaction and he
       outcome: 'CONTACT_CONFIRMED',
       contactName: 'Örnek Temsilci',
       content: 'Tek satırdaki görüşme notu.',
-      followup:
-        cookie === f.owner ? { dueAt, taskId: followup.replacementTaskId, status: 'OPEN' } : null,
+      followup: { dueAt, taskId: followup.replacementTaskId, status: 'OPEN' },
     });
   }
   expect(
@@ -226,22 +225,23 @@ it('merges a conversation note before pagination and enforces interaction and he
   const rootDue = new Date(Date.parse(dueAt) + 3600000).toISOString();
   const rootRescheduleUrl = completeUrl.replace(/complete$/, 'reschedule');
   const reschedule = { ...noPlan, dueAt: rootDue };
+  const notesOnly = (await f.session('history-notes-only')).cookie;
   expect(
     (await post(rootRescheduleUrl, { ...reschedule, dueAt: '2020-01-01T10:00:00.000Z' })).status,
   ).toBe(400);
   const denied = await f.request(
     rootRescheduleUrl,
     'POST',
-    f.member,
+    notesOnly,
     reschedule,
-    await f.csrf(f.member),
+    await f.csrf(notesOnly),
     {
       'idempotency-key': crypto.randomUUID(),
     },
   );
-  expect(denied.status).toBe(404);
+  expect([403, 404]).toContain(denied.status);
   const rescheduleKey = crypto.randomUUID();
-  const moved = await post(rootRescheduleUrl, reschedule, rescheduleKey);
+  const moved = await post(rootRescheduleUrl, reschedule, rescheduleKey, f.member);
   expect(moved.status, await moved.clone().text()).toBe(200);
   const movedData = (await moved.json()) as { data: unknown };
   expect(movedData.data).toMatchObject({
@@ -250,7 +250,9 @@ it('merges a conversation note before pagination and enforces interaction and he
     taskVersion: 2,
     renewalVersion: 1,
   });
-  expect(await (await post(rootRescheduleUrl, reschedule, rescheduleKey)).json()).toMatchObject({
+  expect(
+    await (await post(rootRescheduleUrl, reschedule, rescheduleKey, f.member)).json(),
+  ).toMatchObject({
     replayed: true,
     data: movedData.data,
   });
@@ -377,7 +379,7 @@ it('merges a conversation note before pagination and enforces interaction and he
   expect(
     (await read(url, f.member)).items.find((entry) => entry.id === interactionId),
   ).toMatchObject({
-    followup: null,
+    followup: { planned: { taskId: laterPlan.data.taskId, dueAt: latestDue } },
   });
 
   // Seed a date that has already elapsed by the time the user cancels the open task.
@@ -398,16 +400,16 @@ it('merges a conversation note before pagination and enforces interaction and he
   const deniedCancel = await f.request(
     cancelUrl,
     'POST',
-    f.member,
+    notesOnly,
     cancelInput,
-    await f.csrf(f.member),
+    await f.csrf(notesOnly),
     {
       'idempotency-key': crypto.randomUUID(),
     },
   );
-  expect(deniedCancel.status).toBe(404);
+  expect([403, 404]).toContain(deniedCancel.status);
   const cancelKey = crypto.randomUUID();
-  const cancelled = await post(cancelUrl, cancelInput, cancelKey);
+  const cancelled = await post(cancelUrl, cancelInput, cancelKey, f.member);
   expect(cancelled.status, await cancelled.clone().text()).toBe(200);
   const cancelledResult = (await cancelled.json()) as { data: unknown };
   expect(cancelledResult.data).toMatchObject({
@@ -416,7 +418,7 @@ it('merges a conversation note before pagination and enforces interaction and he
     taskVersion: 3,
     renewalVersion: 1,
   });
-  expect(await (await post(cancelUrl, cancelInput, cancelKey)).json()).toMatchObject({
+  expect(await (await post(cancelUrl, cancelInput, cancelKey, f.member)).json()).toMatchObject({
     data: cancelledResult.data,
     replayed: true,
   });
@@ -454,15 +456,15 @@ it('merges a conversation note before pagination and enforces interaction and he
   const deniedRestore = await f.request(
     restoreUrl,
     'POST',
-    f.member,
+    notesOnly,
     restoreInput,
-    await f.csrf(f.member),
+    await f.csrf(notesOnly),
     { 'idempotency-key': crypto.randomUUID() },
   );
-  expect(deniedRestore.status).toBe(404);
+  expect([403, 404]).toContain(deniedRestore.status);
   expect((await post(restoreUrl, cancelInput)).status).toBe(409);
   const restoreKey = crypto.randomUUID();
-  const restored = await post(restoreUrl, restoreInput, restoreKey);
+  const restored = await post(restoreUrl, restoreInput, restoreKey, f.member);
   expect(restored.status, await restored.clone().text()).toBe(200);
   const { data: restoredData } = (await restored.json()) as { data: unknown };
   expect(restoredData).toMatchObject({
@@ -471,11 +473,11 @@ it('merges a conversation note before pagination and enforces interaction and he
     taskVersion: 4,
     renewalVersion: 1,
   });
-  expect(await (await post(restoreUrl, restoreInput, restoreKey)).json()).toMatchObject({
+  expect(await (await post(restoreUrl, restoreInput, restoreKey, f.member)).json()).toMatchObject({
     data: restoredData,
     replayed: true,
   });
-  expect(await (await post(cancelUrl, cancelInput, cancelKey)).json()).toMatchObject({
+  expect(await (await post(cancelUrl, cancelInput, cancelKey, f.member)).json()).toMatchObject({
     data: cancelledResult.data,
     replayed: true,
   });

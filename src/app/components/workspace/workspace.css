@@ -360,12 +360,6 @@
   background: #fffbeb;
   border-left-color: #d97706;
 }
-.crm-workspace .today-statistics {
-  position: absolute;
-  top: 0;
-  right: 0;
-  margin: 0;
-}
 .crm-record-dialog {
   width: min(48rem, calc(100vw - 2rem));
   max-height: calc(100dvh - 3rem);
@@ -442,9 +436,6 @@
   }
   .crm-workspace .page-heading p {
     display: none;
-  }
-  .crm-workspace .today-statistics {
-    top: 0;
   }
 }
 @media (max-width: 480px) {

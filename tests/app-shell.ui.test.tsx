@@ -70,11 +70,11 @@ it('opens an operational overview with one bounded authorized queue request', as
   expect((await screen.findByRole('link', { name: 'Müşteriler' })).getAttribute('href')).toBe(
     '/customers',
   );
-  expect((await screen.findByRole('link', { name: 'Tüm takipleri aç' })).getAttribute('href')).toBe(
-    '/today-work',
-  );
+  expect(
+    (await screen.findByRole('button', { name: 'Tüm takipleri aç' })).getAttribute('aria-haspopup'),
+  ).toBe('dialog');
   expect(screen.queryByText(/M1-T01|FAIL-CLOSED|INDIVIDUAL|Sistem Temeli/)).toBeNull();
-  await screen.findByText('Görüntülenecek yenileme takibi yok.');
+  await screen.findByText('Size atanmış açık takip yok.');
   expect(fetcher.mock.calls.map((call) => call[0])).toEqual([
     '/api/auth/session',
     '/api/tasks/today?limit=20',
@@ -82,6 +82,26 @@ it('opens an operational overview with one bounded authorized queue request', as
   expect(screen.queryByRole('menuitem', { name: 'Çıkış Yap' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Hesap menüsü' }));
   expect(screen.getByText('staff@demo.invalid')).toBeTruthy();
+});
+it('uses the shared breadcrumb to return home', async () => {
+  window.history.replaceState(null, '', '/today-work');
+  render(<AuthShell />);
+  await screen.findByRole('heading', { name: 'Takip kuyruğu' });
+  const breadcrumb = screen.getByRole('navigation', { name: 'Bulunduğunuz bölüm' });
+  expect(
+    within(breadcrumb).getByRole('link', { name: 'Yenilemeler bölümüne dön' }).getAttribute('href'),
+  ).toBe('/renewals');
+  fireEvent.click(within(breadcrumb).getByRole('link', { name: 'Çalışma alanı' }));
+  await screen.findByRole('heading', { name: 'Genel Bakış' });
+  expect(window.location.pathname).toBe('/');
+});
+it('returns an older workload URL to the overview without requesting statistics', async () => {
+  window.history.replaceState(null, '', '/workload');
+  render(<AuthShell />);
+  await screen.findByRole('heading', { name: 'Genel Bakış' });
+  expect(window.location.pathname).toBe('/');
+  expect(screen.queryByText('İş yükü özeti')).toBeNull();
+  expect(fetcher.mock.calls.every(([url]) => !url.includes('/statistics'))).toBe(true);
 });
 it('shows a recoverable overview failure and retries the same bounded owner queue', async () => {
   owner = true;
@@ -174,7 +194,7 @@ it('surfaces the next authorized upcoming task when there is nothing due today',
     }),
   );
   render(<AuthShell />);
-  const lead = within(await screen.findByRole('region', { name: 'Öncelikli yenilemeler' }));
+  const lead = within(await screen.findByRole('region', { name: 'Bana atanan takipler' }));
   expect(lead.getByText('Yaklaşan')).toBeTruthy();
   expect(lead.getByRole('link', { name: /Görüşmeyi aç/ }).getAttribute('href')).toBe(
     '/today-work?task=later&queue=WORK&work=communication',

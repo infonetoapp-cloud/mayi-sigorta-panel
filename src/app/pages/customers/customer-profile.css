@@ -267,6 +267,9 @@
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
 }
+.customer-edit-dialog[data-wide] {
+  inline-size: min(100%, 42rem);
+}
 
 .customer-edit-dialog[data-compact] {
   inset: auto 0 0;

@@ -138,6 +138,7 @@ function PermissionEditor({
           (owner ? p.classification === 'SENSITIVE' : !isOwnerOnlyPermission(p.code)),
       ).map((p) => {
         const g = grants.find((x) => x.permission_code === p.code);
+        const sharedCustomerRead = p.code === 'customer.read';
         const titleId = `${id}-${p.code}-title`;
         const descriptionId = `${id}-${p.code}-description`;
         const requiredTitles = p.dependencies
@@ -150,7 +151,8 @@ function PermissionEditor({
                 type="checkbox"
                 aria-labelledby={titleId}
                 aria-describedby={descriptionId}
-                checked={!!g}
+                checked={sharedCustomerRead || !!g}
+                disabled={sharedCustomerRead}
                 onChange={(e) =>
                   onChange(
                     e.target.checked
@@ -167,11 +169,13 @@ function PermissionEditor({
               />
               <span id={titleId}>{p.title}</span>
               <small id={descriptionId}>
-                {p.description}
+                {sharedCustomerRead
+                  ? 'Tüm çalışanlar acentedeki müşteri kartlarını görebilir.'
+                  : p.description}
                 {requiredTitles.length > 0 && ` Gerekli izin: ${requiredTitles.join(', ')}.`}
               </small>
             </label>
-            {p.scopeKind === 'RECORD_SCOPED' && g && (
+            {p.scopeKind === 'RECORD_SCOPED' && g && !sharedCustomerRead && (
               <select
                 aria-label={`${p.title} kapsamı`}
                 value={g.scope}

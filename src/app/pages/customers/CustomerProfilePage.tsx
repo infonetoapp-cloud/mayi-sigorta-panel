@@ -514,7 +514,7 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
                     'Takip alınamadı'
                   )
                 ) : (
-                  'Görüntüleyebildiğiniz açık takip yok'
+                  'Açık takip yok'
                 )}
                 {task && (
                   <Button asChild className="customer-profile-task-action">

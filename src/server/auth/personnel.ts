@@ -77,6 +77,14 @@ export const personnelCommandSchema = z.discriminatedUnion('kind', [
     .strict(),
 ]);
 type Command = z.infer<typeof personnelCommandSchema>;
+function sharedCustomerGrants(grants: z.infer<typeof grantsSchema>) {
+  if (grants.some(({ permission_code }) => permission_code === 'customer.read'))
+    return grants.map((grant) =>
+      grant.permission_code === 'customer.read' ? { ...grant, scope: 'AGENCY' as const } : grant,
+    );
+  return [...grants, { permission_code: 'customer.read', scope: 'AGENCY' as const }];
+}
+
 function validateGrants(grants: z.infer<typeof grantsSchema>, type: 'OWNER' | 'MEMBER') {
   const map = new Map(grants.map((g) => [g.permission_code, g]));
   if (map.size !== grants.length)
@@ -212,6 +220,7 @@ async function parseCommand(raw: unknown): Promise<Command> {
   }
   if (command.kind === 'create') {
     command.email = normalizeLoginEmail(command.email);
+    command.grants = sharedCustomerGrants(command.grants);
     validateGrants(command.grants, 'MEMBER');
     if (command.grants.some(({ permission_code }) => isOwnerOnlyPermission(permission_code)))
       throw new AuthHttpError(400, 'INVALID_GRANTS', 'Bu izin yalnız acente sahibine açıktır.');
@@ -224,9 +233,11 @@ async function parseCommand(raw: unknown): Promise<Command> {
       )
         throw new AuthHttpError(400, 'INVALID_GRANTS', 'Tüm yetkiler seçimi güncel değil.');
     }
-  } else if ('grants' in command && command.kind !== 'permissions')
+  } else if ('grants' in command && command.kind !== 'permissions') {
+    if (command.kind === 'demote') command.grants = sharedCustomerGrants(command.grants);
     validateGrants(command.grants, command.kind === 'promote' ? 'OWNER' : 'MEMBER');
-  else if (command.kind === 'transfer') {
+  } else if (command.kind === 'transfer') {
+    command.oldOwnerGrants = sharedCustomerGrants(command.oldOwnerGrants);
     validateGrants(command.oldOwnerGrants, 'MEMBER');
     validateGrants(command.newOwnerGrants, 'OWNER');
   }
@@ -239,6 +250,7 @@ async function validateTargetGrants(db: D1Database, command: Command, agencyId: 
     .bind(command.targetId, agencyId)
     .first<{ type: 'OWNER' | 'MEMBER' }>();
   if (!member) throw new AuthHttpError(409, 'CONFLICT', 'Personel kaydı kullanılamıyor.');
+  if (member.type === 'MEMBER') command.grants = sharedCustomerGrants(command.grants);
   validateGrants(command.grants, member.type);
 }
 const liveOwnerReplayPredicate = `EXISTS(SELECT 1 FROM local_sessions s
@@ -817,6 +829,7 @@ export function registerPersonnelRoutes(
       const command = await parseCommand(raw.data.command);
       const key = commandKey(c);
       const db = c.env.DB;
+      await validateTargetGrants(db, command, row.agency_id);
       const fingerprint = await computePayloadHash({
         action: action(command),
         target: target(command, row),
@@ -825,7 +838,6 @@ export function registerPersonnelRoutes(
       const evidenceHash = await computeEvidenceHash(raw.data.grantEvidenceToken);
       const replay = await replayCompletedCommand(db, row, command, key, fingerprint, evidenceHash);
       if (replay) return authResponse(c, replay);
-      await validateTargetGrants(db, command, row.agency_id);
       const targetRow =
         command.kind === 'create'
           ? null

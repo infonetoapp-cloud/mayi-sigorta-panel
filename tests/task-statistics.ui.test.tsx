@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { TodayWorkPanel } from '../src/app/components/TodayWorkPanel';
 import { TaskStatisticsPanel } from '../src/app/components/TaskStatisticsPanel';
 import type { TaskStatisticsData } from '../src/shared/task-statistics';
 const stats: TaskStatisticsData = {
@@ -33,13 +32,13 @@ function response(data: unknown) {
   return new Response(JSON.stringify({ success: true, data }), { status: 200 });
 }
 function mount() {
-  render(<TodayWorkPanel getCsrfToken={async () => ''} invalidateCsrfToken={() => {}} />);
+  render(<TaskStatisticsPanel refreshKey={0} />);
 }
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
-describe('Operational task statistics in Today Work', () => {
+describe('Task statistics component', () => {
   it('shows only the existing team totals in the daily workspace', async () => {
     vi.stubGlobal(
       'fetch',

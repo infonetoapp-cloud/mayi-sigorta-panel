@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { useLocation } from 'react-router';
 import type { CustomerAssignmentOptionDto, PolicyDetailDto } from '../../../shared/types';
 import { useCustomerResource } from '../customers/customer-resource';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
@@ -7,7 +7,12 @@ import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { policyDate, policyMoney, policyStatusLabel, PolicyReadNotice } from './policy-display';
 import { usePolicyLifecycle } from './use-policy-lifecycle';
-type Props = { policy: PolicyDetailDto; onUpdated: (fresh: PolicyDetailDto) => void };
+import { FollowupQueueButton } from '../today-work/FollowupQueueButton';
+type Props = {
+  policy: PolicyDetailDto;
+  owner?: boolean;
+  onUpdated: (fresh: PolicyDetailDto) => void;
+};
 type Action = ReturnType<typeof usePolicyLifecycle>;
 function Notices({ action }: { action: Action }) {
   return (
@@ -204,8 +209,10 @@ function Assignment({ policy, onUpdated }: Props) {
     </Card>
   );
 }
-function Archive({ policy, onUpdated }: Props) {
+function Archive({ policy, owner = false, onUpdated }: Props) {
   const action = usePolicyLifecycle('archive', policy, onUpdated);
+  const location = useLocation();
+  const [returnedFromQueue] = useState(() => location.state?.followupQueueOpen === true);
   const [reason, setReason] = useState(''),
     [confirmed, setConfirmed] = useState(false),
     [validation, setValidation] = useState('');
@@ -232,10 +239,8 @@ function Archive({ policy, onUpdated }: Props) {
             Açık işleri takip kuyruğunda inceleyin. Yetkiniz yoksa sorumlu kişiden inceleme isteyin.
           </p>
         )}
-        {action.dependencies && (
-          <Button variant="outline" asChild>
-            <Link to="/today-work">Takip kuyruğunu aç</Link>
-          </Button>
+        {(action.dependencies || returnedFromQueue) && (
+          <FollowupQueueButton owner={owner} label="Takip kuyruğunu aç" />
         )}
         {action.archived ? (
           <p>Poliçe arşivlenmiş ve salt okunurdur. Tarihsel sözleşme bilgileri korunur.</p>

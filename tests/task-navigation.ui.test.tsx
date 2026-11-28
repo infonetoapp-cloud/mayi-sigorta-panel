@@ -125,6 +125,32 @@ function revealCustomerDetails() {
     .closest('details')!.open = true;
 }
 
+it('opens a colleague’s shared context without showing it in the personal queue', async () => {
+  const shared = { ...task('shared'), assigneeMembershipId: 'colleague' };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) =>
+      url.includes('/api/tasks/shared/context')
+        ? reply({ ...data, items: [shared], sharedTaskId: shared.taskId })
+        : reply(data),
+    ),
+  );
+  render(
+    <MemoryRouter initialEntries={['/today-work?task=shared&queue=WORK']}>
+      <WorkNavigationProvider>
+        <Routes>
+          <Route path="/today-work" element={<TodayWorkPage owner={false} />} />
+        </Routes>
+      </WorkNavigationProvider>
+    </MemoryRouter>,
+  );
+  await screen.findByRole('heading', { name: 'Müşteri shared' });
+  fireEvent.click(screen.getByRole('button', { name: 'Görev listesine dön' }));
+  const queue = screen.getByLabelText('Görev kuyruğu');
+  expect(within(queue).getByRole('button', { name: /Müşteri a/ })).toBeTruthy();
+  expect(within(queue).queryByRole('button', { name: /Müşteri shared/ })).toBeNull();
+});
+
 it('restores exactly Task A after customer navigation and browser Back', async () => {
   const fetcher = mount();
   fireEvent.click(await screen.findByRole('button', { name: /Müşteri a/ }));

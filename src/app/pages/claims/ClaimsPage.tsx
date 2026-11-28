@@ -8,6 +8,7 @@ import { RecordStatus } from '../../components/ui/record-status';
 import { PageHeader } from '../../components/layout/PageContainer';
 import { RecordPagination, ReturnToRecords } from '../../components/layout/OperationalNavigation';
 import { RecordEditorLayout } from '../../components/layout/RecordEditorLayout';
+import { CustomerEditDialog } from '../../components/CustomerEditDialog';
 import { BackLink } from '../../components/layout/BackLink';
 import { customerManagementReturn } from '../customers/customer-history-navigation';
 import { usePanelReturn } from '../../components/layout/use-panel-return';
@@ -446,7 +447,7 @@ export default function ClaimsPage() {
       list.data ? '/api/catalogs/selectable' : null,
     ),
     selected = params.get('file');
-  const panel = usePanelReturn(creating ? 'new' : selected, url, !!list.data);
+  const panel = usePanelReturn(creating ? 'new' : selected, url, !!list.data, false);
   const qParam = params.get('q') ?? '',
     statusParam = params.get('status') ?? 'ALL',
     fromParam = params.get('from') ?? '',
@@ -510,36 +511,50 @@ export default function ClaimsPage() {
           {message}
         </p>
       )}
-      {creating && (
-        <ClaimCreate
-          key={customerId}
-          policyId={policyId}
-          customerId={customerId}
-          onChoosePolicy={clearPolicyFilter}
-          onRisk={onRisk}
-          onClose={() => {
-            setCreating(false);
-            onRisk({ dirty: false, unresolved: false });
-          }}
-          onDone={(d) => {
-            setMessage('Hasar kaydı oluşturuldu ve geçmiş kontrol edildi.');
-            open(d.claim.id);
-            list.reload();
-          }}
-        />
+      {(creating || selected) && (
+        <CustomerEditDialog
+          wide
+          title={creating ? 'Yeni dosya' : 'Dosya ayrıntıları'}
+          closeLabel="Hasar panelini kapat"
+          onDismiss={locked ? undefined : () => open(null)}
+        >
+          {creating ? (
+            <ClaimCreate
+              key={customerId}
+              policyId={policyId}
+              customerId={customerId}
+              onChoosePolicy={clearPolicyFilter}
+              onRisk={onRisk}
+              onClose={() => {
+                setCreating(false);
+                onRisk({ dirty: false, unresolved: false });
+              }}
+              onDone={(d) => {
+                setMessage('Hasar kaydı oluşturuldu ve geçmiş kontrol edildi.');
+                open(d.claim.id);
+                list.reload();
+              }}
+            />
+          ) : (
+            selected && (
+              <ClaimDetailPanel
+                key={JSON.stringify([selected, customerId, policyId])}
+                id={selected}
+                customerId={customerId}
+                policyId={policyId}
+                onRisk={onRisk}
+                onClose={() => open(null)}
+                onChanged={list.reload}
+              />
+            )
+          )}
+        </CustomerEditDialog>
       )}
-      {selected && !creating && (
-        <ClaimDetailPanel
-          key={JSON.stringify([selected, customerId, policyId])}
-          id={selected}
-          customerId={customerId}
-          policyId={policyId}
-          onRisk={onRisk}
-          onClose={() => open(null)}
-          onChanged={list.reload}
-        />
-      )}
-      <div className="finance-list" hidden={creating || !!selected}>
+      <div
+        className="finance-list"
+        inert={creating || !!selected}
+        aria-hidden={creating || !!selected || undefined}
+      >
         {profileReturn && (
           <BackLink to={profileReturn.to} state={profileReturn.state}>
             Müşteri işlemlerine dön

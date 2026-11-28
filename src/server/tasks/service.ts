@@ -183,12 +183,13 @@ function renewalResource(row: RenewalTaskScopeRow): Record<string, unknown> {
   };
 }
 
-function taskResource(row: RenewalTaskScopeRow): Record<string, unknown> {
+function taskResource(row: RenewalTaskScopeRow, sharedFollowup = false): Record<string, unknown> {
   return {
     ...renewalResource(row),
     taskAssigneeMembershipId: row.task_assignee_membership_id,
     policyAssigneeMembershipId: row.policy_assignee_membership_id,
     parentReadAuthorized: true,
+    sharedFollowup,
   };
 }
 
@@ -396,7 +397,9 @@ async function loadTaskPage(input: {
   } else if (input.canSeeUnassigned && input.queue === 'WORK') {
     where.push('t.assignee_membership_id IS NOT NULL');
   }
-  if (input.active.type !== 'OWNER' || input.taskReadScope === 'ASSIGNED') {
+  // The personal queue stays assigned-only. An explicit task or customer has its own access gates.
+  const sharedFollowup = input.exactTaskId !== undefined || input.customerId !== undefined;
+  if (!sharedFollowup && input.active.type !== 'OWNER') {
     where.push('t.assignee_membership_id=?');
     values.push(input.active.id);
   }
@@ -426,8 +429,10 @@ async function loadTaskPage(input: {
   }
   if (input.planOnly) {
     where.push(renewalPlanSource('t'));
-    if (input.active.type !== 'OWNER')
-      where.push(renewalPlanMemberGrants('t.assignee_membership_id'));
+    if (input.active.type !== 'OWNER') {
+      where.push(renewalPlanMemberGrants('?'));
+      values.push(input.active.id, input.active.id);
+    }
   }
   if (input.customerId !== undefined) {
     where.push('t.customer_id=?');
@@ -716,6 +721,13 @@ export async function listTodayTasks(
 
   return {
     items: workPage.items,
+    // An exact shared context can be opened without adding it to the personal queue.
+    sharedTaskId:
+      active.type === 'MEMBER' &&
+      exactTaskId !== undefined &&
+      workPage.items.some((task) => task.assigneeMembershipId !== active.id)
+        ? exactTaskId
+        : undefined,
     hasMore: workPage.hasMore,
     nextCursor: workPage.nextCursor,
     unassignedItems: unassignedPage.items,
@@ -1063,7 +1075,7 @@ async function authorizeRenewalTaskCompletionSource(
 
   await authorizeTaskParents(db, context, row);
   const parent = renewalResource(row);
-  const task = taskResource(row);
+  const task = taskResource(row, true);
   const renewalRead = await authorize(db, context, 'renewal.read', parent);
   const taskRead = await authorize(db, context, 'task.read', task);
   const taskUpdate = await authorize(db, context, 'task.update', task);
@@ -1121,7 +1133,8 @@ export async function authorizeRenewalTaskReplacementReplay(
   try {
     const replayParent = renewalResource(replacement);
     await authorize(db, context, 'renewal.read', replayParent);
-    const replayTask = taskResource(replacement);
+    await authorizeTaskParents(db, context, replacement);
+    const replayTask = taskResource(replacement, true);
     await authorize(db, context, 'task.read', replayTask);
     const replayCreate = await evaluateAuthorization(db, {
       context,

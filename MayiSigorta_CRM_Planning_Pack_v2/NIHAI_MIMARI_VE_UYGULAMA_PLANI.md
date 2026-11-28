@@ -132,7 +132,7 @@ Kapsamlı izinlerde değerler: `NONE` (yok), `ASSIGNED` (atanmış), `AGENCY` (a
 
 | İzin kodu | Personel | Yetkili Personel | Anlam |
 |---|---:|---:|---|
-| customer.read | T | T | Ortak müşteri kartı |
+| customer.read | T | T | Aktif çalışanlar için zorunlu ortak müşteri kartı erişimi |
 | customer.create | ✓ | ✓ | Yeni müşteri |
 | customer.update | T | T | Ortak temel iletişim/müşteri bilgisi |
 | customer.archive | — | T | Gerekçeli arşivleme |
@@ -142,7 +142,7 @@ Kapsamlı izinlerde değerler: `NONE` (yok), `ASSIGNED` (atanmış), `AGENCY` (a
 | policy.update | T | T | İzin verilen ortak poliçe düzeltmeleri |
 | policy.archive | — | T | Arşivleme; geçmişi silmez |
 | policy.assign | — | T | Poliçe sorumlusu |
-| renewal.read | T | T | Ortak yenileme kaydı; özel Task ayrıntıları hariç |
+| renewal.read | T | T | Ortak yenileme kaydı. Takip bilgisi ayrı görev yetkisiyle açılır |
 | renewal.update | T | T | Açık durum/takip/öncelik |
 | renewal.close_won | T | T | Sonuç poliçesiyle kazanma; bağlı özel Task yetkisi ayrıca gerekir |
 | renewal.close_lost | T | T | Gerekçeli kayıp; bağlı özel Task yetkisi ayrıca gerekir |
@@ -154,9 +154,9 @@ Kapsamlı izinlerde değerler: `NONE` (yok), `ASSIGNED` (atanmış), `AGENCY` (a
 | interaction.read | T | T | Ortak görüşme geçmişi |
 | interaction.create | T | T | Yeni ortak görüşme |
 | interaction.correct | — | T | Gerekçeli düzeltme; eski içerik korunur |
-| task.read | A | A | Yalnız kendi görevleri; AGENCY grant MEMBER gizlilik sınırını aşmaz |
+| task.read | A | A | Kişisel listede kendi görevleri; müşteri ve yenileme bağlamında bağlı takip |
 | task.create | ✓ | ✓ | Erişilebilir kayıt üzerinde/kendine görev |
-| task.update | A | A | Yalnız kendi görevini güncelleme |
+| task.update | A | A | Yetkili müşteri ve yenileme bağlamında ekipçe takip güncelleme |
 | task.assign | — | — | Yalnız OWNER; atanmamış/yeniden-atama dahil |
 | document.read | A | T | Yetkili kaydın doğrulanmış ve yedeklenmiş belgeleri; antivirüs güvenliği iddiası yok |
 | document.upload | A | T | Belge ekleme |
@@ -177,9 +177,9 @@ Yalnız owner işlemleri: personel/izin yönetimi, owner devri, ilk importun pro
 
 ### 4.3 Yetki hesabının kesin kuralları
 
-Ürün sahibinin ortak acente/özel günlük görev kararı: yeni standart çalışanlar regular customer/policy/renewal/quote/interaction read ve olağan edit izinlerini AGENCY snapshot olarak alır. Müşteri/poliçe sorumlusu erişim duvarı değil, sorumluluk ve raporlama alanıdır. Aşağıdaki ASSIGNED kuralları yalnız açıkça korunmuş dar/custom grant'lerin anlamıdır; standart personel için portföy izolasyonu varsayımı değildir. Mevcut hesaplar kendiliğinden genişletilmez: OWNER kişi bazında mevcut izin taslağını inceler, isterse ortak çalışma şablonunu açıkça uygular, gerekçe + mevcut secure grant/CAS/audit akışıyla onaylar. Otomatik production permission migration yoktur.
+Aktif çalışanlar acentedeki her müşteri kartının temel bilgilerini görür. Müşteri sorumlusu bu erişimi değiştirmez. Yeni ve güncellenen çalışan izinlerine customer.read AGENCY kaydedilir. 0042 önceki dar ve eksik müşteri okuma izinlerini aynı kapsama getirir. Yalnız değişen üyeliklerin izin sürümü ilerler. Olağan düzenleme, poliçe, yenileme, teklif ve görüşme izinlerinin standart kapsamı acente genelidir. Bunların özel izinleri, sağlık ve kimlik yetkileri ile acente sınırı geçerlidir.
 
-MEMBER görev mahremiyeti grant'lerden üstte zorunlu sınırdır: eski AGENCY task/report izinleri dahil yalnız kendi atanmış Task kayıtları, listeleri, sayfaları ve kişisel istatistikleri okunur/değiştirilir. OWNER tüm yetkili görevleri ve iş yükünü görür/yönetir; atanmamış işler, task/renewal sorumlusu değiştirme ve yönetim raporları OWNER'a ayrılır. Ortak müşteri/yenileme/teklif/görüşme okuması başka çalışanın task kimliği, vadesi, task sürümü veya iş yükü bilgisini döndürmez. API/direct-ID/replay/atomik komut, sayfalama, sayım ve gelecekteki export/rapor sorguları aynı sınırı uygulamak zorundadır; henüz olmayan rapor/export endpoint'leri bu kararla uygulanmış sayılmaz. Sağlık/kimlik, arşivleme, personel/güvenlik işlemleri ve cross-agency sınırları ayrı kalır.
+Takip kullanımı isteğe bağlıdır. Müşteri kartı açmak bir takip oluşturmaz. Takip ataması, açık kaydın kimin kişisel listesine düşeceğini belirler. Kişisel görev listeleri ve istatistikler çalışan bazında kalır. Yetkili müşteri veya yenileme bağlamındaki belirli takip, görev izni olan ekip üyelerince görülebilir ve takvim işlemleri yapılabilir. Genel takipte tarih değiştirme ve tamamlama, yenileme takibinde ayrıca iptal, geri alma ve mevcut akıştan sonraki takip planlama bu kapsamdadır. İşlemi yapan kişi denetim kaydına yazılır. Güncel rol, bağlı kayıt, sürüm ve yetki kontrolleri atomik yazım ve tekrar okumada geçerlidir. Atanmamış kuyruk yönetimi, sorumlu değiştirme ve yönetim raporları OWNER'a ayrılır. Sonuçlandırma gibi ayrı iş akışlarının yetkileri ve hassas alan kontrolleri geçerlidir.
 
 Görüşme yazarını sunucu authenticated user/membership üzerinden belirler. Okumada yalnız aynı agency'de bağlı user'ın okunabilir adı ile zaman ve içerik paylaşılır; yazarın pasif/askıda olması tarihsel adı gizlemez, email/izin/ham aktör kimliği paylaşılmaz. Yenileme NOTE kayıtları yenilemeye özgüdür; müşteri profilindeki “Yenileme görüşmeleri ve teklifler” bölümünde kaynak poliçesiyle gösterilir, genel müşteri notu diye sunulmaz.
 
@@ -187,7 +187,7 @@ Bağımsız “Müşteri Notları” `customer_notes` tablosunda yalnız custome
 
 Her işlem: doğrulanmış yerel session + aktif identity/User/AgencyMembership/Agency + permission + kayıt kapsamı + hassasiyet kontrolü. `agency_id` ve membership sunucunun kimliğinden gelir. Client'ın rol/email/agency/sorumlu iddiası yetki oluşturmaz.
 
-- ASSIGNED müşteri: sorumlusu kullanıcı olan müşteri. Customer sahipliği, ilgili permission varsa alt poliçe/yenilemeler için kapsam oluşturabilir.
+- ASSIGNED müşteri işlemleri: kapsamı ayrıca daraltılmış yazma ve yönetim izinleri müşteri sorumlusuna bakar. Temel müşteri kartı okuması acente genelidir.
 - ASSIGNED poliçe: poliçe sorumlusu kullanıcı veya müşterinin sorumlusu kullanıcı; ayrıca kullanıcıya atanmış yenilemenin kaynak/sonuç poliçesi görev bağlamında erişilebilir.
 - ASSIGNED yenileme: yenileme sorumlusu kullanıcı veya müşteri sorumlusu kullanıcı. Başka personeldeki görev yalnız müşteri sahibi olduğu için düzenlenemez; task izinleri ayrıca uygulanır.
 - Bir alt işin ataması, şirket müşterisinin tüm portföyünü açmaz. Kullanıcıya yalnız ilgili iş ve iş için gerekli müşteri adı/iletişim özeti verilir. Tam müşteri kartı için customer.read kapsamı gerekir. Aynı müşterinin diğer poliçeleri ayrı değerlendirilir.
@@ -849,6 +849,8 @@ Bilinmeyen personel sayısı başlangıcı durdurmaz: kabul kapasitesi 20 eşzam
 16 Eylül 2026 salt okunur gözlem: Cloudflare zone aktif ve Free Website; Access API `not_enabled`; panel DNS/Worker Custom Domain kaydı ve zone Worker route görülmedi. Bu kurulum tamamlandı anlamına gelmez. Sonraki ajan setup öncesi güncel durumu tekrar okur. Bu dokümanla hiçbir Cloudflare ayarı değiştirilmemiştir.
 
 ## 18. Kararların kapanış kaydı
+
+28 Kasım 2026 — Kullanıcı temel müşteri kartlarının tüm çalışanlara açık olmasını ve tek bir kişiye atanan takibin ekipçe düzenlenebilmesini istedi. Kişisel listeler ve atama yetkisi korunur. Takip açmak ve takibe çalışan atamak müşteri kaydının önkoşulu değildir. 0042 eski müşteri okuma izinlerini uyumlu hale getirir. Canlıya çıkış ayrı onayla yapılır.
 
 22 Kasım 2026 — Dakikalık yenileme için tamamlanmış acenteyi seçimde eleme ve uygunluk tekrar denetimi §7.1'e eklendi. Şema, zamanlama, günlük tarama ve iş limitleri korunur. Yerel aday, canlı aktivasyon için sağlayıcı CPU ve Cron kabulünün yerine geçmez.
 

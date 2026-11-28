@@ -63,9 +63,14 @@ it('returns exact authorized Task A and no unrelated Task B with private no-stor
   expect(body.data.items.map((x) => x.taskId)).toEqual(['nav-task-a']);
   expect(body.data.unassignedItems).toEqual([]);
 });
-it('allows OWNER to read exact A or B but does not expose B to another MEMBER', async () => {
+it('allows a colleague to open the exact task without adding it to their personal list', async () => {
   expect((await f.request('/api/tasks/nav-task-b/context', 'GET', owner)).status).toBe(200);
-  expect((await f.request('/api/tasks/nav-task-b/context', 'GET', member)).status).toBe(404);
+  const shared = await f.request('/api/tasks/nav-task-b/context', 'GET', member);
+  expect(shared.status).toBe(200);
+  expect(await shared.json()).toMatchObject({ data: { sharedTaskId: 'nav-task-b' } });
+  expect(await (await f.request('/api/tasks/today', 'GET', member)).text()).not.toContain(
+    'nav-task-b',
+  );
   expect((await f.request('/api/tasks/missing/context', 'GET', member)).status).toBe(404);
 });
 it('rejects unauthorized queues, duplicate filters, unknown filters and malformed identifiers', async () => {
@@ -94,7 +99,7 @@ it('does not replace completed A with another primary Task or return a closed re
       .run();
   }
 });
-it('revalidates reassignment instead of restoring the previous employee authority', async () => {
+it('keeps the old assignee out of the personal queue after reassignment', async () => {
   await f.db.batch([
     f.db.prepare(
       "UPDATE tasks SET assignee_membership_id='membership-nav-b',version=version+1 WHERE id='nav-task-a'",
@@ -104,7 +109,10 @@ it('revalidates reassignment instead of restoring the previous employee authorit
     ),
   ]);
   try {
-    expect((await f.request('/api/tasks/nav-task-a/context', 'GET', member)).status).toBe(404);
+    expect((await f.request('/api/tasks/nav-task-a/context', 'GET', member)).status).toBe(200);
+    expect(await (await f.request('/api/tasks/today', 'GET', member)).text()).not.toContain(
+      'nav-task-a',
+    );
   } finally {
     await f.db.batch([
       f.db.prepare(

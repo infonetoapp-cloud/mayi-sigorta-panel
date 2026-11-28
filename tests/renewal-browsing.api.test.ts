@@ -105,7 +105,7 @@ it('lists and opens shared renewals with no Task or another employee private Tas
     expect(serialized).not.toMatch(/HIDDEN-PRIVATE|taskId|dueAt|primaryTask|assigneeMembershipId/);
   }
 });
-it('returns the conversation in one bounded read and preserves distinct history, policy and private task scopes', async () => {
+it('returns the shared follow-up without widening history or health access', async () => {
   await f.db
     .prepare(
       `INSERT INTO renewal_interactions(id,agency_id,renewal_id,customer_id,outcome,channel,note,occurred_at,actor_user_id,actor_membership_id)
@@ -123,7 +123,7 @@ it('returns the conversation in one bounded read and preserves distinct history,
     data: {
       renewal: { id: 'browse-r1' },
       branches: { available: true, types: [{ label: 'Kasko' }] },
-      followup: null,
+      followup: { taskId: 'HIDDEN-PRIVATE-TASK', taskVersion: 1, renewalId: 'browse-r1' },
       followupUnavailable: false,
       history: null,
     },
@@ -161,10 +161,8 @@ it('returns the conversation in one bounded read and preserves distinct history,
   expect(allowed.status).toBe(200);
   const data = await allowed.text();
   expect(data).toContain('Örnek görüşme notu');
-  expect(data).not.toMatch(
-    /HIDDEN-PRIVATE|HIDDEN-HEALTH|Özel Sağlık|2026-11-14T09:00:00|assigneeMembershipId/,
-  );
-  expect(JSON.parse(data).data.followup).toBeNull();
+  expect(data).not.toMatch(/HIDDEN-HEALTH|Özel Sağlık|assigneeMembershipId/);
+  expect(JSON.parse(data).data.followup).toMatchObject({ taskId: 'HIDDEN-PRIVATE-TASK' });
   expect(statements).toBeGreaterThan(0);
   expect(statements).toBeLessThan(40);
 });

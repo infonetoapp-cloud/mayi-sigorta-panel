@@ -426,7 +426,7 @@ it('opens operation context only on demand and does not fabricate task access fr
   await screen.findByRole('heading', { name: item.customer.displayName });
   expect(fetcher.mock.calls.some(([url]) => url.endsWith('/operation-context'))).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: 'Yenileme sonucu' }));
-  await screen.findByText(/ilgili takip için işlem erişimi doğrulanamadı/);
+  await screen.findByText('Bu yenilemenin takip bilgisi alınamadı.');
   expect(screen.queryByRole('button', { name: 'Poliçelendir' })).toBeNull();
   expect(fetcher.mock.calls.filter(([url]) => url.endsWith('/operation-context'))).toHaveLength(1);
 });

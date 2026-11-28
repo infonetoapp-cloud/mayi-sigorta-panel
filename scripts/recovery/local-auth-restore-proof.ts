@@ -44,11 +44,11 @@ const manifestSchema = z.strictObject({
   appVersion: z.literal('0.1.0'),
   createdAt: z.literal(ISO),
   bookmark: z.literal('synthetic-paused-native-export'),
-  schemaVersion: z.literal('0041'),
-  highestMigration: z.literal('0041_renewal_interaction_followups.sql'),
+  schemaVersion: z.literal('0042'),
+  highestMigration: z.literal('0042_shared_customer_visibility.sql'),
   history: z
     .array(z.strictObject({ id: z.number().int(), name: z.string(), sourceSha256: digest }))
-    .length(42),
+    .length(43),
   counts: z.strictObject({
     table: z.literal(64),
     index: z.literal(245),
@@ -167,8 +167,8 @@ function manifestFor(artifact: Artifact, artifactJson: string): AuthRestoreManif
     appVersion: '0.1.0',
     createdAt: ISO,
     bookmark: 'synthetic-paused-native-export',
-    schemaVersion: '0041',
-    highestMigration: '0041_renewal_interaction_followups.sql',
+    schemaVersion: '0042',
+    highestMigration: '0042_shared_customer_visibility.sql',
     history: migrations(),
     counts: { table: 64, index: 245, trigger: 247, view: 3 },
     schemaHash: authSchemaHash(artifact.schema),

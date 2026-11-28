@@ -554,7 +554,7 @@ it.each(['foreign', 'archived', 'new-HEALTH', 'assigned-customer', 'assignee-rev
   },
 );
 
-it('D3 reads the actual primary task without exposing a different employees private task', async () => {
+it('D3 reads the shared renewal task while keeping it out of a colleague’s personal queue', async () => {
   const s = await setup(),
     url = `/api/renewals/${s.task.renewalId}/operation-context`;
   expect(await data(await f.request(url, 'GET', cookie))).toMatchObject({
@@ -562,7 +562,7 @@ it('D3 reads the actual primary task without exposing a different employees priv
     renewalId: s.task.renewalId,
     taskVersion: s.task.taskVersion,
   });
-  await f.seed('d3-private-reader');
+  await f.seed('d3-shared-reader');
   for (const code of ['customer.read', 'policy.read', 'renewal.read', 'task.read'])
     await f.db
       .prepare(
@@ -570,16 +570,22 @@ it('D3 reads the actual primary task without exposing a different employees priv
       )
       .bind(
         crypto.randomUUID(),
-        'membership-d3-private-reader',
+        'membership-d3-shared-reader',
         code,
         code === 'task.read' ? 'ASSIGNED' : 'AGENCY',
       )
       .run();
-  const reader = (await f.session('d3-private-reader')).cookie;
+  const reader = (await f.session('d3-shared-reader')).cookie;
   expect((await f.request(`/api/renewals/${s.task.renewalId}`, 'GET', reader)).status).toBe(200);
-  const denied = await f.request(url, 'GET', reader);
-  expect(denied.status).toBe(404);
-  expect(await denied.text()).not.toContain(s.task.taskId);
+  expect(await data(await f.request(url, 'GET', reader))).toMatchObject({
+    taskId: s.task.taskId,
+    renewalId: s.task.renewalId,
+    taskVersion: s.task.taskVersion,
+  });
+  const personal = await data<TodayTasksResponseData>(
+    await f.request('/api/tasks/today?limit=50', 'GET', reader),
+  );
+  expect(personal.items.some((task) => task.taskId === s.task.taskId)).toBe(false);
   expect((await f.request(url + '?taskId=forged', 'GET', cookie)).status).toBe(400);
 });
 it('D3 accepts a selected immutable sent quote for a nonannual new policy with explicit period difference and exact replay', async () => {

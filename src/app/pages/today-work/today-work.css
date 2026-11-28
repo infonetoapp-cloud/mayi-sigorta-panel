@@ -355,9 +355,6 @@
   white-space: normal;
   text-align: center;
 }
-.today-statistics {
-  margin-top: 1.25rem;
-}
 @media (max-width: 1000px) {
   .today-workspace {
     grid-template-columns: minmax(0, 1fr);

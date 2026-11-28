@@ -11,6 +11,7 @@ export function CustomerEditDialog({
   searchPanel = false,
   descriptionId,
   initialFocus,
+  wide = false,
   children,
 }: {
   title: string;
@@ -21,6 +22,7 @@ export function CustomerEditDialog({
   searchPanel?: boolean;
   descriptionId?: string;
   initialFocus?: RefObject<HTMLElement | null>;
+  wide?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -56,6 +58,7 @@ export function CustomerEditDialog({
       className="customer-edit-dialog"
       data-compact={compact ? '' : undefined}
       data-search-panel={searchPanel ? '' : undefined}
+      data-wide={wide ? '' : undefined}
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
       closedby={onDismiss ? 'closerequest' : 'none'}
