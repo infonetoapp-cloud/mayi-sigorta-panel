@@ -150,7 +150,7 @@ export function SalesPricesSection({
   guardNavigation = true,
 }: {
   caseId: string;
-  caseVersion: number;
+  caseVersion: number | null;
   active?: boolean;
   canOperate?: () => boolean;
   onRisk?: (r: PriceRisk) => void;
@@ -230,7 +230,7 @@ export function SalesPricesSection({
   const origin = useRef<{ action: string; top: number } | null>(null);
   const panelOpen = !!(draft || history || eventPrice);
   const locked = busy || !!pending;
-  const writable = page.success && page.data.canManage;
+  const writable = caseVersion !== null && page.success && page.data.canManage;
   const quickBlocked = quickRisk.dirty || quickRisk.unresolved;
   const dirty = !!draft || eventRisk.dirty || quickRisk.dirty;
   const unresolved = locked || eventRisk.unresolved || quickRisk.unresolved;
@@ -299,6 +299,7 @@ export function SalesPricesSection({
   }
   function open(price: SalesPriceRevision | null) {
     if (
+      caseVersion === null ||
       locked ||
       eventBlocked ||
       quickBlocked ||
@@ -415,6 +416,8 @@ export function SalesPricesSection({
       setBusy(false);
     }
   }
+  // Start reading prices while the renewal checks the case. Keep them hidden until it succeeds.
+  if (caseVersion === null) return null;
   return (
     <>
       {quickEntry && (
