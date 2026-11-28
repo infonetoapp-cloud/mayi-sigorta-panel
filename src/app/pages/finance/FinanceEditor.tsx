@@ -354,25 +354,31 @@ export function FinanceEditor({
             type="button"
             variant="outline"
             disabled={writer.unresolved || comparing}
-            onClick={onClose}
+            onClick={writer.duplicate ? writer.editDuplicate : onClose}
           >
-            Vazgeç
+            {writer.duplicate ? 'Alacağı düzenle' : 'Vazgeç'}
           </Button>
-          <Button
-            type="submit"
-            disabled={writer.locked || comparing}
-            variant={kind === 'VOID' ? 'danger' : 'default'}
-          >
-            {kind === 'CREATE'
-              ? 'Alacağı kaydet'
-              : kind === 'COLLECT'
-                ? 'Tahsilatı kaydet'
-                : kind === 'REVERSE'
-                  ? 'Ters kaydı oluştur'
-                  : kind === 'VOID'
-                    ? 'Alacağı iptal et'
-                    : 'Düzeltmeyi kaydet'}
-          </Button>
+          {writer.duplicate ? (
+            <Button type="button" onClick={writer.confirmDuplicate}>
+              Ayrı alacak olarak kaydet
+            </Button>
+          ) : (
+            <Button
+              type="submit"
+              disabled={writer.locked || comparing}
+              variant={kind === 'VOID' ? 'danger' : 'default'}
+            >
+              {kind === 'CREATE'
+                ? 'Alacağı kaydet'
+                : kind === 'COLLECT'
+                  ? 'Tahsilatı kaydet'
+                  : kind === 'REVERSE'
+                    ? 'Ters kaydı oluştur'
+                    : kind === 'VOID'
+                      ? 'Alacağı iptal et'
+                      : 'Düzeltmeyi kaydet'}
+            </Button>
+          )}
         </div>
       </form>
       {writer.busy && <p role="status">Kayıt ve güncel bakiye kontrol ediliyor…</p>}

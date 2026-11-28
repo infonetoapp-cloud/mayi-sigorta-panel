@@ -86,6 +86,60 @@ function fill() {
   fireEvent.input(screen.getByLabelText('Tahsilat tarihi *'), { target: { value: '2026-11-12' } });
   fireEvent.click(screen.getByLabelText('Bu tutarı acentenin aldığını onaylıyorum'));
 }
+it('preserves the creation draft and only submits a matching second receivable after explicit confirmation', async () => {
+  const fetcher = vi.fn(async (_path: string, init?: RequestInit) => {
+    if (init?.method === 'POST') {
+      const command = JSON.parse(String(init.body));
+      return command.allowDuplicate
+        ? reply({ receivableId: 'f1', version: 1, entryId: null })
+        : new Response(
+            JSON.stringify({ success: false, error: { code: 'FINANCE_DUPLICATE_RECEIVABLE' } }),
+            { status: 409 },
+          );
+    }
+    return reply({
+      ...record,
+      verifiedRevision: {
+        version: 1,
+        amountMinor: 10000,
+        dueDate: record.receivable.dueDate,
+        status: 'ACTIVE',
+        reasonCode: null,
+        createdAt: record.receivable.createdAt,
+      },
+    });
+  });
+  vi.stubGlobal('fetch', fetcher);
+  const done = vi.fn();
+  render(
+    <MemoryRouter>
+      <FinanceEditor
+        kind="CREATE"
+        policy={policyDetailFixture('p1')}
+        onDone={done}
+        onRisk={vi.fn()}
+        onClose={vi.fn()}
+      />
+    </MemoryRouter>,
+  );
+  const amount = screen.getByLabelText<HTMLInputElement>('Tutar (TRY) *');
+  fireEvent.change(amount, { target: { value: '100' } });
+  fireEvent.input(screen.getByLabelText('Ödeme vadesi *'), {
+    target: { value: record.receivable.dueDate },
+  });
+  fireEvent.click(screen.getByLabelText('Acentenin bu müşteriden alacağı olduğunu onaylıyorum'));
+  fireEvent.click(screen.getByRole('button', { name: 'Alacağı kaydet' }));
+  await screen.findByText(/aynı tutar, vade ve ödeme yöntemiyle bir alacak var/);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Alacağı düzenle' }));
+  expect(amount.value).toBe('100');
+  fireEvent.click(screen.getByRole('button', { name: 'Alacağı kaydet' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Ayrı alacak olarak kaydet' }));
+  await waitFor(() => expect(done).toHaveBeenCalledOnce());
+  expect(JSON.parse(String(fetcher.mock.calls[2]?.[1]?.body))).toMatchObject({
+    allowDuplicate: true,
+  });
+});
 it('requires actual agency receipt confirmation and verifies the immutable payment before showing success', async () => {
   const fetcher = vi.fn(async (_u: string, init?: RequestInit) =>
     init?.method === 'POST'

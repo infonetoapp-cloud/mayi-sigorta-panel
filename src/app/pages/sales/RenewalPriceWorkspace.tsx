@@ -190,11 +190,12 @@ export function RenewalPriceWorkspace({
           </Button>
         </div>
       )}
-      {caseId && detail.data && !detailError && (
+      {/* Overlap the initial reads. After a save, wait for the refreshed case version. */}
+      {caseId && !detailError && (historyVersion === 0 || detail.data) && (
         <SalesPricesSection
           key={`${caseId}:${historyVersion}`}
           caseId={caseId}
-          caseVersion={detail.data.version}
+          caseVersion={detail.data?.version ?? null}
           canOperate={() => !readOnly && canOperate() && !quickRisk.dirty && !quickRisk.unresolved}
           onChanged={detail.reload}
           onRisk={setHistoryRisk}

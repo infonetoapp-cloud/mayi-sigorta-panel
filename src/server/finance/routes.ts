@@ -19,15 +19,17 @@ export function registerFinanceRoutes(app: Hono<{ Bindings: Env }>, deps: AppDep
         error: {
           code,
           message:
-            status === 409
-              ? 'Kayıt değişti veya tutar kalan alacakla uyuşmuyor. Bilgileri yeniden kontrol edin.'
-              : status === 400
-                ? 'Tutarı, tarihleri ve seçimleri kontrol edin.'
-                : status === 403
-                  ? 'Muhasebe için ayrıca yetki gerekiyor.'
-                  : status === 404
-                    ? 'Kayıt kullanılamıyor veya bu kayda erişiminiz yok.'
-                    : 'İşlem tamamlanamadı. Yeniden deneyin.',
+            code === 'FINANCE_DUPLICATE_RECEIVABLE'
+              ? 'Bu poliçede aynı tutar, vade ve ödeme yöntemiyle bir alacak var.'
+              : status === 409
+                ? 'Kayıt değişti veya tutar kalan alacakla uyuşmuyor. Bilgileri yeniden kontrol edin.'
+                : status === 400
+                  ? 'Tutarı, tarihleri ve seçimleri kontrol edin.'
+                  : status === 403
+                    ? 'Muhasebe için ayrıca yetki gerekiyor.'
+                    : status === 404
+                      ? 'Kayıt kullanılamıyor veya bu kayda erişiminiz yok.'
+                      : 'İşlem tamamlanamadı. Yeniden deneyin.',
         },
       },
       status,

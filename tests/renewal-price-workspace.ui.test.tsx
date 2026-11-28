@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import SalesCasePage from '../src/app/pages/sales/SalesCases';
 import TodayWorkPage from '../src/app/pages/today-work/TodayWorkPage';
@@ -36,6 +36,7 @@ function setup(
   interruptProof = false,
   startingPath = '/renewals/r1',
   currentTaskId = () => 'task1',
+  caseDetailGate?: Promise<void>,
 ) {
   const dueAt = '2026-12-22T09:00:00.000Z';
   const adoption = {
@@ -183,7 +184,8 @@ function setup(
         taskVersion: 1,
         dueAt,
       };
-    else if (url === '/api/sales-cases/case1')
+    else if (url === '/api/sales-cases/case1') {
+      if (caseDetailGate) await caseDetailGate;
       data = {
         ...work,
         version,
@@ -191,7 +193,7 @@ function setup(
         branchName: 'Kasko',
         result: 'CONTACT_PENDING',
       };
-    else if (url.startsWith('/api/sales-cases/case1/prices/price1/history'))
+    } else if (url.startsWith('/api/sales-cases/case1/prices/price1/history'))
       data = { revisions: [price], hasMore: false, nextCursor: null };
     else if (url.startsWith('/api/sales-cases/case1/prices?'))
       data = { items: item ? [item] : [], canManage: !readonly, hasMore: false, nextCursor: null };
@@ -229,6 +231,26 @@ it('uses the bounded company-price workspace by default, preserves a draft acros
   fireEvent.click(screen.getByRole('link', { name: 'Yenilemelere dön' }));
   await screen.findByRole('button', { name: 'Bu ekranda kal' });
   expect(screen.queryByText('Yenilemeler listesi')).toBeNull();
+});
+it('loads the saved prices in parallel while authorization of the case detail is pending', async () => {
+  let releaseDetail!: () => void;
+  const detailGate = new Promise<void>((resolve) => {
+    releaseDetail = resolve;
+  });
+  const fetcher = setup(false, false, false, false, '/renewals/r1', () => 'task1', detailGate);
+  try {
+    await waitFor(() => {
+      const urls = fetcher.mock.calls.map(([url]) => String(url));
+      expect(urls).toContain('/api/sales-cases/case1');
+      expect(urls).toContain('/api/sales-cases/case1/prices?limit=20');
+    });
+    expect(screen.queryByText('12.500,50 ₺')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Fiyatı güncelle' })).toBeNull();
+  } finally {
+    releaseDetail();
+  }
+  await screen.findByText('12.500,50 ₺');
+  await screen.findByRole('button', { name: 'Fiyatı güncelle' });
 });
 it('saves the first Anadolu quote amount directly and opens the linked case in the background', async () => {
   const requests = setup(false, false, true, true);
