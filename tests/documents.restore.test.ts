@@ -1351,7 +1351,7 @@ describe('isolated local D1 + private backup object restore proof', () => {
     [
       'schema version',
       (m: RestoreManifest) => {
-        m.schemaVersion = '0017' as '0040';
+        m.schemaVersion = '0017' as '0041';
       },
       'MANIFEST_INVALID',
     ],

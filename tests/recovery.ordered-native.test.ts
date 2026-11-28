@@ -144,14 +144,14 @@ it('native LOCAL raw missing-parent RED then same-source ordered full populated 
             inventory.filter((r) => r.type === kind).length,
           ]),
         );
-        expect(counts).toEqual({ table: 63, index: 243, trigger: 244, view: 3 });
+        expect(counts).toEqual({ table: 64, index: 245, trigger: 247, view: 3 });
         const history = (await db.prepare('SELECT id,name FROM d1_migrations ORDER BY id').all())
           .results;
         const reference = (
           await source.db.prepare('SELECT id,name FROM d1_migrations ORDER BY id').all()
         ).results;
         expect(
-          history.length === 41 && canonicalizePayload(history) === canonicalizePayload(reference),
+          history.length === 42 && canonicalizePayload(history) === canonicalizePayload(reference),
         ).toBe(true);
         expect((await db.prepare('PRAGMA foreign_key_check').all()).results.length).toBe(0);
         const rowCounts: Record<string, number> = {};
@@ -205,7 +205,7 @@ it('native LOCAL raw missing-parent RED then same-source ordered full populated 
             sourceHashDistinctFromDerived:
               prepared.sourceExportSha256 !== prepared.derivedRestoreSha256,
             counts,
-            migrations: 28,
+            migrations: history.length,
             schemaHashExact: true,
             fkViolations: 0,
             rowCounts,
