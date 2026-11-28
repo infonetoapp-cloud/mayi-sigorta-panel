@@ -288,6 +288,13 @@
       "when": 1795166335150,
       "tag": "0040_branch_vehicle_details",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "6",
+      "when": 1795887171650,
+      "tag": "0041_renewal_interaction_followups",
+      "breakpoints": true
     }
   ]
 }

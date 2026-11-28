@@ -1861,7 +1861,16 @@ export async function createRenewalInteraction(
         'interaction_created',
         'interaction_outcome',
       ]),
-      ...(replacement?.statements ?? []),
+      ...(replacement
+        ? [
+            ...replacement.statements,
+            db
+              .prepare(
+                'INSERT INTO renewal_interaction_followups(agency_id,interaction_id,task_id) VALUES(?,?,?)',
+              )
+              .bind(active.agencyId, interactionId, replacement.result.replacementTaskId),
+          ]
+        : []),
     ]);
   } catch (error) {
     if (isReceiptRace(error)) {
