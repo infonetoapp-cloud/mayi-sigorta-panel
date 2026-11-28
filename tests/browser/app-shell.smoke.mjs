@@ -64,7 +64,9 @@ async function checkFollowupQueue(page, owner) {
     await page.keyboard.press('Escape');
     await drawer.waitFor({ state: 'hidden' });
     await page.waitForFunction(
-      () => document.activeElement?.getAttribute('data-list-return-target') === 'followup-queue',
+      () =>
+        globalThis.document.activeElement?.getAttribute('data-list-return-target') ===
+        'followup-queue',
     );
     assert.equal(
       await page.getByRole('button', { name: '0–7 gün', exact: true }).getAttribute('aria-pressed'),
@@ -110,7 +112,7 @@ async function checkFollowupQueue(page, owner) {
     await page.keyboard.press('Escape');
     await drawer.waitFor({ state: 'hidden' });
     await page.waitForFunction(
-      () => document.activeElement?.getAttribute('data-panel-trigger') === 'new',
+      () => globalThis.document.activeElement?.getAttribute('data-panel-trigger') === 'new',
     );
     assert.equal(page.url(), claims);
     await page
