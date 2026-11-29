@@ -25,6 +25,7 @@ import { SalesLossSection } from './SalesLossSection';
 import { SalesIssueSection } from './SalesIssueSection';
 import { SalesCaseCorrectionSection } from './SalesCaseCorrectionSection';
 import { SalesWonCorrectionSection } from './SalesWonCorrectionSection';
+import { CustomerOfferEntry } from './CustomerOfferEntry';
 type Page = { items: SalesCaseDto[]; hasMore: boolean; nextCursor: string | null };
 type Task = { taskId: string; taskVersion: number; dueAt: string; assigneeMembershipId: string };
 const caseSections = [
@@ -244,9 +245,22 @@ export function RenewalSalesCaseAction({
 export function SalesCasesSection({
   customer,
   profileSummaryReady = true,
+  startQuickOffer = false,
 }: {
   customer: { id: string; displayName: string; archivedAt: string | null };
   profileSummaryReady?: boolean;
+  startQuickOffer?: boolean;
+}) {
+  if (startQuickOffer && !customer.archivedAt) return <CustomerOfferEntry customer={customer} />;
+  return <SalesCasesList customer={customer} profileSummaryReady={profileSummaryReady} />;
+}
+
+function SalesCasesList({
+  customer,
+  profileSummaryReady,
+}: {
+  customer: { id: string; displayName: string; archivedAt: string | null };
+  profileSummaryReady: boolean;
 }) {
   const [cursor, setCursor] = useState<string | null>(null),
     [opened, setOpened] = useState(false),
@@ -719,6 +733,7 @@ function SalesCase({ id }: { id: string }) {
           <div className="sales-record-section" hidden={section !== 'prices'}>
             <SalesPricesSection
               caseId={id}
+              customerId={summary.data.customerId}
               recordName={recordName}
               caseVersion={summary.data.version}
               onRisk={onPriceRisk}

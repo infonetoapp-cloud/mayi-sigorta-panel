@@ -163,6 +163,7 @@ export function RenewalPriceWorkspace({
         </div>
       )}
       <OfferAmountForm
+        customerId={customerId}
         enabled={!readOnly && !listError && (canStart || canEdit)}
         canOperate={() => canOperate() && !historyRisk.dirty && !historyRisk.unresolved}
         resolveCase={resolveCase}

@@ -15,9 +15,10 @@ import {
 import { CustomerNoteError, readCustomerScopedRows } from './notes';
 
 const kinds = ['NOTE', 'PRICE', 'QUOTE', 'POLICY', 'AMENDMENT', 'INTERACTION'] as const;
-const querySchema = z.object({ cursor: z.string().max(1200).optional() }).strict();
+const querySchema = z
+  .object({ cursor: z.string().max(1200).optional(), kind: z.literal('INTERACTION').optional() })
+  .strict();
 const key = z.string().regex(/^[A-Za-z0-9_.:-]{1,128}$/);
-const pageSize = 20;
 
 function grant(
   code: 'policy.read' | 'renewal.read' | 'quote.read' | 'interaction.read',
@@ -87,6 +88,7 @@ export async function listCustomerHistory(
   const query = querySchema.safeParse(input);
   if (!key.safeParse(customerId).success || !query.success)
     throw new CustomerNoteError('VALIDATION_ERROR', 400);
+  const pageSize = query.data.kind ? 1 : 20;
   const member = context.memberships[0];
   if (!member) throw new CustomerNoteError('NOT_FOUND', 404);
   const binding = await computePayloadHash({
@@ -96,6 +98,7 @@ export async function listCustomerHistory(
     agencyId: member.agencyId,
     membershipId: member.id,
     permissionVersion: member.permissionVersion,
+    ...(query.data.kind ? { kind: query.data.kind } : {}),
   });
   let cursor: [string, string, (typeof kinds)[number], string] | undefined;
   if (query.data.cursor) {
@@ -232,6 +235,7 @@ export async function listCustomerHistory(
       WHERE ${sales.sql} AND ${renewalSourceReadGate}
     )
     SELECT * FROM entries WHERE occurredAt IS NOT NULL
+    ${query.data.kind ? "AND kind='INTERACTION'" : ''}
     ${cursor ? 'AND (occurredAt,kind,id)<(?,?,?)' : ''}
     ORDER BY occurredAt DESC,kind DESC,id DESC LIMIT ?`,
         )

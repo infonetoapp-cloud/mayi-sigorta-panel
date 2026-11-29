@@ -208,6 +208,21 @@ it('merges a conversation note before pagination and enforces interaction and he
       content: 'Tek satırdaki görüşme notu.',
       followup: { dueAt, taskId: followup.replacementTaskId, status: 'OPEN' },
     });
+    const latest = await read(url + '?kind=INTERACTION', cookie);
+    expect(latest.items).toEqual([items[0]]);
+    expect(latest.nextCursor).toBeTruthy();
+    expect(
+      (
+        await read(
+          url + '?kind=INTERACTION&cursor=' + encodeURIComponent(latest.nextCursor!),
+          cookie,
+        )
+      ).items,
+    ).toEqual([items[1]]);
+    expect(
+      (await f.request(url + '?cursor=' + encodeURIComponent(latest.nextCursor!), 'GET', cookie))
+        .status,
+    ).toBe(400);
   }
   expect(
     (
@@ -226,6 +241,7 @@ it('merges a conversation note before pagination and enforces interaction and he
   const rootRescheduleUrl = completeUrl.replace(/complete$/, 'reschedule');
   const reschedule = { ...noPlan, dueAt: rootDue };
   const notesOnly = (await f.session('history-notes-only')).cookie;
+  expect((await read(url + '?kind=INTERACTION', notesOnly)).items).toEqual([]);
   expect(
     (await post(rootRescheduleUrl, { ...reschedule, dueAt: '2020-01-01T10:00:00.000Z' })).status,
   ).toBe(400);
