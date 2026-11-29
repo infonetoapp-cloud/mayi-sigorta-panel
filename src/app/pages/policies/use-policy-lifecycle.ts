@@ -17,11 +17,10 @@ interface Attempt {
 }
 interface Snapshot {
   policy: PolicyDetailDto;
-  options?: CustomerAssignmentOptionDto[];
+  options: CustomerAssignmentOptionDto[];
 }
 /** Each caller owns its own open confirmation, CAS and immutable pending request. */
 export function usePolicyLifecycle(
-  kind: 'assign' | 'archive',
   policy: PolicyDetailDto,
   onUpdated: (fresh: PolicyDetailDto) => void,
 ) {
@@ -32,8 +31,7 @@ export function usePolicyLifecycle(
   const [busy, setBusy] = useState(false),
     [blocked, setBlocked] = useState(false),
     [needsRead, setNeedsRead] = useState(false),
-    [needsComparison, setNeedsComparison] = useState(false),
-    [dependencies, setDependencies] = useState(false);
+    [needsComparison, setNeedsComparison] = useState(false);
   const [pending, setPending] = useState<Attempt | null>(null),
     [error, setError] = useState(''),
     [success, setSuccess] = useState('');
@@ -70,15 +68,10 @@ export function usePolicyLifecycle(
     try {
       const [fresh, options] = await Promise.all([
         scoped((signal) => readPolicyDetail(policy.id, signal)),
-        kind === 'assign'
-          ? get<CustomerAssignmentOptionDto[]>(base + '/assignment-options')
-          : Promise.resolve(undefined),
+        get<CustomerAssignmentOptionDto[]>(base + '/assignment-options'),
       ]);
       if (view !== epoch.current) return;
-      if (
-        (completed.current && fresh.version < completed.current.version) ||
-        (completed.current && kind === 'archive' && !fresh.archivedAt)
-      )
+      if (completed.current && fresh.version < completed.current.version)
         throw new Error('INVALID_READBACK');
       const next = { policy: fresh, options };
       setSnapshot(next);
@@ -88,13 +81,12 @@ export function usePolicyLifecycle(
         setNeedsRead(false);
         setOpened(null);
         setComparison(null);
-        setDependencies(false);
         setError('');
-        setSuccess(kind === 'assign' ? 'Poliçe sorumlusu güncellendi.' : 'Poliçe arşivlendi.');
+        setSuccess('Poliçe sorumlusu güncellendi.');
       } else {
         setComparison(next);
         setNeedsComparison(false);
-        setError(fresh.archivedAt ? 'Arşivlenmiş poliçe salt okunurdur.' : '');
+        setError(fresh.archivedAt ? 'Bu poliçe yalnız görüntülenebilir.' : '');
       }
     } catch (cause) {
       if (view !== epoch.current) return;
@@ -103,7 +95,7 @@ export function usePolicyLifecycle(
       if ([401, 403, 404].includes(status)) setBlocked(true);
       setError(
         completed.current
-          ? 'İşlem kaydedildi; yetkili detay okunamadı. Yalnız GET yeniden denenecek.'
+          ? 'İşlem kaydedildi. Poliçe ayrıntıları yeniden yüklenebilir.'
           : 'Güncel poliçe veya atama seçenekleri okunamadı. Yeni yazım yapılmadı; taslağınız korundu.',
       );
     } finally {
@@ -148,11 +140,8 @@ export function usePolicyLifecycle(
         if (result.status === 409) {
           setNeedsComparison(true);
           setComparison(null);
-          setDependencies(apiError?.code === 'OPEN_DEPENDENCIES');
           setError(
-            apiError?.code === 'OPEN_DEPENDENCIES'
-              ? 'Açık yenileme veya takip görevi bulundu. Poliçe arşivlenmedi. İlgili işleri yetkili iş akışından inceleyin; bu ekran görevleri kapatmaz.'
-              : 'Poliçe sürümü veya seçim değişti. Güncel kayıtları karşılaştırıp açıkça yeniden onaylayın.',
+            'Poliçe veya sorumlu seçimi güncellendi. Son bilgileri kontrol edip atamayı yeniden onaylayın.',
           );
         } else {
           setError(info.message);
@@ -194,7 +183,6 @@ export function usePolicyLifecycle(
     pending,
     needsRead,
     needsComparison,
-    dependencies,
     error,
     success,
     open() {
@@ -203,7 +191,6 @@ export function usePolicyLifecycle(
       setComparison(null);
       setError('');
       setSuccess('');
-      setDependencies(false);
       return true;
     },
     cancel() {
@@ -212,7 +199,6 @@ export function usePolicyLifecycle(
       setComparison(null);
       setNeedsComparison(false);
       setError('');
-      setDependencies(false);
     },
     refresh() {
       if (!busy) void load();
@@ -223,7 +209,7 @@ export function usePolicyLifecycle(
     submit(fields: Record<string, unknown>) {
       if (locked || !opened || saving.current) return;
       void send({
-        url: base + '/' + kind,
+        url: base + '/assign',
         method: 'POST',
         body: JSON.stringify({
           ...fields,

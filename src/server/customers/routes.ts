@@ -37,7 +37,6 @@ import {
   updateCustomerIdentity,
   searchSensitiveCustomers,
   assignCustomer,
-  archiveCustomer,
   listCustomerAssignmentOptions,
   createExternalReference,
   listExternalReferences,
@@ -1235,44 +1234,14 @@ export function registerCustomerRoutes(
     c.header('Cache-Control', 'private, no-store');
     const auth = await authenticateAndResolve(c);
     if (auth.error) return auth.error;
-    const csrfError = await checkCsrf(c, auth.principal.subject);
-    if (csrfError) return csrfError;
-    const idempotencyKey = c.req.header('Idempotency-Key');
-    if (!idempotencyKey?.trim()) {
-      return c.json(
-        {
-          success: false,
-          error: {
-            code: 'IDEMPOTENCY_KEY_REQUIRED',
-            message: 'Idempotency-Key başlığı zorunludur.',
-          },
-          timestamp: new Date().toISOString(),
-        },
-        400,
-      );
-    }
-    let rawBody: unknown;
-    try {
-      rawBody = await c.req.json();
-    } catch {
-      return c.json(
-        {
-          success: false,
-          error: { code: 'MALFORMED_JSON', message: 'Geçersiz JSON gövdesi.' },
-          timestamp: new Date().toISOString(),
-        },
-        400,
-      );
-    }
-    try {
-      const archived = await archiveCustomer(c.env.DB, auth.context, c.req.param('id'), rawBody, {
-        correlationId: crypto.randomUUID(),
-        idempotencyKey: idempotencyKey.trim(),
-      });
-      return c.json({ success: true, data: archived, timestamp: new Date().toISOString() }, 200);
-    } catch (err) {
-      return handleError(c, err);
-    }
+    return c.json(
+      {
+        success: false,
+        error: { code: 'ARCHIVE_REMOVED', message: 'Bu işlem panelden kaldırıldı.' },
+        timestamp: new Date().toISOString(),
+      },
+      410,
+    );
   });
 
   app.get(`${API_PREFIX}/customers/:id/vehicles`, async (c) => {

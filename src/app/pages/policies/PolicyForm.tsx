@@ -242,7 +242,7 @@ export function PolicyForm({
         setBlocked(true);
         setError(
           fresh.archivedAt
-            ? 'Arşivlenmiş poliçe düzenlenemez.'
+            ? 'Bu poliçe yalnız görüntülenebilir.'
             : 'Bu durumdaki poliçe düzenlenemez.',
         );
         return;
@@ -385,7 +385,7 @@ export function PolicyForm({
           {draft[key] && !options.some((x) => x.id === draft[key]) && (
             <option value={draft[key]}>
               {previous?.id === draft[key]
-                ? `${previous.name} (Mevcut; seçilemez)`
+                ? `${previous.name} (Eski katalog kaydı)`
                 : remembered
                   ? `${remembered.name} (Artık seçilemez)`
                   : 'Seçim artık kullanılamıyor'}

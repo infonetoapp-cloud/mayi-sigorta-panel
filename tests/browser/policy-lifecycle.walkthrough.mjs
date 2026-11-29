@@ -60,16 +60,11 @@ async function chooseAssignee(page, id, target) {
   await page.getByLabel('Yeni poliçe sorumlusu', { exact: true }).selectOption(target);
   await page.getByLabel('Sorumlu değişikliğini onaylıyorum', { exact: true }).check();
 }
-async function confirmArchive(page) {
-  await page.getByRole('button', { name: 'Poliçeyi arşivle', exact: true }).click();
-  await page.getByLabel('Arşivleme nedeni', { exact: true }).fill('HISTORICAL_RECORD');
-  await page.getByLabel('Bu poliçeyi arşivlemek istediğimi onaylıyorum', { exact: true }).check();
-}
 export async function verifyPolicyLifecycle(page, id, index, db, mark) {
   const otherActions = page.getByText('Diğer işlemler', { exact: true });
-  if (!(await page.getByRole('link', { name: 'Sorumlu, arşiv ve iptal', exact: true }).isVisible()))
+  if (!(await page.getByRole('link', { name: 'Sorumlu ve iptal', exact: true }).isVisible()))
     await otherActions.click();
-  await page.getByRole('link', { name: 'Sorumlu, arşiv ve iptal', exact: true }).click();
+  await page.getByRole('link', { name: 'Sorumlu ve iptal', exact: true }).click();
   const original = await read(page, id);
   if (index) {
     mark('directory-denied');
@@ -80,15 +75,10 @@ export async function verifyPolicyLifecycle(page, id, index, db, mark) {
       await page.getByRole('button', { name: 'Sorumluyu değiştir', exact: true }).count(),
       0,
     );
-    mark('archive-denied-open');
-    await confirmArchive(page);
     await responsive(page);
-    mark('archive-denied-result');
-    await page.getByRole('button', { name: 'Arşivlemeyi onayla', exact: true }).click();
-    await page.getByRole('alert').waitFor();
-    mark('archive-denied-readback');
+    assert.equal(await page.getByRole('button', { name: /arşiv/i }).count(), 0);
+    assert.equal((await post(page, '/api/policies/' + id + '/archive', {})).status, 410);
     assert.equal((await read(page, id)).archivedAt, null);
-    assert.equal(await page.getByLabel('Arşivleme nedeni', { exact: true }).count(), 0);
   } else {
     mark('assign-conflict-readback');
     const options = await page.evaluate(
@@ -208,9 +198,17 @@ export async function verifyPolicyLifecycle(page, id, index, db, mark) {
       1,
     );
     await page.goto('https://localhost:8443/policies/' + blocked.id + '?section=management');
-    await confirmArchive(page);
-    await page.getByRole('button', { name: 'Arşivlemeyi onayla', exact: true }).click();
-    await page.getByText(/Açık yenileme veya takip görevi bulundu/).waitFor();
+    await page.getByRole('heading', { name: 'Poliçe sorumlusu', exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: /arşiv/i }).count(), 0);
+    assert.equal(
+      (
+        await post(page, '/api/policies/' + blocked.id + '/archive', {
+          expectedVersion: blocked.version,
+          reasonCode: 'HISTORICAL_RECORD',
+        })
+      ).status,
+      410,
+    );
     assert.equal((await read(page, blocked.id)).archivedAt, null);
     assert.equal(
       (
@@ -262,74 +260,15 @@ export async function verifyPolicyLifecycle(page, id, index, db, mark) {
         201,
       );
     }
-    mark('archive-open-confirmation');
+    await db
+      .prepare(
+        "UPDATE policies SET archived_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'), archived_by_membership_id='demo-member-owner', archive_reason='HISTORICAL_RECORD', version=version+1 WHERE id=?",
+      )
+      .bind(p.id)
+      .run();
     await page.goto('https://localhost:8443/policies/' + p.id + '?section=management');
-    await confirmArchive(page);
-    await page.getByText(p.policyNumber, { exact: true }).last().waitFor();
-    mark('archive-responsive');
+    await page.getByText('İşleme kapalı', { exact: true }).first().waitFor();
     await responsive(page);
-    mark('archive-external-cas-update');
-    await raceVersion(page, p.id);
-    const archiveAttempts = [];
-    let dropped = false,
-      archiveCommitted = false,
-      droppedRead = false;
-    await page.route('**/api/policies/' + p.id + '/archive', async (route) => {
-      archiveAttempts.push({
-        body: route.request().postData(),
-        key: route.request().headers()['idempotency-key'],
-      });
-      const r = await route.fetch();
-      if (r.ok()) {
-        archiveCommitted = true;
-        if (!dropped) {
-          dropped = true;
-          return route.fulfill({
-            status: 503,
-            contentType: 'application/json',
-            body: JSON.stringify({ success: false }),
-          });
-        }
-      }
-      return route.fulfill({ response: r });
-    });
-    await page.route('**/api/policies/' + p.id, async (route) => {
-      if (route.request().method() === 'GET' && archiveCommitted && !droppedRead) {
-        droppedRead = true;
-        return route.fulfill({
-          status: 503,
-          contentType: 'application/json',
-          body: JSON.stringify({ success: false }),
-        });
-      }
-      return route.continue();
-    });
-    mark('archive-first-conflict');
-    await page.getByRole('button', { name: 'Arşivlemeyi onayla', exact: true }).click();
-    mark('archive-comparison');
-    await page.getByRole('button', { name: 'Güncel poliçeyi karşılaştır', exact: true }).click();
-    await page.getByText(/Karşılaştırılan poliçe sürümü:/).waitFor();
-    assert.equal(
-      await page
-        .getByLabel('Bu poliçeyi arşivlemek istediğimi onaylıyorum', { exact: true })
-        .isChecked(),
-      false,
-    );
-    await page.getByLabel('Bu poliçeyi arşivlemek istediğimi onaylıyorum', { exact: true }).check();
-    await page
-      .getByRole('button', { name: 'Karşılaştırdım, arşivlemeyi onayla', exact: true })
-      .click();
-    mark('archive-exact-retry');
-    await page.getByRole('button', { name: 'Aynı işlemi yeniden dene', exact: true }).click();
-    mark('archive-get-only-retry');
-    await page
-      .getByRole('button', { name: 'Kaydedilen poliçeyi yeniden oku', exact: true })
-      .click();
-    await page.getByText('Poliçe arşivlendi.', { exact: true }).waitFor();
-    assert.equal(archiveAttempts.length, 3);
-    assert.deepEqual(archiveAttempts[1], archiveAttempts[2]);
-    await page.unroute('**/api/policies/' + p.id + '/archive');
-    await page.unroute('**/api/policies/' + p.id);
     mark('archive-read-only-history');
     const archived = await read(page, p.id);
     assert.ok(archived.archivedAt);

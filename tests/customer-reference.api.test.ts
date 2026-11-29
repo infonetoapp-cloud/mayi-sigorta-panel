@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { beforeAll, afterAll, expect, it } from 'vitest';
 import { localAuthFixture } from './support/local-auth-fixture';
+import { seedClosedRecord } from './support/closed-record-fixture';
 import type { CustomerDto } from '../src/shared/types';
 let f: Awaited<ReturnType<typeof localAuthFixture>>;
 let owner: string, member: string;
@@ -261,15 +262,7 @@ it('preserves exact replay after reference deactivation and CAS, manual replacem
     (await write({ expectedVersion: current.version, referenceName: null }, created.id)).status,
   ).toBe(200);
   const cleared = await dto(await f.request('/api/customers/' + created.id, 'GET', owner));
-  const archived = await f.request(
-    '/api/customers/' + created.id + '/archive',
-    'POST',
-    owner,
-    { expectedVersion: cleared.version, reasonCode: 'TEST_COMPLETE' },
-    await f.csrf(owner),
-    { 'idempotency-key': crypto.randomUUID() },
-  );
-  expect(archived.status).toBe(200);
+  await seedClosedRecord(f.db, 'customers', created.id);
   expect(
     (
       await write(

@@ -499,12 +499,12 @@ export function RenewalWorkspacePanel({
         if (differsFromQuote) {
           const reasonCode = quoteDifferenceReasonCode.trim();
           if (!/^[A-Z][A-Z0-9_]{2,63}$/.test(reasonCode)) {
-            setError('Ürün/prim farkı için geçerli bir gerekçe kodu girin.');
+            setError('Ürün veya prim değişikliğinin nedenini girin.');
             return;
           }
           quoteDifferenceReasonCodeToSend = reasonCode;
         } else if (quoteDifferenceReasonCode.trim()) {
-          setError('Teklif ile eşleşen poliçeye fark gerekçe kodu verilemez.');
+          setError('Teklif ve poliçe uyuşuyor. Fark nedeni alanını boş bırakın.');
           return;
         }
       }
@@ -862,7 +862,7 @@ export function RenewalWorkspacePanel({
               )}
               {terminalAction === 'VOIDED' && (
                 <label>
-                  Void nedeni: {customerDisplayName}
+                  Geçersiz sayma nedeni: {customerDisplayName}
                   <select
                     value={voidReasonCode}
                     onChange={(event) => setVoidReasonCode(event.target.value)}

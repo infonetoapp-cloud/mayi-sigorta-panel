@@ -205,7 +205,7 @@ describe('Customer contact editing', () => {
     });
     fireEvent.change(screen.getByLabelText('Adres'), { target: { value: 'Taslak adres' } });
     fireEvent.click(screen.getByRole('button', { name: 'İletişim bilgilerini kaydet' }));
-    await screen.findByText(/Girdi doğrulama hatası/);
+    await screen.findByText('Bazı bilgiler eksik veya geçersiz. Formu kontrol edin.');
     expect((screen.getByLabelText('Adres') as HTMLTextAreaElement).value).toBe('Taslak adres');
     expect(screen.queryByText('unsafe SQL')).toBeNull();
   });

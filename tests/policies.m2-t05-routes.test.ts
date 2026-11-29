@@ -19,9 +19,10 @@ describe('M2-T05 explicit route contracts', () => {
     expect(source).not.toContain('generic-assignee');
   });
 
-  it('exposes customer archive as an explicit guarded command route', () => {
+  it('retires the old customer archive command', () => {
     const source = readFileSync(resolve(__dirname, '../src/server/customers/routes.ts'), 'utf8');
     expect(source).toContain('/customers/:id/archive');
-    expect(source).toContain('archiveCustomer(');
+    expect(source).toContain('ARCHIVE_REMOVED');
+    expect(source).not.toContain('archiveCustomer(');
   });
 });

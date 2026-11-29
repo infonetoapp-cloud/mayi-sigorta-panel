@@ -247,7 +247,7 @@ export function AuthenticatedApp({
               { path: '/policies/legacy', page: <PolicyLegacyPage /> },
               { path: '/policies/new', page: <PolicyFormPage /> },
               { path: '/policies/:policyId/edit', page: <PolicyFormPage /> },
-              { path: '/policies/:policyId', page: <PolicyDetailPage owner={session.isOwner} /> },
+              { path: '/policies/:policyId', page: <PolicyDetailPage /> },
             ].map(({ path, page }) => (
               <Route
                 key={path}

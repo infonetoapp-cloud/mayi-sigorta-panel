@@ -41,8 +41,7 @@ export function parseAppError(
 ): AppErrorInfo {
   if (status === undefined || status === 0) {
     return {
-      message:
-        'Sunucuya bağlanılamadı veya ağ bağlantısı hatası oluştu. Lütfen bağlantınızı kontrol ediniz.',
+      message: 'Bağlantı kurulamadı. İnternet bağlantınızı kontrol edin.',
       isRetryable: true,
       category: 'SERVER_OR_NETWORK',
     };
@@ -68,8 +67,7 @@ export function parseAppError(
   if (status === 403 && errorObj?.code && csrfFailureCodes.has(errorObj.code)) {
     invalidateCsrfToken();
     return {
-      message:
-        'Güvenlik oturumu yenilenmeli. Aynı işlemi güvenli biçimde yeniden denemek için Tekrar Dene seçeneğini kullanınız.',
+      message: 'İşlem doğrulaması yenilenmeli. Aynı işlemi tekrar deneyin.',
       isRetryable: true,
       category: 'SERVER_OR_NETWORK',
     };
@@ -77,7 +75,7 @@ export function parseAppError(
 
   if (status === 403) {
     return {
-      message: 'Bu işlem için yetkiniz bulunmamaktadır veya erişim reddedildi.',
+      message: 'Bu işlem için yetkiniz yok.',
       isRetryable: false,
       category: 'FORBIDDEN',
     };
@@ -92,8 +90,7 @@ export function parseAppError(
       };
     }
     return {
-      message:
-        'Veri başka bir işlem tarafından güncellenmiş veya işlem çakışması tespit edildi. Lütfen sayfayı yenileyip güncel durumu kontrol ediniz.',
+      message: 'Kayıt başka bir işlemde değişti. Güncel bilgileri kontrol edin.',
       isRetryable: false,
       category: 'CONFLICT',
     };
@@ -101,7 +98,7 @@ export function parseAppError(
 
   if (status === 404) {
     return {
-      message: 'Kayıt kullanılamıyor veya bu kaydı görme yetkiniz bulunmuyor.',
+      message: 'Kayıt bulunamadı veya erişiminiz yok.',
       isRetryable: false,
       category: 'NOT_FOUND',
     };
@@ -109,14 +106,14 @@ export function parseAppError(
 
   if (status >= 400 && status < 500) {
     return {
-      message: 'Girdi doğrulama hatası: Geçersiz veya eksik veri sağlandı.',
+      message: 'Bazı bilgiler eksik veya geçersiz. Formu kontrol edin.',
       isRetryable: false,
       category: 'VALIDATION',
     };
   }
 
   return {
-    message: 'Sunucuda geçici bir hata oluştu. Lütfen daha sonra tekrar deneyiniz.',
+    message: 'Hizmet geçici olarak kullanılamıyor. Biraz sonra tekrar deneyin.',
     isRetryable: true,
     category: 'SERVER_OR_NETWORK',
   };

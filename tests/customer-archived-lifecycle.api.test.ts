@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { localAuthFixture } from './support/local-auth-fixture';
+import { seedClosedRecord } from './support/closed-record-fixture';
 import {
   enableCompanyRegistration,
   registrationNumber,
@@ -114,16 +115,7 @@ async function setup(kind: Kind) {
   return { id: customer.id, path, current, op };
 }
 async function archive(s: Awaited<ReturnType<typeof setup>>) {
-  const current = await data<CustomerDto>(await f.request(s.path, 'GET', owner), 200);
-  await data(
-    await send(
-      operation(s.path + '/archive', 'POST', {
-        expectedVersion: current.version,
-        reasonCode: 'TEST_CLOSED',
-      }),
-    ),
-    200,
-  );
+  await seedClosedRecord(f.db, 'customers', s.id);
 }
 async function snapshot(id: string) {
   const [parent, contacts, refs, receipts, audits] = await Promise.all([

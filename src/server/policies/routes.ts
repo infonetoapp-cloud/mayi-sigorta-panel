@@ -18,7 +18,6 @@ import { generateIdentityBoundCsrfToken, verifyCsrfMutationGuard } from '../secu
 import type { AppDependencies, Env } from '../index';
 import {
   assignPolicy,
-  archivePolicy,
   createPolicyAmendment,
   createPolicyExternalReference,
   createPolicyParty,
@@ -48,7 +47,7 @@ type E = { Bindings: Env };
 export function registerPolicyRoutes(app: Hono<E>, dependencies: AppDependencies = {}) {
   const fail = (
     c: Context<E>,
-    status: 400 | 401 | 403 | 404 | 409 | 413 | 415 | 429 | 500 | 503,
+    status: 400 | 401 | 403 | 404 | 409 | 410 | 413 | 415 | 429 | 500 | 503,
     code: string,
     message: string,
   ) => {
@@ -446,25 +445,7 @@ export function registerPolicyRoutes(app: Hono<E>, dependencies: AppDependencies
     c.header('Cache-Control', 'private, no-store');
     const a = await auth(c);
     if (!a) return fail(c, 401, 'UNAUTHORIZED', 'Kimlik doğrulanamadı.');
-    const key = await guard(c, a.principal.subject);
-    if (!key) return fail(c, 403, 'FORBIDDEN', 'CSRF veya işlem anahtarı geçersiz.');
-    try {
-      const r = await archivePolicy(
-        a.context,
-        c.env.DB,
-        c.req.param('id'),
-        await c.req.json(),
-        key,
-      );
-      return c.json({
-        success: true,
-        data: r.data,
-        replayed: r.replayed,
-        timestamp: new Date().toISOString(),
-      });
-    } catch (e) {
-      return error(c, e);
-    }
+    return fail(c, 410, 'ARCHIVE_REMOVED', 'Bu işlem panelden kaldırıldı.');
   });
   app.get(`/secure/api/csrf-token`, async (c) => {
     c.header('Cache-Control', 'private, no-store');

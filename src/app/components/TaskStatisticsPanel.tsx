@@ -167,9 +167,8 @@ function Statistics({
             </p>
             <p>
               Yalnız mevcut kayıt ve hassasiyet izinleri kapsamındaki görevler sayılır. Açık işlerde
-              arşivli müşteri/poliçe, aktif olmayan poliçe ve kapanmış yenileme dışarıdadır.
-              Tamamlanan faaliyet geçmişi, kayıt sonradan arşivlense veya personel pasifleşse de
-              yetki kapsamındaysa korunur.
+              işleme kapalı müşteri ve poliçeler ile sonuçlanmış yenilemeler yer almaz. Tamamlanan
+              işlerin geçmişi, kayıt veya çalışan sonradan kapatılsa da yetki kapsamındaysa korunur.
             </p>
           </details>
           {view === 'team' && !summaryOnly && (

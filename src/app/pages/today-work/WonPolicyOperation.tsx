@@ -449,7 +449,7 @@ export function WonPolicyOperation(props: Props) {
         if (alive(e, c)) {
           fail(cause);
           setError(
-            'Seçilen poliçe uygun veya yetkili değil. Aynı müşterinin aktif, arşivlenmemiş yeni dönem poliçesini ayrıca seçin.',
+            'Seçilen poliçe uygun veya yetkili değil. Aynı müşterinin yürürlükteki yeni dönem poliçesini ayrıca seçin.',
           );
         }
       }

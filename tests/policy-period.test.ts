@@ -16,5 +16,5 @@ it('never presents cancelled, voided or archived records as current coverage', (
   expect(policyPeriodLabel({ ...policy, status: 'VOIDED' }, '2026-11-17')).toBe('Geçersiz');
   expect(
     policyPeriodLabel({ ...policy, status: 'ACTIVE', archivedAt: '2026-11-15' }, '2026-11-17'),
-  ).toBe('Arşivlenmiş kayıt');
+  ).toBe('İşleme kapalı');
 });

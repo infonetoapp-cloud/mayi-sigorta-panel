@@ -125,7 +125,9 @@ it('does not offer modern contact editing on archived customers', async () => {
   profile();
   fireEvent.click(await screen.findByRole('link', { name: 'İletişim' }));
   expect(screen.queryByRole('button', { name: 'Düzenle' })).toBeNull();
-  expect(screen.getByText('Arşivlenmiş müşterinin iletişim bilgileri düzenlenemez.')).toBeTruthy();
+  expect(
+    screen.getByText('Bu müşterinin iletişim bilgileri yalnız görüntülenebilir.'),
+  ).toBeTruthy();
 });
 it('hides an already loaded profile immediately while the next profile loads', async () => {
   let release!: (response: Response) => void;

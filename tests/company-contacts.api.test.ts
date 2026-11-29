@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { localAuthFixture } from './support/local-auth-fixture';
+import { seedClosedRecord } from './support/closed-record-fixture';
 import {
   enableCompanyRegistration,
   registrationNumber,
@@ -232,10 +233,7 @@ it('denies cross-agency, ungranted and revoked-session contact writes without ef
 });
 it('retains archived history while rejecting every new company-contact write', async () => {
   const company = await current();
-  await data(
-    await send('/archive', 'POST', { expectedVersion: company.version, reasonCode: 'DEMO_CLOSED' }),
-    200,
-  );
+  await seedClosedRecord(f.db, 'customers', company.id);
   const before = await snapshot(),
     target = (await current()).contacts!.find((c) => c.id === first.id)!;
   for (const [suffix, method, payload] of [

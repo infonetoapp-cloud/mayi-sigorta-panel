@@ -343,9 +343,7 @@ function ClaimDetailPanel({
                 </dd>
               </div>
             </dl>
-            {d.claim.parentArchived && (
-              <p>Arşivlenmiş müşteri veya poliçenin geçmişi görüntüleniyor.</p>
-            )}
+            {d.claim.parentArchived && <p>İşleme kapalı kayıtların geçmişi görüntüleniyor.</p>}
             <section className="finance-record" aria-labelledby="claim-history-title">
               <h3 id="claim-history-title">İşlem ve not geçmişi</h3>
               {!d.history.length && <p>Henüz işlem geçmişi yok.</p>}

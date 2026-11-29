@@ -129,7 +129,7 @@ export function PolicyPartiesSection({
       } else {
         if (fresh.archivedAt) {
           setNeedsComparison(true);
-          setError('Arşivlenmiş poliçe salt okunurdur.');
+          setError('Bu poliçe yalnız görüntülenebilir.');
           return;
         }
         if (mode?.kind === 'create') {
@@ -153,7 +153,7 @@ export function PolicyPartiesSection({
       block(cause);
       setError(
         completed.current
-          ? 'İşlem kaydedildi; yetkili poliçe ve taraf listesi okunamadı. Yalnız GET yeniden denenecek.'
+          ? 'İşlem kaydedildi. Poliçe ve taraf listesi yeniden yüklenebilir.'
           : 'Güncel kayıtlar veya seçili müşteri doğrulanamadı. Taslağınız korundu; yeniden karşılaştırın.',
       );
     } finally {
@@ -284,7 +284,7 @@ export function PolicyPartiesSection({
           error={initial.error}
           reload={initial.reload}
         />
-        {archived && <p>Arşivlenmiş poliçenin taraf geçmişi salt okunurdur.</p>}
+        {archived && <p>Bu poliçenin taraf geçmişi yalnız görüntülenebilir.</p>}
         {error && <p role="alert">{error}</p>}
         {success && <p role="status">{success}</p>}
         {busy && <p role="status">İşlem sürüyor…</p>}

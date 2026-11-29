@@ -15,7 +15,7 @@ export function policyPeriodLabel(
   policy: { status: PolicyStatus; startDate: string; endDate: string; archivedAt?: string | null },
   today = istanbulToday(),
 ): string {
-  if (policy.archivedAt) return 'Arşivlenmiş kayıt';
+  if (policy.archivedAt) return 'İşleme kapalı';
   if (policy.status !== 'ACTIVE') return policyStatusLabel[policy.status];
   if (
     !calendarDate.safeParse(policy.startDate).success ||

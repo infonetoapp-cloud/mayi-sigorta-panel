@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { localAuthFixture } from './support/local-auth-fixture';
+import { seedClosedRecord } from './support/closed-record-fixture';
 import {
   enableCompanyRegistration,
   registrationNumber,
@@ -289,15 +290,7 @@ it('rejects invalid premium/currency/dependencies/installments without successfu
     .run();
 });
 it('rejects archived-policy edits and new policies for archived customers atomically', async () => {
-  const current = await data<PolicyDetailDto>(
-    await f.request('/api/policies/' + policy.id, 'GET', owner),
-  );
-  await data(
-    await send('/api/policies/' + policy.id + '/archive', 'POST', {
-      expectedVersion: current.version,
-      reasonCode: 'HISTORICAL_RECORD',
-    }),
-  );
+  await seedClosedRecord(f.db, 'policies', policy.id);
   const archived = await data<PolicyDetailDto>(
     await f.request('/api/policies/' + policy.id, 'GET', owner),
   );
@@ -320,12 +313,7 @@ it('rejects archived-policy edits and new policies for archived customers atomic
     }),
     201,
   );
-  await data(
-    await send('/api/customers/' + empty.id + '/archive', 'POST', {
-      expectedVersion: empty.version,
-      reasonCode: 'NO_LONGER_ACTIVE',
-    }),
-  );
+  await seedClosedRecord(f.db, 'customers', empty.id);
   before = await snapshot();
   expect(
     (

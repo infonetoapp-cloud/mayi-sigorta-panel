@@ -98,9 +98,11 @@ function ReadinessReport({ data }: { data: Status }) {
           ? 'Sürüm uyuşmuyor'
           : 'Doğrulanamadı',
       detail: `${data.database === 'OK' ? 'Bağlantı çalışıyor' : 'Bağlantı doğrulanamadı'} · ${
-        { OK: 'Şema güncel', MISMATCH: 'Şema sürümü farklı', UNKNOWN: 'Şema doğrulanamadı' }[
-          data.schema
-        ]
+        {
+          OK: 'Kayıt yapısı güncel',
+          MISMATCH: 'Kayıt yapısının güncellenmesi gerekiyor',
+          UNKNOWN: 'Kayıt yapısı doğrulanamadı',
+        }[data.schema]
       }`,
     },
     {
@@ -136,7 +138,7 @@ function ReadinessReport({ data }: { data: Status }) {
           {data.backup === 'UNKNOWN' && (
             <span className="block">
               {data.backupObservationConfigured === false
-                ? 'Yedek gözlem bağlantısı kurulmamış.'
+                ? 'Yedek durumu için bağlantı kurulmamış.'
                 : data.backupEvidenceMismatch
                   ? 'Depodaki yedek kayıtları birbiriyle eşleşmedi.'
                   : 'Yedek durum bilgisi alınamadı.'}
@@ -223,8 +225,8 @@ function ReadinessReport({ data }: { data: Status }) {
         <dl>
           {[
             ['Çalışan belge erişimi', data.documentAccessEnabled],
-            ['Belge işleyicisi', data.documentWorkerEnabled],
-            ['Belge zamanlayıcısı', data.documentScheduleEnabled],
+            ['Otomatik belge işlemleri', data.documentWorkerEnabled],
+            ['Planlı belge kontrolleri', data.documentScheduleEnabled],
           ].map(([label, enabled]) => (
             <div key={String(label)}>
               <dt>{label}</dt>

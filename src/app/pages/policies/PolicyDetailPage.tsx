@@ -19,7 +19,6 @@ import {
 import { policyDetailFor } from './policy-read-schemas';
 import { ReturnToWork, useWorkReturnBookmark } from '../today-work/work-navigation';
 import {
-  policyDate,
   storedPolicyDate,
   policyMoney,
   policyStatusLabel,
@@ -33,11 +32,11 @@ const mainSections = [
 ] as const;
 const otherSections = [
   ['external-references', 'Harici kayıt numaraları'],
-  ['management', 'Sorumlu, arşiv ve iptal'],
+  ['management', 'Sorumlu ve iptal'],
 ] as const;
 const sections = [...mainSections, ...otherSections];
 
-function PolicyPage({ id, owner }: { id: string; owner: boolean }) {
+function PolicyPage({ id }: { id: string }) {
   const location = useLocation();
   const workOrigin = useWorkReturnBookmark();
   const [params] = useSearchParams();
@@ -140,8 +139,7 @@ function PolicyPage({ id, owner }: { id: string; owner: boolean }) {
           {policy.archivedAt && (
             <p className="customer-legacy-hint">
               {policy.status !== 'ACTIVE' ? `${policyStatusLabel[policy.status]} · ` : ''}
-              Arşiv tarihi: {policyDate(policy.archivedAt)}
-              {policy.archiveReason ? ` · ${policy.archiveReason}` : ''}
+              Bu poliçe yalnız görüntülenebilir.
             </p>
           )}
           <nav className="policy-detail-nav" aria-label="Poliçe bölümleri">
@@ -227,7 +225,6 @@ function PolicyPage({ id, owner }: { id: string; owner: boolean }) {
             <PolicyManagementSection
               key={`management:${id}`}
               policy={policy}
-              owner={owner}
               onUpdated={acceptUpdated}
             />
           ) : (
@@ -258,7 +255,7 @@ function PolicyPage({ id, owner }: { id: string; owner: boolean }) {
     </div>
   );
 }
-export default function PolicyDetailPage({ owner = false }: { owner?: boolean }) {
+export default function PolicyDetailPage() {
   const { policyId = '' } = useParams();
-  return <PolicyPage key={policyId} id={policyId} owner={owner} />;
+  return <PolicyPage key={policyId} id={policyId} />;
 }

@@ -298,8 +298,8 @@ function Detail({ id }: { id: string }) {
           {item.parentArchived || item.policy.status !== 'ACTIVE' ? (
             <div>
               <p>
-                Arşivlenmiş veya işlem için kapalı müşteri/poliçenin yenileme özeti salt okunur
-                gösterilir.
+                Bu yenilemenin müşteri veya poliçe kaydı işleme kapalı. Özet yalnız
+                görüntülenebilir.
               </p>
               <RenewalPriceWorkspace
                 renewalId={id}

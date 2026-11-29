@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { localAuthFixture } from './support/local-auth-fixture';
+import { seedClosedRecord } from './support/closed-record-fixture';
 import {
   enableCompanyRegistration,
   registrationNumber,
@@ -264,17 +265,7 @@ it('allows only one concurrent append at the same parent CAS and rolls back the 
   expect(await snapshot()).toBe(before);
 });
 it('keeps authorized historical reads after archive and rejects both new append commands', async () => {
-  const csrf = await f.csrf(owner);
-  await data(
-    await f.request(
-      path + '/archive',
-      'POST',
-      owner,
-      { expectedVersion: await version(), reasonCode: 'HISTORICAL_RECORD' },
-      csrf,
-      { 'idempotency-key': crypto.randomUUID() },
-    ),
-  );
+  await seedClosedRecord(f.db, 'policies', path.split('/').at(-1)!);
   const before = await snapshot();
   for (const actor of [owner, ahmet, ayse])
     for (const section of ['amendments', 'external-references']) {

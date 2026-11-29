@@ -22,7 +22,6 @@ import { SensitiveSearchPanel } from './components/SensitiveSearchPanel';
 import { CatalogsPanel } from './components/CatalogsPanel';
 import { AgencySettingsPanel } from './components/AgencySettingsPanel';
 import { PolicyPanel } from './components/PolicyPanel';
-import { CustomerArchiveSection } from './components/CustomerArchiveSection';
 import { TodayWorkPanel } from './components/TodayWorkPanel';
 import { DocumentSection } from './components/DocumentSection';
 
@@ -1524,11 +1523,6 @@ export const App: React.FC<{
                   )}
                 </div>
 
-                <CustomerArchiveSection
-                  customer={selectedCustomer}
-                  onCustomerReload={() => loadCustomerDetail(selectedCustomer.id)}
-                />
-
                 {/* Kurumsal Müşteri İse Yetkililer Bölümü */}
                 {selectedCustomer.type === 'COMPANY' && selectedCustomer.archivedAt == null && (
                   <div>
@@ -1541,7 +1535,7 @@ export const App: React.FC<{
                       }}
                     >
                       <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: 600 }}>
-                        Şirket Yetkilileri (Contacts)
+                        Şirket irtibat kişileri
                       </h4>
                       <button
                         type="button"

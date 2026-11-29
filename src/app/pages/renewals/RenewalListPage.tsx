@@ -302,7 +302,7 @@ export default function RenewalListPage({ owner = false }: { owner?: boolean }) 
                         ) : (
                           <RenewalStatus state={item.state} />
                         )}
-                        {item.parentArchived && <small>Arşiv kaydı</small>}
+                        {item.parentArchived && <small>İşleme kapalı</small>}
                       </td>
                       <td role="cell" data-label="İşlem" className="renewal-table-action">
                         <Button asChild variant="outline">

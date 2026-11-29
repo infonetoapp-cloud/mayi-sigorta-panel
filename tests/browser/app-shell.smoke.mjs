@@ -727,38 +727,31 @@ try {
           .waitFor();
       }
       if (index === 0 && type === 'COMPANY') {
-        stage = 'modern-archive-open-management';
+        stage = 'modern-record-management';
         await page.getByRole('link', { name: 'Diğer müşteri işlemleri', exact: true }).click();
-        stage = 'modern-archive-open-form';
         await page.getByRole('heading', { name: 'Müşteri işlemleri', exact: true }).waitFor();
-        await page.getByRole('button', { name: 'Müşteriyi arşivle', exact: true }).click();
-        const archiveDialog = page.getByRole('dialog', { name: 'Müşteriyi arşivle' });
-        stage = 'modern-archive-select-reason';
-        await archiveDialog
-          .getByRole('combobox', { name: 'Arşiv nedeni' })
-          .selectOption('DATA_CLEANUP');
-        stage = 'modern-archive-write';
-        const archiveResponse = page.waitForResponse(
-          (res) => res.url().endsWith('/archive') && res.request().method() === 'POST',
-        );
-        await archiveDialog
-          .getByRole('button', { name: 'Arşivlemeyi onayla', exact: true })
-          .click();
-        const archive = await archiveResponse;
-        if (archive.status() !== 200) {
-          const { error } = await archive.json();
-          console.error('SMOKE_ARCHIVE_RESULT', archive.status(), error?.code ?? 'UNKNOWN');
-        }
-        assert.equal(archive.status(), 200);
-        stage = 'modern-archive-readback';
-        await page
-          .getByText('Bu müşteri arşivlenmiş. Geçmiş kayıtları korunur.', { exact: true })
-          .waitFor();
+        assert.equal(await page.getByRole('button', { name: /arşiv/i }).count(), 0);
+        assert.equal(await page.getByRole('heading', { name: 'Arşiv', exact: true }).count(), 0);
+        const customerPath = new URL(page.url()).pathname.split('/advanced')[0];
+        const retired = await page.evaluate(async (path) => {
+          const response = await globalThis.fetch(path + '/archive', { method: 'POST' });
+          return { status: response.status, code: (await response.json()).error?.code };
+        }, '/api' + customerPath);
+        assert.deepEqual(retired, { status: 410, code: 'ARCHIVE_REMOVED' });
+        const historicalId = customerPath.split('/').at(-1);
+        await demo.db
+          .prepare(
+            "UPDATE customers SET archived_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'), archived_by_membership_id='demo-member-owner', archive_reason_code='HISTORICAL_RECORD', version=version+1 WHERE id=?",
+          )
+          .bind(historicalId)
+          .run();
+        await page.reload();
+        await page.getByText('İşleme kapalı', { exact: false }).first().waitFor();
         await page.getByRole('link', { name: 'Müşteri kartına dön', exact: true }).click();
         await page.getByRole('link', { name: 'İletişim', exact: true }).click();
         stage = 'modern-archive-denial';
         await page
-          .getByText('Arşivlenmiş müşterinin iletişim bilgileri düzenlenemez.', { exact: true })
+          .getByText('Bu müşterinin iletişim bilgileri yalnız görüntülenebilir.', { exact: true })
           .waitFor();
         assert.equal(await page.getByRole('button', { name: 'Düzenle', exact: true }).count(), 0);
         assert.equal(await page.getByRole('button', { name: 'Kişi ekle', exact: true }).count(), 0);

@@ -119,7 +119,7 @@ export const CustomerAssignmentSection: React.FC<CustomerAssignmentSectionProps>
     if (e) e.preventDefault();
     if (!selectedAssignee.trim()) {
       setActionError({
-        message: 'Girdi doğrulama hatası: Temsilci seçilmelidir.',
+        message: 'Atamak için bir çalışan seçin.',
         isRetryable: false,
         category: 'VALIDATION',
       });

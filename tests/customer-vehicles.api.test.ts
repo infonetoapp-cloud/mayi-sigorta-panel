@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { beforeAll, afterAll, it, expect } from 'vitest';
 import { localAuthFixture } from './support/local-auth-fixture';
+import { seedClosedRecord } from './support/closed-record-fixture';
 import { verifyOperationalRecovery } from '../scripts/recovery/operational-data-proof';
 import type { CustomerVehicle } from '../src/shared/vehicles';
 import type { PolicyDetailDto } from '../src/shared/types';
@@ -297,17 +298,7 @@ it('enforces agency/assignment, CSRF, bounded pages, input validation and archiv
         )
       ).status,
     ).toBe(400);
-  expect(
-    (
-      await write(
-        `customers/${id}/archive`,
-        { expectedVersion: 1, reasonCode: 'TEST_COMPLETE' },
-        owner,
-        crypto.randomUUID(),
-        'POST',
-      )
-    ).status,
-  ).toBe(200);
+  await seedClosedRecord(f.db, 'customers', id);
   expect(
     (
       await write(
