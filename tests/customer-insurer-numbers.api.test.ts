@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { beforeAll, afterAll, it, expect } from 'vitest';
 import { localAuthFixture } from './support/local-auth-fixture';
+import { seedClosedRecord } from './support/closed-record-fixture';
 let f: Awaited<ReturnType<typeof localAuthFixture>>;
 let owner: string, member: string, foreign: string;
 beforeAll(async () => {
@@ -132,15 +133,7 @@ it('enforces customer assignment, agency, active company, archived parent, CSRF 
       )
     ).status,
   ).toBe(400);
-  const archived = await f.request(
-    `/api/customers/${id}/archive`,
-    'POST',
-    owner,
-    { expectedVersion: 1, reasonCode: 'TEST_COMPLETE' },
-    await f.csrf(owner),
-    { 'idempotency-key': crypto.randomUUID() },
-  );
-  expect(archived.status).toBe(200);
+  await seedClosedRecord(f.db, 'customers', id);
   expect((await put(id, '1', 'num-i', 2)).status).toBe(409);
 });
 it('replays a confirmed write after company deactivation but rejects new writes and limits directory fields', async () => {

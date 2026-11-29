@@ -583,7 +583,7 @@ it('blocks a preserved conflict draft when comparison discovers archive', async 
   fireEvent.change(await screen.findByLabelText('Poliçe numarası'), { target: { value: 'DRAFT' } });
   fireEvent.click(screen.getByRole('button', { name: 'Değişiklikleri kaydet' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Güncel poliçeyi karşılaştır' }));
-  await screen.findByText('Arşivlenmiş poliçe düzenlenemez.');
+  await screen.findByText('Bu poliçe yalnız görüntülenebilir.');
   expect(screen.queryByLabelText('Poliçe numarası')).toBeNull();
   expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'PATCH')).toHaveLength(1);
 });

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { localAuthFixture } from './support/local-auth-fixture';
+import { seedClosedRecord } from './support/closed-record-fixture';
 import { createOnboardingTemplateGrants } from '../src/shared/permissions';
 import type { PolicyLifecycleContext } from '../src/shared/policy-cancellation';
 import type {
@@ -350,13 +351,7 @@ it('preserves archived history independently from cancellation or void status', 
       }),
     );
   }
-  const current = await data<PolicyDetailDto>(await f.request(path, 'GET', cookie));
-  await data(
-    await post(path + '/archive', {
-      expectedVersion: current.version,
-      reasonCode: 'HISTORICAL_RECORD',
-    }),
-  );
+  await seedClosedRecord(f.db, 'policies', policies[0]!.id);
   for (const actor of [cookie, ahmet, ayse]) {
     const detail = await data<PolicyDetailDto>(await f.request(path, 'GET', actor));
     expect(detail.status).toBe('ACTIVE');

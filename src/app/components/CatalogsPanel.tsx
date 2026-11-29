@@ -256,7 +256,7 @@ export const CatalogsPanel: React.FC = () => {
         .querySelector<HTMLElement>('input:invalid, select:invalid, textarea:invalid')
         ?.focus();
       setMutationError({
-        message: 'Girdi doğrulama hatası: Kod ve isim zorunludur.',
+        message: 'Kod ve ad alanlarını doldurun.',
         isRetryable: false,
         category: 'VALIDATION',
       });
@@ -292,7 +292,7 @@ export const CatalogsPanel: React.FC = () => {
     if (activeCatalog === 'products') {
       if (!createInsurerId.trim() || !createBranchId.trim()) {
         setMutationError({
-          message: 'Girdi doğrulama hatası: Sigortacı ve branş seçimi zorunludur.',
+          message: 'Sigorta şirketi ve branş seçin.',
           isRetryable: false,
           category: 'VALIDATION',
         });
@@ -341,7 +341,7 @@ export const CatalogsPanel: React.FC = () => {
         .querySelector<HTMLElement>('input:invalid, select:invalid, textarea:invalid')
         ?.focus();
       setMutationError({
-        message: 'Girdi doğrulama hatası: İsim zorunludur.',
+        message: 'Ad alanını doldurun.',
         isRetryable: false,
         category: 'VALIDATION',
       });

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { localAuthFixture } from './support/local-auth-fixture';
+import { seedClosedRecord } from './support/closed-record-fixture';
 import {
   enableCompanyRegistration,
   registrationNumber,
@@ -137,14 +138,7 @@ it('holds PATCH after all preflights while a real archive commits, then rolls ba
         throw new Error('PATCH_DID_NOT_REACH_BATCH_BARRIER');
       }),
     ]);
-    expect(
-      (
-        await write(`${path}/archive`, 'POST', {
-          expectedVersion: customer.version,
-          reasonCode: 'RACE_CLOSED',
-        })
-      ).status,
-    ).toBe(200);
+    await seedClosedRecord(f.db, 'customers', customer.id);
     const before = await state(customer.id, key);
     release();
     expect((await pending).status).toBe(409);
@@ -217,14 +211,7 @@ it('preserves CAS conflict, exact PATCH replay, and archive mutation denial', as
     .data;
   expect(current.email).toBe('updated@demo.invalid');
   expect(current.version).toBe(customer.version + 1);
-  expect(
-    (
-      await write(`${path}/archive`, 'POST', {
-        expectedVersion: current.version,
-        reasonCode: 'DEMO_CLOSED',
-      })
-    ).status,
-  ).toBe(200);
+  await seedClosedRecord(f.db, 'customers', customer.id);
   const blockedKey = crypto.randomUUID();
   const before = await state(customer.id, blockedKey);
   const blocked = await write(

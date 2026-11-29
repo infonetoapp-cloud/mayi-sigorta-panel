@@ -360,7 +360,7 @@ export function CustomerContactSection({
             </p>
           </div>
         )}
-        {archived && <p role="alert">Bu müşteri arşivlenmiş; iletişim bilgileri düzenlenemez.</p>}
+        {archived && <p role="alert">Bu müşterinin iletişim bilgileri yalnız görüntülenebilir.</p>}
         {error && <p role="alert">{error}</p>}
         {busy && <p role="status">İşlem sürüyor…</p>}
         <div

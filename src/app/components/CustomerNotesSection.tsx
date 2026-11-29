@@ -274,7 +274,7 @@ export function CustomerNotesSection({
           )}
         </form>
       )}
-      {archived && <p>Arşivlenmiş müşteriye yeni not eklenemez.</p>}
+      {archived && <p>İşleme kapalı müşteriye yeni not eklenemez.</p>}
       {!composerOnly && opened && !loading && !readError && !items.length && (
         <p>Henüz müşteri notu yok.</p>
       )}

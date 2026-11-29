@@ -25,7 +25,7 @@ export default function CompatibilityPage({
           <BackLink to={customerId ? `/customers/${encodeURIComponent(customerId)}` : '/customers'}>
             {customerId ? 'Müşteri profiline dön' : 'Müşteri listesine dön'}
           </BackLink>
-          {customerMode === 'advanced' && <h2>Atama, arşiv ve kimlik işlemleri</h2>}
+          {customerMode === 'advanced' && <h2>Atama ve kimlik işlemleri</h2>}
           {customerMode === 'advanced' && customerId && (
             <>
               <Button asChild variant="outline">

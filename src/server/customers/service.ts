@@ -1781,7 +1781,7 @@ export async function assignCustomer(
   if (existing.archived_at != null) {
     throw new DomainConstraintViolationError(
       'CUSTOMER_ARCHIVED',
-      'Arşivlenmiş müşteri değiştirilemez.',
+      'Bu müşteri işleme kapalı. Bilgileri yalnızca görüntülenebilir.',
     );
   }
 

@@ -147,7 +147,7 @@ export const CustomerIdentitySection: React.FC<CustomerIdentitySectionProps> = (
     if (e) e.preventDefault();
     if (!identityValue.trim()) {
       setActionError({
-        message: 'Girdi doğrulama hatası: Kimlik numarası boş olamaz.',
+        message: 'Kimlik numarasını girin.',
         isRetryable: false,
         category: 'VALIDATION',
       });

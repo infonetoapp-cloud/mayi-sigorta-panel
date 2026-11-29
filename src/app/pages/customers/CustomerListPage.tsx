@@ -346,7 +346,7 @@ export default function CustomerListPage() {
                           className={customer.archivedAt ? undefined : 'customer-row-active'}
                           tone={customer.archivedAt ? 'neutral' : 'success'}
                         >
-                          {customer.archivedAt ? 'Arşivlenmiş' : 'Aktif'}
+                          {customer.archivedAt ? 'İşleme kapalı' : 'Aktif'}
                         </RecordStatus>
                       </td>
                     </tr>

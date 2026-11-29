@@ -378,7 +378,7 @@ export function CompanyContactsSection({
           </Button>
         )}
       </div>
-      {archived && <p>Arşivlenmiş müşteride irtibat bilgileri salt okunur.</p>}
+      {archived && <p>Bu müşterinin irtibat bilgileri yalnız görüntülenebilir.</p>}
       {mode && (
         <CustomerEditDialog
           title={editorTitle}

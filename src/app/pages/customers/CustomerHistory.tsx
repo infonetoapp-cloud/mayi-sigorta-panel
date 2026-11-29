@@ -334,7 +334,7 @@ export function CustomerHistory({
                     {item.kind === 'POLICY' && (item.archived || item.status !== 'ACTIVE') && (
                       <small>
                         {[
-                          item.archived && 'Arşivlenmiş',
+                          item.archived && 'İşleme kapalı',
                           item.status === 'CANCELLED' && 'İptal',
                           item.status === 'VOIDED' && 'Geçersiz',
                         ]

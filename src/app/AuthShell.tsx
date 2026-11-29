@@ -17,22 +17,30 @@ export interface AuthSessionDto {
   isOwner: boolean;
 }
 export async function authMutation(path: string, body: unknown): Promise<Record<string, unknown>> {
-  const csrfResponse = await fetch('/api/auth/csrf-token', { cache: 'no-store' });
-  const csrf = (await csrfResponse.json()) as { data?: { token: string } };
-  if (!csrfResponse.ok || !csrf.data?.token) throw new Error('Oturum yenilenmeli.');
-  const response = await fetch(path, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-csrf-token': csrf.data.token },
-    body: JSON.stringify(body),
-    cache: 'no-store',
-  });
-  const result = (await response.json()) as {
-    data?: Record<string, unknown>;
-    error?: { code?: string };
-  };
-  if (!response.ok) throw new Error(authErrorMessage(result.error?.code, response.status));
-  invalidateCsrfToken();
-  return result.data ?? {};
+  try {
+    const csrfResponse = await fetch('/api/auth/csrf-token', { cache: 'no-store' });
+    const csrf = (await csrfResponse.json()) as { data?: { token: string } };
+    if (!csrfResponse.ok || !csrf.data?.token) throw new Error('Oturum yenilenmeli.');
+    const response = await fetch(path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-csrf-token': csrf.data.token },
+      body: JSON.stringify(body),
+      cache: 'no-store',
+    });
+    const result = (await response.json()) as {
+      data?: Record<string, unknown>;
+      error?: { code?: string };
+    };
+    if (!response.ok) throw new Error(authErrorMessage(result.error?.code, response.status));
+    invalidateCsrfToken();
+    return result.data ?? {};
+  } catch (error) {
+    if (error instanceof TypeError)
+      throw new Error('Bağlantı kurulamadı. İnternet bağlantınızı kontrol edin.', { cause: error });
+    if (error instanceof SyntaxError)
+      throw new Error('İşlem sonucu alınamadı. Biraz sonra tekrar deneyin.', { cause: error });
+    throw error;
+  }
 }
 export function ReauthForm({
   onSuccess,

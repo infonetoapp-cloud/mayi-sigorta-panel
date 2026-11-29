@@ -3,7 +3,6 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { App, invalidateCsrfToken } from '../src/app/App';
 import { PolicyPanel } from '../src/app/components/PolicyPanel';
-import { CustomerArchiveSection } from '../src/app/components/CustomerArchiveSection';
 import type {
   CustomerDetailDto,
   PolicyDetailDto,
@@ -218,7 +217,7 @@ describe('M2 Batch-B policy/customer lifecycle UI', () => {
       screen.getAllByText((_, element) => element?.textContent?.includes('1.234,56') ?? false)
         .length,
     ).toBeGreaterThan(0);
-    expect(screen.getByText(/tek sözleşme dönemini temsil eder/i)).toBeTruthy();
+    expect(screen.getByText('Bu poliçe tek bir sözleşme dönemine aittir.')).toBeTruthy();
     expect(screen.queryByText(/yenileme oluştur/i)).toBeNull();
   });
 
@@ -594,79 +593,25 @@ describe('M2 Batch-B policy/customer lifecycle UI', () => {
     });
     await openPolicyDetail();
     fireEvent.click(screen.getByRole('button', { name: /Referans Ekle/i }));
-    fireEvent.change(screen.getByLabelText('Kaynak Sistem'), { target: { value: 'IMPORT' } });
-    fireEvent.change(screen.getByLabelText('Harici Anahtar'), { target: { value: 'EXT-1' } });
+    fireEvent.change(screen.getByLabelText('Kaynak adı'), { target: { value: 'IMPORT' } });
+    fireEvent.change(screen.getByLabelText('Dış kayıt numarası'), { target: { value: 'EXT-1' } });
     fireEvent.click(screen.getByRole('button', { name: /Referansı Kaydet/i }));
     fireEvent.click(await screen.findByRole('button', { name: 'Tekrar Dene' }));
     await waitFor(() => expect(keys).toHaveLength(2));
     expect(keys[0]).toBe(keys[1]);
     fireEvent.click(screen.getByRole('button', { name: /Referans Ekle/i }));
-    fireEvent.change(screen.getByLabelText('Kaynak Sistem'), { target: { value: 'IMPORT' } });
-    fireEvent.change(screen.getByLabelText('Harici Anahtar'), { target: { value: 'EXT-1' } });
+    fireEvent.change(screen.getByLabelText('Kaynak adı'), { target: { value: 'IMPORT' } });
+    fireEvent.change(screen.getByLabelText('Dış kayıt numarası'), { target: { value: 'EXT-1' } });
     fireEvent.click(screen.getByRole('button', { name: /Referansı Kaydet/i }));
-    expect(await screen.findByText('Bu harici referans zaten mevcut.')).toBeTruthy();
+    expect(await screen.findByText('Bu dış kayıt numarası zaten kayıtlı.')).toBeTruthy();
     expect(screen.queryByText('unsafe raw duplicate details')).toBeNull();
   });
 
-  it('archives customers explicitly, requires a reason and renders OPEN_DEPENDENCIES safely', async () => {
-    let body: unknown;
-    installBaseFetch((url, init) => {
-      if (url === '/api/customers/customer-1/archive' && init?.method === 'POST') {
-        body = JSON.parse(init.body as string);
-        return response(
-          {
-            success: false,
-            error: { code: 'OPEN_DEPENDENCIES', message: 'raw SQL and identifiers' },
-          },
-          409,
-        );
-      }
-      return undefined;
-    });
-    render(<CustomerArchiveSection customer={customer} onCustomerReload={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: /Müşteriyi Arşivle/i }));
-    expect(screen.getByText(/Geçmiş kayıtlar korunur/i)).toBeTruthy();
-    expect(
-      screen.getByRole('button', { name: /Arşivlemeyi Onayla/i }).hasAttribute('disabled'),
-    ).toBe(true);
-    fireEvent.change(screen.getByLabelText('Arşiv nedeni'), {
-      target: { value: 'PORTFOLIO_CLOSED' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: /Arşivlemeyi Onayla/i }));
-    await waitFor(() =>
-      expect(body).toEqual({ expectedVersion: 3, reasonCode: 'PORTFOLIO_CLOSED' }),
-    );
-    expect(await screen.findByText(/önce açık poliçe ve işleri sonuçlandırın/i)).toBeTruthy();
-    expect(screen.queryByText(/raw SQL/)).toBeNull();
-  });
-
-  it('archives a policy without presenting archive as cancellation or voiding', async () => {
-    let body: unknown;
-    installBaseFetch((url, init) => {
-      if (url === '/api/policies/policy-1/archive' && init?.method === 'POST') {
-        body = JSON.parse(init.body as string);
-        return response({
-          success: true,
-          data: {
-            ...policy,
-            archivedAt: '2026-09-21T00:00:00Z',
-            archiveReason: 'DUPLICATE_RECORD',
-            version: 5,
-          },
-        });
-      }
-      return undefined;
-    });
+  it('returns the old policy detail without offering archival', async () => {
+    installBaseFetch();
     await openPolicyDetail();
-    fireEvent.click(screen.getByRole('button', { name: /Poliçeyi Arşivle/i }));
-    expect(screen.getByText(/iptal.*void.*değildir/i)).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Arşiv Nedeni'), {
-      target: { value: 'DUPLICATE_RECORD' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: /Arşivlemeyi Onayla/i }));
-    await waitFor(() =>
-      expect(body).toEqual({ expectedVersion: 4, reasonCode: 'DUPLICATE_RECORD' }),
-    );
+    expect(screen.queryByRole('button', { name: /poliçeyi arşivle/i })).toBeNull();
+    expect(screen.getByRole('button', { name: /poliçeyi düzenle/i })).toBeTruthy();
   });
 
   it('shows create network errors and retries with the same idempotency key', async () => {
@@ -770,7 +715,7 @@ describe('M2 Batch-B policy/customer lifecycle UI', () => {
       return undefined;
     });
     await openPolicyDetail();
-    expect(screen.getByText(/Arşivlenmiş poliçe/i)).toBeTruthy();
+    expect(screen.getByText(/Bu poliçe yalnız görüntülenebilir/i)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Poliçeyi Düzenle/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /Poliçeyi Arşivle/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /Taraf Ekle/i })).toBeNull();
@@ -798,7 +743,7 @@ describe('M2 Batch-B policy/customer lifecycle UI', () => {
     const navigateToSecure = vi.fn();
     installBaseFetch();
     await openPolicyDetail({ navigateToSecure });
-    fireEvent.click(screen.getByRole('button', { name: /Güvenli Kimlik Varyantı/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Aynı numarayla ayrı poliçe kaydet/i }));
     expect(navigateToSecure).toHaveBeenCalledWith(
       '/secure/confirm/policies/policy-1/identity-variant',
     );

@@ -104,7 +104,7 @@ export function PartyCustomerPicker({
             {state.data?.items.map((c) => (
               <option key={c.id} value={c.id} disabled={!!c.archivedAt}>
                 {c.displayName}
-                {c.archivedAt ? ' (Arşivlenmiş)' : ''}
+                {c.archivedAt ? ' (İşleme kapalı)' : ''}
               </option>
             ))}
           </select>

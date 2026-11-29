@@ -207,9 +207,7 @@ describe('İstemci Bileşen Testleri (Client Component Tests)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Müşteriler' }));
 
     await waitFor(() => {
-      expect(
-        screen.getByText('Bu işlem için yetkiniz bulunmamaktadır veya erişim reddedildi.'),
-      ).toBeDefined();
+      expect(screen.getByText('Bu işlem için yetkiniz yok.')).toBeDefined();
     });
     // 403 hatasında retry butonu bulunmamalıdır
     expect(screen.queryByRole('button', { name: 'Tekrar Dene' })).toBeNull();
@@ -240,9 +238,7 @@ describe('İstemci Bileşen Testleri (Client Component Tests)', () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText(
-          'Veri başka bir işlem tarafından güncellenmiş veya işlem çakışması tespit edildi. Lütfen sayfayı yenileyip güncel durumu kontrol ediniz.',
-        ),
+        screen.getByText('Kayıt başka bir işlemde değişti. Güncel bilgileri kontrol edin.'),
       ).toBeDefined();
     });
     expect(screen.queryByRole('button', { name: 'Tekrar Dene' })).toBeNull();
@@ -287,7 +283,7 @@ describe('İstemci Bileşen Testleri (Client Component Tests)', () => {
     const retryBtn = await screen.findByRole('button', { name: 'Tekrar Dene' });
     expect(retryBtn).toBeDefined();
     expect(
-      screen.getByText('Sunucuda geçici bir hata oluştu. Lütfen daha sonra tekrar deneyiniz.'),
+      screen.getByText('Hizmet geçici olarak kullanılamıyor. Biraz sonra tekrar deneyin.'),
     ).toBeDefined();
 
     // Kullanıcı açıkça tekrar dener
@@ -348,7 +344,7 @@ describe('İstemci Bileşen Testleri (Client Component Tests)', () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText('Girdi doğrulama hatası: Geçersiz veya eksik veri sağlandı.'),
+        screen.getByText('Bazı bilgiler eksik veya geçersiz. Formu kontrol edin.'),
       ).toBeDefined();
     });
     // Ham veritabanı veya SQL detayı arayüze sızmamalıdır
@@ -589,7 +585,7 @@ describe('İstemci Bileşen Testleri (Client Component Tests)', () => {
     render(<App />);
     fireEvent.click(screen.getByRole('button', { name: 'Müşteriler' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Detay & Yetkililer' }));
-    await screen.findByText('Şirket Yetkilileri (Contacts)');
+    await screen.findByText('Şirket irtibat kişileri');
 
     fireEvent.click(screen.getByRole('button', { name: '+ Yeni Yetkili Ekle' }));
     const contactForm = screen.getByRole('button', { name: 'Yetkiliyi Kaydet' }).closest('form');

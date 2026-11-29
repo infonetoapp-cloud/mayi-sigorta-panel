@@ -383,9 +383,7 @@ it('does not fetch operational children for archived parents or invent a private
   await screen.findByRole('heading', { name: 'Örnek Müşteri' });
   expect(children.quotes).not.toHaveBeenCalled();
   expect(children.interactions).not.toHaveBeenCalled();
-  expect(
-    screen.getByText(/Arşivlenmiş veya işlem için kapalı müşteri\/poliçenin yenileme özeti/),
-  ).toBeTruthy();
+  expect(screen.getByText(/Bu yenilemenin müşteri veya poliçe kaydı işleme kapalı/)).toBeTruthy();
 });
 it('clears inaccessible details and handles a late401 without ending a newer route session', async () => {
   let release!: (r: Response) => void;

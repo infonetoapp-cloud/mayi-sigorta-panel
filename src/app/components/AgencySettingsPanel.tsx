@@ -158,7 +158,7 @@ export const AgencySettingsPanel: React.FC = () => {
     if (isNaN(days) || days < 1 || days > 120) {
       setInvalidField('days');
       setMutationError({
-        message: 'Girdi doğrulama hatası: Yenileme penceresi en az 1, en fazla 120 gün olabilir.',
+        message: 'Yenileme aralığı 1 ile 120 gün arasında olmalı.',
         isRetryable: false,
         category: 'VALIDATION',
       });

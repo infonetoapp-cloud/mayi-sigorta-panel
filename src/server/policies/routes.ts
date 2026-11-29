@@ -18,7 +18,6 @@ import { generateIdentityBoundCsrfToken, verifyCsrfMutationGuard } from '../secu
 import type { AppDependencies, Env } from '../index';
 import {
   assignPolicy,
-  archivePolicy,
   createPolicyAmendment,
   createPolicyExternalReference,
   createPolicyParty,
@@ -48,7 +47,7 @@ type E = { Bindings: Env };
 export function registerPolicyRoutes(app: Hono<E>, dependencies: AppDependencies = {}) {
   const fail = (
     c: Context<E>,
-    status: 400 | 401 | 403 | 404 | 409 | 413 | 415 | 429 | 500 | 503,
+    status: 400 | 401 | 403 | 404 | 409 | 410 | 413 | 415 | 429 | 500 | 503,
     code: string,
     message: string,
   ) => {
@@ -121,7 +120,13 @@ export function registerPolicyRoutes(app: Hono<E>, dependencies: AppDependencies
               ? 'İptal nedenine uygun aktif yenilenmeme nedeni katalogda bulunmalıdır.'
               : 'Poliçe işlemi doğrulanamadı. Güncel kaydı kontrol edin; yeni bir işlem göndermeden aynı isteğin sonucunu doğrulayın.',
       );
-    if (e instanceof SyntaxError) return fail(c, 400, 'VALIDATION_ERROR', 'Geçersiz JSON isteği.');
+    if (e instanceof SyntaxError)
+      return fail(
+        c,
+        400,
+        'VALIDATION_ERROR',
+        'Gönderilen bilgiler okunamadı. Formu kontrol edip tekrar deneyin.',
+      );
     if (e instanceof z.ZodError) return fail(c, 400, 'VALIDATION_ERROR', 'Geçersiz istek.');
     if (e instanceof PolicyNotFoundError) return fail(c, 404, 'NOT_FOUND', 'Kayıt bulunamadı.');
     if (e instanceof PolicyForbiddenError || e instanceof PolicyAuthorizationRaceError)
@@ -157,7 +162,8 @@ export function registerPolicyRoutes(app: Hono<E>, dependencies: AppDependencies
       const a = await auth(c);
       if (!a) return fail(c, 401, 'UNAUTHORIZED', 'Oturum gerekli.');
       const key = await guard(c, a.principal.subject);
-      if (!key) return fail(c, 403, 'FORBIDDEN', 'CSRF veya işlem anahtarı geçersiz.');
+      if (!key)
+        return fail(c, 403, 'FORBIDDEN', 'İşlem doğrulanamadı. Sayfayı yenileyip tekrar deneyin.');
       if (key.length > 128) return fail(c, 400, 'VALIDATION_ERROR', 'İşlem anahtarı çok uzun.');
       try {
         const result = await executePolicyLifecycle(
@@ -198,7 +204,8 @@ export function registerPolicyRoutes(app: Hono<E>, dependencies: AppDependencies
     const a = await auth(c);
     if (!a) return fail(c, 401, 'UNAUTHENTICATED', 'Oturum gerekli.');
     const key = await guard(c, a.principal.subject);
-    if (!key) return fail(c, 403, 'FORBIDDEN', 'CSRF veya işlem anahtarı geçersiz.');
+    if (!key)
+      return fail(c, 403, 'FORBIDDEN', 'İşlem doğrulanamadı. Sayfayı yenileyip tekrar deneyin.');
     try {
       const result = await setPolicyVehicle(
         a.context,
@@ -232,7 +239,8 @@ export function registerPolicyRoutes(app: Hono<E>, dependencies: AppDependencies
     const a = await auth(c);
     if (!a) return fail(c, 401, 'UNAUTHORIZED', 'Kimlik doğrulanamadı.');
     const key = await guard(c, a.principal.subject);
-    if (!key) return fail(c, 403, 'FORBIDDEN', 'CSRF veya işlem anahtarı geçersiz.');
+    if (!key)
+      return fail(c, 403, 'FORBIDDEN', 'İşlem doğrulanamadı. Sayfayı yenileyip tekrar deneyin.');
     try {
       const r = await createPolicy(a.context, c.env.DB, await c.req.json(), key);
       await ensureRenewalForPolicy(c.env.DB, r.data.agencyId, r.data.id);
@@ -263,7 +271,8 @@ export function registerPolicyRoutes(app: Hono<E>, dependencies: AppDependencies
     const a = await auth(c);
     if (!a) return fail(c, 401, 'UNAUTHORIZED', 'Kimlik doğrulanamadı.');
     const key = await guard(c, a.principal.subject);
-    if (!key) return fail(c, 403, 'FORBIDDEN', 'CSRF veya işlem anahtarı geçersiz.');
+    if (!key)
+      return fail(c, 403, 'FORBIDDEN', 'İşlem doğrulanamadı. Sayfayı yenileyip tekrar deneyin.');
     try {
       const r = await updatePolicy(a.context, c.env.DB, c.req.param('id'), await c.req.json(), key);
       await ensureRenewalForPolicy(c.env.DB, r.data.agencyId, r.data.id);
@@ -296,7 +305,8 @@ export function registerPolicyRoutes(app: Hono<E>, dependencies: AppDependencies
     const a = await auth(c);
     if (!a) return fail(c, 401, 'UNAUTHORIZED', 'Kimlik doğrulanamadı.');
     const key = await guard(c, a.principal.subject);
-    if (!key) return fail(c, 403, 'FORBIDDEN', 'CSRF veya işlem anahtarı geçersiz.');
+    if (!key)
+      return fail(c, 403, 'FORBIDDEN', 'İşlem doğrulanamadı. Sayfayı yenileyip tekrar deneyin.');
     try {
       const r = await assignPolicy(a.context, c.env.DB, c.req.param('id'), await c.req.json(), key);
       return c.json({
@@ -328,7 +338,8 @@ export function registerPolicyRoutes(app: Hono<E>, dependencies: AppDependencies
     const a = await auth(c);
     if (!a) return fail(c, 401, 'UNAUTHORIZED', 'Kimlik doğrulanamadı.');
     const key = await guard(c, a.principal.subject);
-    if (!key) return fail(c, 403, 'FORBIDDEN', 'CSRF veya işlem anahtarı geçersiz.');
+    if (!key)
+      return fail(c, 403, 'FORBIDDEN', 'İşlem doğrulanamadı. Sayfayı yenileyip tekrar deneyin.');
     try {
       const r = await createPolicyParty(
         a.context,
@@ -350,7 +361,8 @@ export function registerPolicyRoutes(app: Hono<E>, dependencies: AppDependencies
     const a = await auth(c);
     if (!a) return fail(c, 401, 'UNAUTHORIZED', 'Kimlik doğrulanamadı.');
     const key = await guard(c, a.principal.subject);
-    if (!key) return fail(c, 403, 'FORBIDDEN', 'CSRF veya işlem anahtarı geçersiz.');
+    if (!key)
+      return fail(c, 403, 'FORBIDDEN', 'İşlem doğrulanamadı. Sayfayı yenileyip tekrar deneyin.');
     try {
       const r = await deactivatePolicyParty(
         a.context,
@@ -389,7 +401,8 @@ export function registerPolicyRoutes(app: Hono<E>, dependencies: AppDependencies
     const a = await auth(c);
     if (!a) return fail(c, 401, 'UNAUTHORIZED', 'Kimlik doğrulanamadı.');
     const key = await guard(c, a.principal.subject);
-    if (!key) return fail(c, 403, 'FORBIDDEN', 'CSRF veya işlem anahtarı geçersiz.');
+    if (!key)
+      return fail(c, 403, 'FORBIDDEN', 'İşlem doğrulanamadı. Sayfayı yenileyip tekrar deneyin.');
     try {
       const r = await createPolicyAmendment(
         a.context,
@@ -425,7 +438,8 @@ export function registerPolicyRoutes(app: Hono<E>, dependencies: AppDependencies
     const a = await auth(c);
     if (!a) return fail(c, 401, 'UNAUTHORIZED', 'Kimlik doğrulanamadı.');
     const key = await guard(c, a.principal.subject);
-    if (!key) return fail(c, 403, 'FORBIDDEN', 'CSRF veya işlem anahtarı geçersiz.');
+    if (!key)
+      return fail(c, 403, 'FORBIDDEN', 'İşlem doğrulanamadı. Sayfayı yenileyip tekrar deneyin.');
     try {
       const r = await createPolicyExternalReference(
         a.context,
@@ -446,25 +460,7 @@ export function registerPolicyRoutes(app: Hono<E>, dependencies: AppDependencies
     c.header('Cache-Control', 'private, no-store');
     const a = await auth(c);
     if (!a) return fail(c, 401, 'UNAUTHORIZED', 'Kimlik doğrulanamadı.');
-    const key = await guard(c, a.principal.subject);
-    if (!key) return fail(c, 403, 'FORBIDDEN', 'CSRF veya işlem anahtarı geçersiz.');
-    try {
-      const r = await archivePolicy(
-        a.context,
-        c.env.DB,
-        c.req.param('id'),
-        await c.req.json(),
-        key,
-      );
-      return c.json({
-        success: true,
-        data: r.data,
-        replayed: r.replayed,
-        timestamp: new Date().toISOString(),
-      });
-    } catch (e) {
-      return error(c, e);
-    }
+    return fail(c, 410, 'ARCHIVE_REMOVED', 'Bu işlem panelden kaldırıldı.');
   });
   app.get(`/secure/api/csrf-token`, async (c) => {
     c.header('Cache-Control', 'private, no-store');
@@ -508,7 +504,8 @@ export function registerPolicyRoutes(app: Hono<E>, dependencies: AppDependencies
     if (!a || a.context.assurance !== 'SECURE')
       return fail(c, 403, 'FORBIDDEN', 'Secure doğrulama zorunludur.');
     const key = await guard(c, a.principal.subject);
-    if (!key) return fail(c, 403, 'FORBIDDEN', 'CSRF veya işlem anahtarı geçersiz.');
+    if (!key)
+      return fail(c, 403, 'FORBIDDEN', 'İşlem doğrulanamadı. Sayfayı yenileyip tekrar deneyin.');
     try {
       const data = await issuePolicyIdentityVariantGrant(
         a.context,
@@ -528,7 +525,8 @@ export function registerPolicyRoutes(app: Hono<E>, dependencies: AppDependencies
     if (!a || a.context.assurance !== 'SECURE')
       return fail(c, 403, 'FORBIDDEN', 'Secure doğrulama zorunludur.');
     const key = await guard(c, a.principal.subject);
-    if (!key) return fail(c, 403, 'FORBIDDEN', 'CSRF veya işlem anahtarı geçersiz.');
+    if (!key)
+      return fail(c, 403, 'FORBIDDEN', 'İşlem doğrulanamadı. Sayfayı yenileyip tekrar deneyin.');
     try {
       const r = await createPolicyIdentityVariant(
         a.context,

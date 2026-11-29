@@ -156,7 +156,7 @@ export function PolicyAppendSection({
         setError('');
       } else if (fresh.archivedAt) {
         setNeedsComparison(true);
-        setError('Arşivlenmiş poliçe salt okunurdur.');
+        setError('Bu poliçe yalnız görüntülenebilir.');
       } else {
         setComparison({ policy: fresh, rows: list });
         setNeedsComparison(false);
@@ -169,7 +169,7 @@ export function PolicyAppendSection({
       if ([401, 403, 404].includes(status)) setBlocked(true);
       setError(
         completed.current
-          ? 'Kayıt başarılı, yetkili poliçe ve liste okunamadı. Yalnız GET yeniden denenecek.'
+          ? 'İşlem kaydedildi. Poliçe ve liste yeniden yüklenebilir.'
           : 'Güncel poliçe ve liste okunamadı veya erişiminiz değişti. Taslağınız korundu; yeniden karşılaştırın.',
       );
     } finally {
@@ -370,7 +370,7 @@ export function PolicyAppendSection({
           error={initial.error}
           reload={initial.reload}
         />
-        {archived && <p>Arşivlenmiş poliçenin geçmişi salt okunurdur.</p>}
+        {archived && <p>Bu poliçenin geçmişi yalnız görüntülenebilir.</p>}
         {error && <p role="alert">{error}</p>}
         {success && <p role="status">{success}</p>}
         {busy && <p role="status">İşlem sürüyor…</p>}

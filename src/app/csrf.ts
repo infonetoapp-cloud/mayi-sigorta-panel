@@ -11,12 +11,13 @@ export async function getCsrfToken(signal?: AbortSignal): Promise<string> {
   if (res.status === 401) {
     invalidateCsrfToken();
     document.dispatchEvent(new Event('mayi-session-ended'));
+    throw new Error('Oturum sona erdi. Yeniden giriş yapın.');
   }
-  if (!res.ok) throw new Error(`CSRF belirteci alınamadı (${res.status})`);
-  const json = (await res.json()) as ApiResponse<{ token: string }>;
+  const retryMessage = 'İşlem doğrulanamadı. Sayfayı yenileyip tekrar deneyin.';
+  if (!res.ok) throw new Error(retryMessage);
+  const json = (await res.json().catch(() => null)) as ApiResponse<{ token: string }> | null;
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-  if (!json.success || !json.data?.token)
-    throw new Error(json.success === false ? json.error.message : 'CSRF belirteci alınamadı');
+  if (!json?.success || !json.data?.token) throw new Error(retryMessage);
   inMemoryCsrfToken = json.data.token;
   return inMemoryCsrfToken;
 }

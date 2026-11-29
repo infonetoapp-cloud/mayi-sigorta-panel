@@ -12,7 +12,7 @@ function CustomerHandoff({ id }: { id: string }) {
       <PolicyReadNotice {...state} />
       {state.data &&
         (state.data.archivedAt ? (
-          <p role="alert">Arşivlenmiş müşteri için yeni poliçe oluşturulamaz.</p>
+          <p role="alert">İşleme kapalı müşteri için yeni poliçe oluşturulamaz.</p>
         ) : (
           <PolicyPanel initialCustomer={state.data} />
         ))}

@@ -76,7 +76,9 @@ export function QuoteComparisonTable({
                   >
                     {quoteStatuses[quote.status] ?? quote.status}
                   </span>
-                  {quote.status === 'ACCEPTED' && <small>Kabul edilmiş teklif salt okunur.</small>}
+                  {quote.status === 'ACCEPTED' && (
+                    <small>Kabul edilen teklif yalnız görüntülenebilir.</small>
+                  )}
                   {expired && <small>Bu sürümün geçerliliği sona erdi.</small>}
                 </td>
                 <td data-label="İşlem">

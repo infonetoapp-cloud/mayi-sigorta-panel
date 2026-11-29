@@ -161,7 +161,7 @@ it('becomes read-only when a conflict refresh discovers that the company was arc
   create();
   fireEvent.click(screen.getByRole('button', { name: 'Kişiyi kaydet' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Güncel irtibat listesini yükle' }));
-  await screen.findByText('Arşivlenmiş müşteride irtibat bilgileri salt okunur.');
+  await screen.findByText('Bu müşterinin irtibat bilgileri yalnız görüntülenebilir.');
   expect(screen.getByRole('button', { name: 'Kişiyi kaydet' }).hasAttribute('disabled')).toBe(true);
 });
 it('shows active/inactive contact history and no company actions for individual or archived customers', () => {

@@ -26,7 +26,6 @@ import { CustomerNoteWorkspace } from './CustomerNoteWorkspace';
 import { CustomerContactSection } from '../../components/CustomerContactSection';
 import { CustomerEditDialog } from '../../components/CustomerEditDialog';
 import { CompanyContactsSection } from '../../components/CompanyContactsSection';
-import { CustomerArchiveSection } from '../../components/CustomerArchiveSection';
 import { CustomerIdentitySection } from '../../components/CustomerIdentitySection';
 import { CustomerExternalReferencesSection } from '../../components/CustomerExternalReferencesSection';
 
@@ -442,7 +441,7 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
               <h1>{customer.displayName}</h1>
               <p>
                 {customerType}
-                {customer.archivedAt && <span> · Arşivlenmiş</span>}
+                {customer.archivedAt && <span> · İşleme kapalı</span>}
               </p>
             </div>
           </div>
@@ -638,14 +637,6 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
                 )}
               </CardContent>
             </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle>Arşiv</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <CustomerArchiveSection customer={customer} onCustomerReload={reloadCustomer} />
-              </CardContent>
-            </Card>
           </div>
         )}
         {section === 'general' && <CustomerCoverage state={coverage} showAllLink />}
@@ -713,7 +704,7 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
                 </div>
               </dl>
               {customer.archivedAt && (
-                <p>Arşivlenmiş müşterinin iletişim bilgileri düzenlenemez.</p>
+                <p>Bu müşterinin iletişim bilgileri yalnız görüntülenebilir.</p>
               )}
             </CardContent>
           </Card>

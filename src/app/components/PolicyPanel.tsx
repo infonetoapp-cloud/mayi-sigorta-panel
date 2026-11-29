@@ -32,8 +32,7 @@ type MutationKind =
   | 'party-create'
   | 'party-deactivate'
   | 'amendment-create'
-  | 'reference-create'
-  | 'archive';
+  | 'reference-create';
 
 interface MutationAttempt {
   readonly kind: MutationKind;
@@ -86,13 +85,6 @@ const secondary: React.CSSProperties = {
   fontWeight: 600,
   cursor: 'pointer',
 };
-const danger: React.CSSProperties = {
-  ...secondary,
-  borderColor: '#fecaca',
-  background: '#fff1f2',
-  color: '#9f1239',
-};
-
 function money(minor: number, currency: string): string {
   const decimal = minorToDecimal(minor);
   const negative = decimal.startsWith('-');
@@ -122,13 +114,6 @@ async function safeJson<T>(
 
 function canonicalError(status: number, json: ApiResponse<unknown> | null): AppErrorInfo {
   const error = json && !json.success ? json.error : null;
-  if (error?.code === 'OPEN_DEPENDENCIES') {
-    return {
-      message: 'Poliçe arşivlenemiyor. Önce açık bağımlılıkları sonuçlandırın.',
-      isRetryable: false,
-      category: 'CONFLICT',
-    };
-  }
   return parseAppError(status, error);
 }
 
@@ -160,7 +145,6 @@ export const PolicyPanel: React.FC<PolicyPanelProps> = ({
   const [showParty, setShowParty] = useState(false);
   const [showAmendment, setShowAmendment] = useState(false);
   const [showReference, setShowReference] = useState(false);
-  const [showArchive, setShowArchive] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [actionError, setActionError] = useState<AppErrorInfo | null>(null);
@@ -188,7 +172,6 @@ export const PolicyPanel: React.FC<PolicyPanelProps> = ({
   const [amendmentCurrency, setAmendmentCurrency] = useState('TRY');
   const [sourceNamespace, setSourceNamespace] = useState('');
   const [externalKey, setExternalKey] = useState('');
-  const [archiveReason, setArchiveReason] = useState('');
   const [customerSearch, setCustomerSearch] = useState('');
   const [policySearch, setPolicySearch] = useState('');
   const [policySearchMode, setPolicySearchMode] = useState<'exact' | 'prefix'>('prefix');
@@ -344,7 +327,6 @@ export const PolicyPanel: React.FC<PolicyPanelProps> = ({
       setShowParty(false);
       setShowAmendment(false);
       setShowReference(false);
-      setShowArchive(false);
       setDetailLoading(true);
       setDetailError(null);
       try {
@@ -444,7 +426,6 @@ export const PolicyPanel: React.FC<PolicyPanelProps> = ({
     if (kind === 'party-create') setShowParty(false);
     if (kind === 'amendment-create') setShowAmendment(false);
     if (kind === 'reference-create') setShowReference(false);
-    if (kind === 'archive') setShowArchive(false);
   };
 
   const executeMutation = async (attempt: MutationAttempt) => {
@@ -616,22 +597,6 @@ export const PolicyPanel: React.FC<PolicyPanelProps> = ({
         expectedVersion: selected.version,
         sourceNamespace: sourceNamespace.trim(),
         externalKey: externalKey.trim(),
-      }),
-    });
-  };
-
-  const submitArchive = (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!selected) return;
-    resetAction();
-    void executeMutation({
-      kind: 'archive',
-      url: `/api/policies/${selected.id}/archive`,
-      method: 'POST',
-      idempotencyKey: crypto.randomUUID(),
-      body: JSON.stringify({
-        expectedVersion: selected.version,
-        reasonCode: archiveReason.trim().toUpperCase(),
       }),
     });
   };
@@ -940,9 +905,9 @@ export const PolicyPanel: React.FC<PolicyPanelProps> = ({
       )}
       {choicesError && (
         <div role="alert">
-          Form seçenekleri yüklenemedi. {choicesError.message}
+          Poliçe seçenekleri yüklenemedi. {choicesError.message}
           <button type="button" onClick={() => void loadChoices(customerSearch.trim())}>
-            Form Seçeneklerini Yeniden Yükle
+            Seçenekleri yeniden yükle
           </button>
         </div>
       )}
@@ -1038,7 +1003,7 @@ export const PolicyPanel: React.FC<PolicyPanelProps> = ({
                               : 'danger'
                         }
                       >
-                        {item.archivedAt ? 'Arşivlendi' : policyStatusLabel[item.status]}
+                        {item.archivedAt ? 'İşleme kapalı' : policyStatusLabel[item.status]}
                       </RecordStatus>
                     </td>
                     <td role="cell" data-label="İşlem">
@@ -1105,23 +1070,16 @@ export const PolicyPanel: React.FC<PolicyPanelProps> = ({
                     {selected.startDate} – {selected.endDate} ·{' '}
                     {money(selected.grossPremiumMinor, selected.currency)}
                   </span>
-                  <span>
-                    Durum: {selected.status} · Kimlik varyantı: {selected.identityVariant}
-                  </span>
+                  <span>{policyStatusLabel[selected.status]}</span>
                   {isArchived && (
-                    <strong style={{ color: '#9f1239' }}>
-                      Arşivlenmiş poliçe · Neden: {selected.archiveReason}
-                    </strong>
+                    <strong style={{ color: '#9f1239' }}>Bu poliçe yalnız görüntülenebilir.</strong>
                   )}
-                  <small>
-                    Bu kayıt tek sözleşme dönemini temsil eder; zeyil veya arşiv yeni dönem/yenileme
-                    değildir.
-                  </small>
+                  <small>Bu poliçe tek bir sözleşme dönemine aittir.</small>
                 </div>
                 {selected.branch.dataClassification === 'HEALTH' && (
                   <div role="note" style={{ background: '#fff7ed', padding: '0.6rem' }}>
-                    Sağlık sınıfı poliçe. Görüntüleme ve işlemler sunucudaki hassas sağlık
-                    yetkisiyle korunur.
+                    Sağlık poliçesi. Bu kaydı görüntülemek veya düzenlemek için sağlık bilgisi izni
+                    gerekir.
                   </div>
                 )}
                 {!isArchived && (
@@ -1153,19 +1111,16 @@ export const PolicyPanel: React.FC<PolicyPanelProps> = ({
                           )
                         }
                       >
-                        Güvenli Kimlik Varyantı
+                        Aynı numarayla ayrı poliçe kaydet
                       </button>
                     ) : (
                       <a
                         style={{ ...secondary, display: 'inline-block', textDecoration: 'none' }}
                         href={`/secure/confirm/policies/${encodeURIComponent(selected.id)}/identity-variant`}
                       >
-                        Güvenli Kimlik Varyantı
+                        Aynı numarayla ayrı poliçe kaydet
                       </a>
                     )}
-                    <button type="button" style={danger} onClick={() => setShowArchive(true)}>
-                      Poliçeyi Arşivle
-                    </button>
                   </div>
                 )}
                 {showEdit && policyForm(true)}
@@ -1413,9 +1368,9 @@ export const PolicyPanel: React.FC<PolicyPanelProps> = ({
                   {showReference && (
                     <form onSubmit={submitReference} style={row}>
                       <label style={field}>
-                        Kaynak Sistem
+                        Kaynak adı
                         <input
-                          aria-label="Kaynak Sistem"
+                          aria-label="Kaynak adı"
                           style={input}
                           value={sourceNamespace}
                           onChange={(e) => setSourceNamespace(e.target.value)}
@@ -1423,9 +1378,9 @@ export const PolicyPanel: React.FC<PolicyPanelProps> = ({
                         />
                       </label>
                       <label style={field}>
-                        Harici Anahtar
+                        Dış kayıt numarası
                         <input
-                          aria-label="Harici Anahtar"
+                          aria-label="Dış kayıt numarası"
                           style={input}
                           value={externalKey}
                           onChange={(e) => setExternalKey(e.target.value)}
@@ -1447,32 +1402,6 @@ export const PolicyPanel: React.FC<PolicyPanelProps> = ({
                     ))
                   )}
                 </section>
-
-                {!isArchived && showArchive && (
-                  <form
-                    onSubmit={submitArchive}
-                    style={{ ...card, borderColor: '#fecaca', display: 'grid', gap: '0.5rem' }}
-                  >
-                    <strong>Poliçeyi arşivle</strong>
-                    <p style={{ margin: 0, fontSize: '0.8125rem' }}>
-                      Arşivleme sözleşme iptali veya VOID işlemi değildir; yaşam döngüsü durumunu
-                      değiştirmez ve geçmişi korur.
-                    </p>
-                    <label style={field}>
-                      Arşiv Nedeni
-                      <input
-                        aria-label="Arşiv Nedeni"
-                        style={input}
-                        value={archiveReason}
-                        onChange={(e) => setArchiveReason(e.target.value)}
-                        required
-                      />
-                    </label>
-                    <button type="submit" style={danger}>
-                      Arşivlemeyi Onayla
-                    </button>
-                  </form>
-                )}
               </>
             )
           )}

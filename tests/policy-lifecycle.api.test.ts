@@ -1,19 +1,19 @@
 // @vitest-environment node
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { localAuthFixture } from './support/local-auth-fixture';
+import { seedClosedRecord } from './support/closed-record-fixture';
 import {
   enableCompanyRegistration,
   registrationNumber,
 } from './support/customer-registration-fixture';
 import { createOnboardingTemplateGrants } from '../src/shared/permissions';
-import { ensureRenewalForPolicy } from '../src/server/renewals/generation';
 import type { CustomerDto, PolicyDto, CustomerAssignmentOptionDto } from '../src/shared/types';
 let f: Awaited<ReturnType<typeof localAuthFixture>>,
   owner: string,
   ahmet: string,
   ayse: string,
   foreign: string;
-let free: PolicyDto, blocked: PolicyDto, arrival: PolicyDto, double: PolicyDto;
+let free: PolicyDto, blocked: PolicyDto;
 const date = (delta: number) => new Date(Date.now() + delta * 86400000).toISOString().slice(0, 10);
 async function data<T>(r: Response, status = 200): Promise<T> {
   expect(r.status).toBe(status);
@@ -141,8 +141,6 @@ beforeAll(async () => {
   }
   free = await policy('LC-FREE', 400);
   blocked = await policy('LC-BLOCKED', 5);
-  arrival = await policy('LC-ARRIVAL', 40);
-  double = await policy('LC-DOUBLE', 400);
 });
 afterAll(async () => {
   await f?.mf.dispose();
@@ -268,128 +266,40 @@ it('preserves a previously assigned now-suspended membership in historical reads
     ),
   ).toBe(false);
 });
-it('rejects archive against real open renewal and task dependencies without any persisted changes', async () => {
-  expect(
-    (await f.db
-      .prepare('SELECT count(*) n FROM renewal_opportunities WHERE expiring_policy_id=?')
-      .bind(blocked.id)
-      .first<{ n: number }>())!.n,
-  ).toBe(1);
-  expect(
-    (await f.db
-      .prepare(
-        "SELECT count(*) n FROM tasks t JOIN renewal_opportunities r ON r.id=t.renewal_id WHERE r.expiring_policy_id=? AND t.status='OPEN'",
-      )
-      .bind(blocked.id)
-      .first<{ n: number }>())!.n,
-  ).toBeGreaterThan(0);
+it('rejects both retired archive commands without writing a record or receipt', async () => {
   const before = await snapshot();
-  for (const actor of [owner, ahmet]) {
-    const r = await send(
-      blocked,
-      '/archive',
-      { expectedVersion: blocked.version, reasonCode: 'HISTORICAL_RECORD' },
+  for (const actor of [owner, ahmet, foreign]) {
+    for (const record of [blocked, free]) {
+      const retired = await send(
+        record,
+        '/archive',
+        {
+          expectedVersion: record.version,
+          reasonCode: 'HISTORICAL_RECORD',
+        },
+        actor,
+      );
+      expect(retired.status).toBe(410);
+      expect(await retired.json()).toMatchObject({ error: { code: 'ARCHIVE_REMOVED' } });
+    }
+    const retired = await f.request(
+      '/api/customers/' + free.customerId + '/archive',
+      'POST',
       actor,
+      { expectedVersion: 1, reasonCode: 'HISTORICAL_RECORD' },
+      await f.csrf(actor),
+      { 'idempotency-key': crypto.randomUUID() },
     );
-    expect(r.status).toBe(409);
-    expect(await r.json()).toMatchObject({ error: { code: 'OPEN_DEPENDENCIES' } });
+    expect(retired.status).toBe(410);
+    expect(await retired.json()).toMatchObject({ error: { code: 'ARCHIVE_REMOVED' } });
   }
   expect(await snapshot()).toBe(before);
+  expect((await current(free)).archivedAt).toBeNull();
 });
-function archiveBarrier(expected: number) {
-  const original = f.env.DB,
-    statements = new Set<D1PreparedStatement>();
-  let count = 0;
-  let arrived!: () => void, release!: () => void;
-  const ready = new Promise<void>((r) => {
-      arrived = r;
-    }),
-    gate = new Promise<void>((r) => {
-      release = r;
-    });
-  f.env.DB = new Proxy(original, {
-    get(target, property) {
-      if (property === 'prepare')
-        return (sql: string) => {
-          const statement = target.prepare(sql);
-          if (!/UPDATE policies\s+SET archived_at=/.test(sql)) return statement;
-          return new Proxy(statement, {
-            get(stmt, field) {
-              if (field === 'bind')
-                return (...values: unknown[]) => {
-                  const bound = stmt.bind(...values);
-                  statements.add(bound);
-                  return bound;
-                };
-              const value = Reflect.get(stmt, field);
-              return typeof value === 'function' ? value.bind(stmt) : value;
-            },
-          });
-        };
-      if (property === 'batch')
-        return async (items: D1PreparedStatement[]) => {
-          if (items.some((s) => statements.has(s))) {
-            count++;
-            if (count === expected) arrived();
-            await gate;
-          }
-          return target.batch(items);
-        };
-      const value = Reflect.get(target, property);
-      return typeof value === 'function' ? value.bind(target) : value;
-    },
-  });
-  return {
-    ready,
-    release,
-    restore() {
-      f.env.DB = original;
-    },
-  };
-}
-it('atomically rejects a renewal/task arriving after archive preflight but before its batch', async () => {
-  const barrier = archiveBarrier(1);
-  let pending: Promise<Response> | undefined;
-  try {
-    pending = send(arrival, '/archive', {
-      expectedVersion: arrival.version,
-      reasonCode: 'HISTORICAL_RECORD',
-    });
-    await barrier.ready;
-    await f.db
-      .prepare(
-        "INSERT INTO agency_settings(id,agency_id,default_insurer_id,timezone,renewal_window_days) VALUES('lc-settings','agency-auth-test','lc-i','Europe/Istanbul',60)",
-      )
-      .run();
-    expect(await ensureRenewalForPolicy(f.db, 'agency-auth-test', arrival.id)).toBe('CREATED');
-    const before = await snapshot();
-    barrier.release();
-    const r = await pending;
-    expect(r.status).toBe(409);
-    expect(await r.json()).toMatchObject({ error: { code: 'OPEN_DEPENDENCIES' } });
-    expect(await snapshot()).toBe(before);
-  } finally {
-    barrier.release();
-    if (pending) await pending;
-    barrier.restore();
-  }
-});
-it('archives a genuinely dependency-free policy, preserves original fields, and safely replays without double archive', async () => {
+it('preserves previous read-only policy history and denies new writes', async () => {
   const p = await current(free);
-  const staleBefore = await snapshot();
-  expect(
-    (await send(free, '/archive', { expectedVersion: 1, reasonCode: 'HISTORICAL_RECORD' })).status,
-  ).toBe(409);
-  expect(await snapshot()).toBe(staleBefore);
-  expect(
-    (await f.db
-      .prepare('SELECT count(*) n FROM renewal_opportunities WHERE expiring_policy_id=?')
-      .bind(free.id)
-      .first<{ n: number }>())!.n,
-  ).toBe(0);
-  const key = crypto.randomUUID(),
-    body = { expectedVersion: p.version, reasonCode: 'HISTORICAL_RECORD' };
-  const result = await data<PolicyDto>(await send(free, '/archive', body, ahmet, key));
+  await seedClosedRecord(f.db, 'policies', free.id);
+  const result = await current(free);
   expect(result.archivedAt).not.toBeNull();
   for (const field of [
     'status',
@@ -401,10 +311,6 @@ it('archives a genuinely dependency-free policy, preserves original fields, and 
   ] as const)
     expect(result[field]).toBe(p[field]);
   const before = await snapshot();
-  expect(await data(await send(free, '/archive', body, ahmet, key))).toEqual(result);
-  expect((await send(free, '/archive', { ...body, expectedVersion: result.version })).status).toBe(
-    409,
-  );
   expect(
     (
       await send(free, '/assign', {
@@ -443,45 +349,10 @@ it('archives a genuinely dependency-free policy, preserves original fields, and 
   );
   expect(await snapshot()).toBe(before);
 });
-it('allows exactly one of two archive batches with identical initial CAS and rolls back losing evidence', async () => {
-  const barrier = archiveBarrier(2);
-  let requests: Promise<Response>[] = [];
-  const beforeCount = (await f.db
-    .prepare('SELECT count(*) n FROM operation_receipts')
-    .first<{ n: number }>())!.n;
-  const beforeAudit = (await f.db
-    .prepare("SELECT count(*) n FROM audit_events WHERE outcome='SUCCESS'")
-    .first<{ n: number }>())!.n;
-  try {
-    requests = [
-      send(double, '/archive', {
-        expectedVersion: double.version,
-        reasonCode: 'HISTORICAL_RECORD',
-      }),
-      send(double, '/archive', { expectedVersion: double.version, reasonCode: 'DUPLICATE_RECORD' }),
-    ];
-    await barrier.ready;
-    barrier.release();
-    expect((await Promise.all(requests)).map((r) => r.status).sort()).toEqual([200, 409]);
-    expect((await current(double)).version).toBe(double.version + 1);
-    expect(
-      (await f.db.prepare('SELECT count(*) n FROM operation_receipts').first<{ n: number }>())!.n,
-    ).toBe(beforeCount + 1);
-    expect(
-      (await f.db
-        .prepare("SELECT count(*) n FROM audit_events WHERE outcome='SUCCESS'")
-        .first<{ n: number }>())!.n,
-    ).toBe(beforeAudit + 1);
-  } finally {
-    barrier.release();
-    await Promise.all(requests);
-    barrier.restore();
-  }
-});
 it('denies foreign missing-permission revoked-session and HEALTH lifecycle operations without disclosure or effects', async () => {
   const before = await snapshot();
   for (const actor of [foreign, ayse]) {
-    for (const suffix of ['/assign', '/archive'])
+    for (const suffix of ['/assign'])
       expect(
         (
           await send(
@@ -489,9 +360,7 @@ it('denies foreign missing-permission revoked-session and HEALTH lifecycle opera
             suffix,
             {
               expectedVersion: blocked.version,
-              ...(suffix === '/assign'
-                ? { assigneeMembershipId: 'membership-lc-owner' }
-                : { reasonCode: 'HISTORICAL_RECORD' }),
+              assigneeMembershipId: 'membership-lc-owner',
             },
             actor,
           )
@@ -507,7 +376,7 @@ it('denies foreign missing-permission revoked-session and HEALTH lifecycle opera
     .prepare('UPDATE local_sessions SET revoked_at=? WHERE user_id=?')
     .bind(Date.now(), 'lc-ahmet')
     .run();
-  for (const suffix of ['/assign', '/archive'])
+  for (const suffix of ['/assign'])
     expect(
       (
         await f.request(
@@ -516,9 +385,7 @@ it('denies foreign missing-permission revoked-session and HEALTH lifecycle opera
           ahmet,
           {
             expectedVersion: blocked.version,
-            ...(suffix === '/assign'
-              ? { assigneeMembershipId: 'membership-lc-owner' }
-              : { reasonCode: 'HISTORICAL_RECORD' }),
+            assigneeMembershipId: 'membership-lc-owner',
           },
           csrf,
           { 'idempotency-key': crypto.randomUUID() },
@@ -541,14 +408,12 @@ it('denies foreign missing-permission revoked-session and HEALTH lifecycle opera
   ]);
   const hbefore = await snapshot(),
     h = { ...blocked, id: 'lc-health', version: 1 };
-  for (const suffix of ['/assign', '/archive'])
+  for (const suffix of ['/assign'])
     expect(
       (
         await send(h, suffix, {
           expectedVersion: 1,
-          ...(suffix === '/assign'
-            ? { assigneeMembershipId: 'membership-lc-owner' }
-            : { reasonCode: 'HISTORICAL_RECORD' }),
+          assigneeMembershipId: 'membership-lc-owner',
         })
       ).status,
     ).toBe(403);

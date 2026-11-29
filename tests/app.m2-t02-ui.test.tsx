@@ -177,7 +177,7 @@ describe('M2-T02 UI Kabul Testleri (Customer Identity, Assignment & External Ref
     const revealBtn = screen.getByRole('button', { name: /^Kimliği Göster$/i });
     fireEvent.click(revealBtn);
 
-    await screen.findByText(/yetkiniz bulunmamaktadır|erişim reddedildi/i);
+    await screen.findByText(/bu işlem için yetkiniz yok/i);
     expect(screen.queryByText('12345678901')).toBeNull();
   });
 
@@ -607,7 +607,7 @@ describe('M2-T02 UI Kabul Testleri (Customer Identity, Assignment & External Ref
     assignStatus = 409;
     fireEvent.change(assignSelect, { target: { value: 'mem-1' } });
     fireEvent.click(assignSubmitBtn);
-    await screen.findByText(/başka bir işlem tarafından güncellenmiş|çakışma/i);
+    await screen.findByText(/kayıt başka bir işlemde değişti/i);
     expect(capturedAssignBody).toEqual({ expectedVersion: 4, assigneeMembershipId: 'mem-1' });
     expect(screen.queryByRole('button', { name: 'Tekrar Dene' })).toBeNull();
   });
@@ -809,7 +809,7 @@ describe('M2-T02 UI Kabul Testleri (Customer Identity, Assignment & External Ref
     fireEvent.change(keyInput, { target: { value: 'EXT-9988' } });
     fireEvent.click(addRefBtn);
 
-    await screen.findByText(/zaten tanımlı|Bu harici referans zaten mevcut/i);
+    await screen.findByText(/zaten tanımlı|Bu dış kayıt numarası zaten kayıtlı/i);
     // 409 duplicate retryable değildir
     expect(screen.queryByRole('button', { name: 'Tekrar Dene' })).toBeNull();
   });

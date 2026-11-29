@@ -908,7 +908,13 @@ export function isOwnerOnlyPermission(code: string): boolean {
 }
 
 export function isRetiredPermission(code: string): boolean {
-  return code === 'finance.read' || code === 'finance.manage';
+  return (
+    code === 'finance.read' ||
+    code === 'finance.manage' ||
+    code === 'customer.archive' ||
+    code === 'policy.archive' ||
+    code === 'document.archive'
+  );
 }
 
 export function createFullPersonnelGrants(): OnboardingTemplateGrant[] {
@@ -969,12 +975,10 @@ const RAW_ONBOARDING_TEMPLATES: Record<OnboardingTemplateId, OnboardingTemplateD
       { permission_code: 'customer.read', scope: 'AGENCY' },
       { permission_code: 'customer.create', scope: 'UNSCOPED' },
       { permission_code: 'customer.update', scope: 'AGENCY' },
-      { permission_code: 'customer.archive', scope: 'AGENCY' },
       { permission_code: 'customer.assign', scope: 'AGENCY' },
       { permission_code: 'policy.read', scope: 'AGENCY' },
       { permission_code: 'policy.create', scope: 'UNSCOPED' },
       { permission_code: 'policy.update', scope: 'AGENCY' },
-      { permission_code: 'policy.archive', scope: 'AGENCY' },
       { permission_code: 'policy.assign', scope: 'AGENCY' },
       { permission_code: 'renewal.read', scope: 'AGENCY' },
       { permission_code: 'renewal.update', scope: 'AGENCY' },
@@ -991,7 +995,6 @@ const RAW_ONBOARDING_TEMPLATES: Record<OnboardingTemplateId, OnboardingTemplateD
       { permission_code: 'task.update', scope: 'ASSIGNED' },
       { permission_code: 'document.read', scope: 'AGENCY' },
       { permission_code: 'document.upload', scope: 'AGENCY' },
-      { permission_code: 'document.archive', scope: 'AGENCY' },
       { permission_code: 'report.operations', scope: 'ASSIGNED' },
       { permission_code: 'catalog.manage', scope: 'UNSCOPED' },
     ],

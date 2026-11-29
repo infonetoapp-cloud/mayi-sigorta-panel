@@ -581,39 +581,25 @@ export async function run({ db, accounts, origin }) {
     },
   );
   await step(
-    'customer archive blocks new operational records while debt collection and history remain coherent',
+    'retired archive endpoints decline writes and leave linked records usable',
     async () => {
-      let c = await read('/api/customers/' + customer.id);
+      const c = await read('/api/customers/' + customer.id);
       await write(
         '/api/customers/' + customer.id + '/archive',
         { expectedVersion: c.version, reasonCode: 'TEST_COMPLETE' },
-        { status: 409 },
+        { status: 410 },
       );
       for (const id of [oldPolicy.id, newPolicy.id]) {
         const p = await read('/api/policies/' + id);
-        await write('/api/policies/' + id + '/archive', {
-          expectedVersion: p.version,
-          reasonCode: 'TEST_COMPLETE',
-        });
+        await write(
+          '/api/policies/' + id + '/archive',
+          { expectedVersion: p.version, reasonCode: 'TEST_COMPLETE' },
+          { status: 410 },
+        );
+        assert.equal((await read('/api/policies/' + id)).archivedAt, null);
       }
-      c = await read('/api/customers/' + customer.id);
-      await write('/api/customers/' + customer.id + '/archive', {
-        expectedVersion: c.version,
-        reasonCode: 'TEST_COMPLETE',
-      });
-      assert.equal((await read('/api/claims/' + claim.claimId)).canManage, false);
-      await write(
-        '/api/finance/commands',
-        {
-          kind: 'CREATE',
-          policyId: newPolicy.id,
-          expectedPolicyVersion: newPolicy.version,
-          amount: '10.00',
-          dueDate: date(7),
-          method: 'DEFERRED',
-        },
-        { status: 404 },
-      );
+      assert.equal((await read('/api/customers/' + customer.id)).archivedAt, null);
+      assert.equal((await read('/api/claims/' + claim.claimId)).canManage, true);
       const d = await read('/api/finance/receivables/' + receivable.receivableId);
       await write('/api/finance/commands', {
         kind: 'ADJUST',
@@ -658,7 +644,7 @@ export async function run({ db, accounts, origin }) {
     },
   );
   await step(
-    'cross-module API references and histories remain coherent after archive and reversal',
+    'cross-module API references and histories remain coherent after declined archive commands and reversal',
     async () => {
       if (db) assert.deepEqual((await db.prepare('PRAGMA foreign_key_check').all()).results, []);
       const c = await read('/api/claims/' + claim.claimId),

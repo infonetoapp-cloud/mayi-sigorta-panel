@@ -120,7 +120,7 @@ function CustomerPicker() {
             {choices.data?.items.map((item) => (
               <option key={item.id} value={item.id} disabled={!!item.archivedAt}>
                 {item.displayName}
-                {item.archivedAt ? ' (Arşivlenmiş)' : ''}
+                {item.archivedAt ? ' (İşleme kapalı)' : ''}
               </option>
             ))}
           </select>
@@ -146,9 +146,7 @@ function EditPolicy({ id }: { id: string }) {
       <PolicyReadNotice {...state} />
       {state.data &&
         (state.data.archivedAt || state.data.status !== 'ACTIVE' ? (
-          <p role="alert">
-            Arşivlenmiş, iptal edilmiş veya geçersiz poliçe sözleşmesi düzenlenemez.
-          </p>
+          <p role="alert">İşleme kapalı, iptal edilmiş veya geçersiz poliçeler düzenlenemez.</p>
         ) : (
           <ReadyForm policy={state.data} customer={state.data.customer} />
         ))}

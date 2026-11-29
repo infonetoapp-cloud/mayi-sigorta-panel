@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { localAuthFixture } from './support/local-auth-fixture';
+import { seedClosedRecord } from './support/closed-record-fixture';
 import {
   enableCompanyRegistration,
   registrationNumber,
@@ -208,16 +209,7 @@ it('rejects inaccessible/missing/archived customers without effects', async () =
     { 'idempotency-key': crypto.randomUUID() },
   );
   const c = await data<CustomerDto>(result, 201);
-  await data(
-    await f.request(
-      '/api/customers/' + c.id + '/archive',
-      'POST',
-      owner,
-      { expectedVersion: c.version, reasonCode: 'HISTORICAL_RECORD' },
-      await f.csrf(owner),
-      { 'idempotency-key': crypto.randomUUID() },
-    ),
-  );
+  await seedClosedRecord(f.db, 'customers', c.id);
   const archivedBefore = await snapshot();
   expect(
     (
@@ -278,9 +270,7 @@ it('keeps archived policy parties readable but rejects both new mutations', asyn
       "UPDATE membership_permissions SET scope='AGENCY' WHERE membership_id='membership-parties-ayse' AND permission_code='customer.read'",
     )
     .run();
-  await data(
-    await send('/archive', { expectedVersion: await version(), reasonCode: 'HISTORICAL_RECORD' }),
-  );
+  await seedClosedRecord(f.db, 'policies', path.split('/').at(-1)!);
   const before = await snapshot();
   for (const actor of [owner, ahmet, ayse]) {
     expect(
