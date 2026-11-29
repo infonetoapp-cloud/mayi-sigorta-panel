@@ -36,9 +36,9 @@ export async function authMutation(path: string, body: unknown): Promise<Record<
     return result.data ?? {};
   } catch (error) {
     if (error instanceof TypeError)
-      throw new Error('Bağlantı kurulamadı. İnternet bağlantınızı kontrol edin.');
+      throw new Error('Bağlantı kurulamadı. İnternet bağlantınızı kontrol edin.', { cause: error });
     if (error instanceof SyntaxError)
-      throw new Error('İşlem sonucu alınamadı. Biraz sonra tekrar deneyin.');
+      throw new Error('İşlem sonucu alınamadı. Biraz sonra tekrar deneyin.', { cause: error });
     throw error;
   }
 }

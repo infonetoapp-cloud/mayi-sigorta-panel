@@ -551,7 +551,7 @@ describe('M2-T03 UI Kabul Testleri (Catalogs & Agency Settings)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Ayarları Kaydet|Kaydet/i }));
 
-    await screen.findByText(/en fazla 120 gün|Geçersiz yenileme penceresi/i);
+    await screen.findByText('Yenileme aralığı 1 ile 120 gün arasında olmalı.');
   });
 
   it('9. Katalog mutasyonunda 403 yetkisiz erişim güvenli hata mesajı vermelidir', async () => {
@@ -605,7 +605,7 @@ describe('M2-T03 UI Kabul Testleri (Catalogs & Agency Settings)', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: /Kaydet/i }));
 
-    await screen.findByText(/yetkiniz bulunmamaktadır veya erişim reddedildi/i);
+    await screen.findByText(/bu işlem için yetkiniz yok/i);
     expect(screen.queryByRole('button', { name: 'Tekrar dene' })).toBeNull();
   });
 
@@ -656,9 +656,7 @@ describe('M2-T03 UI Kabul Testleri (Catalogs & Agency Settings)', () => {
     fireEvent.change(screen.getByDisplayValue('Anadolu Sigorta'), { target: { value: 'Yeni Ad' } });
     fireEvent.click(screen.getByRole('button', { name: /Güncelle|Kaydet/i }));
 
-    await screen.findByText(
-      /başka bir işlem tarafından güncellenmiş|işlem çakışması tespit edildi/i,
-    );
+    await screen.findByText(/kayıt başka bir işlemde değişti/i);
     expect(screen.queryByRole('button', { name: 'Tekrar dene' })).toBeNull();
   });
 
@@ -795,7 +793,7 @@ describe('M2-T03 UI Kabul Testleri (Catalogs & Agency Settings)', () => {
     fireEvent.change(screen.getByLabelText('Kayıt adı'), { target: { value: 'CSRF Retry' } });
     fireEvent.click(screen.getByRole('button', { name: /Kaydet/i }));
 
-    expect(await screen.findByText(/Güvenlik oturumu yenilenmeli/i)).toBeTruthy();
+    expect(await screen.findByText(/İşlem doğrulaması yenilenmeli/i)).toBeTruthy();
     expect(screen.queryByText('internal text must not render')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Tekrar dene' }));
 

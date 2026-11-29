@@ -842,7 +842,7 @@ it('keeps accepted history read-only and excludes send/accept/reject actions', a
     const read = screen.queryByRole('button', { name: 'Teklif geçmişini aç' });
     if (read) fireEvent.click(read);
   }
-  await screen.findByText(/Kabul edilmiş teklif salt okunur/);
+  await screen.findByText('Kabul edilen teklif yalnız görüntülenebilir.');
   expect(screen.queryByRole('button', { name: /yeni değişmez sürüm taslağı/ })).toBeNull();
   expect(screen.queryByRole('button', { name: /Gönder|Kabul et|Reddet/ })).toBeNull();
 });

@@ -19,7 +19,7 @@ it('orients advanced customer operations without replacing the existing engine o
       </Routes>
     </MemoryRouter>,
   );
-  expect(screen.getByRole('heading', { name: 'Atama, arşiv ve kimlik işlemleri' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Atama ve kimlik işlemleri' })).toBeTruthy();
   expect(screen.getByRole('link', { name: 'Müşteri profiline dön' }).getAttribute('href')).toBe(
     '/customers/customer-1',
   );

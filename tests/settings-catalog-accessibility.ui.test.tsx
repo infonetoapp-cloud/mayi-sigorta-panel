@@ -77,7 +77,7 @@ it('associates all agency settings names and connects required field validation'
   fireEvent.click(screen.getByRole('button', { name: 'Ayarları Kaydet' }));
   expect(days.getAttribute('aria-invalid')).toBe('true');
   expect(document.getElementById(days.getAttribute('aria-describedby')!)?.textContent).toContain(
-    'en az 1',
+    '1 ile 120 gün arasında olmalı',
   );
   expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
 });
@@ -93,7 +93,7 @@ it('names catalog create/edit controls and associates validation without changin
   fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
   expect(code.getAttribute('aria-invalid')).toBe('true');
   expect(document.getElementById(code.getAttribute('aria-describedby')!)?.textContent).toContain(
-    'Kod ve isim zorunludur',
+    'Kod ve ad alanlarını doldurun.',
   );
   expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
 });

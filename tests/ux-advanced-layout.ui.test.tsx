@@ -5,7 +5,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
-it('preserves the advanced customer modal boundary and all existing privileged commands', async () => {
+it('preserves the advanced customer modal, identity and assignment without archiving', async () => {
   vi.stubGlobal(
     'fetch',
     vi.fn(
@@ -38,5 +38,5 @@ it('preserves the advanced customer modal boundary and all existing privileged c
   expect(view.container.querySelector('div[style*="position: fixed"]')).not.toBeNull();
   expect(screen.getByRole('button', { name: 'Kimlik Bilgisini Güncelle' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Sorumluyu Ata' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Müşteriyi arşivle' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Müşteriyi arşivle' })).toBeNull();
 });
