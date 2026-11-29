@@ -4,9 +4,13 @@ import { Button } from '../../components/ui/button';
 import { parseMoneyInput, MONEY_INPUT_HELP } from '../../lib/monetary';
 import { readCustomerResource } from '../customers/customer-resource';
 import {
+  automaticPolicyProductHint,
   blankPolicyDraft,
+  matchingPolicyProducts,
+  NO_ACTIVE_POLICY_PRODUCT,
   premiumInput,
   premiumMinor,
+  selectPolicyProduct,
   validatePolicy,
   type PolicyDraft,
 } from '../policies/policy-form-model';
@@ -201,12 +205,14 @@ export function WonCreatePolicyForm({
     });
   }, []);
   function change(key: keyof PolicyDraft, value: string) {
-    setDraft((d) => ({
-      ...d,
-      [key]: value,
-      ...(key === 'insurerId' || key === 'branchId' ? { productId: '' } : {}),
-      ...(key === 'paymentMethodId' ? { installmentCount: '' } : {}),
-    }));
+    setDraft((d) => {
+      if (d[key] === value) return d;
+      const next = { ...d, [key]: value };
+      if (catalogs && (key === 'insurerId' || key === 'branchId'))
+        next.productId = selectPolicyProduct(matchingPolicyProducts(catalogs, next));
+      if (key === 'paymentMethodId') next.installmentCount = '';
+      return next;
+    });
     setReview(null);
     setConfirmed(false);
     setError('');
@@ -283,6 +289,14 @@ export function WonCreatePolicyForm({
   const [reviewSignature, setReviewSignature] = useState('');
   const method = catalogs?.paymentMethods.find((r) => r.id === draft.paymentMethodId),
     blocked = disabled || busy;
+  const products = catalogs ? matchingPolicyProducts(catalogs, draft) : [];
+  const branch = catalogs?.branches.find((row) => row.id === draft.branchId);
+  const noProducts = !!draft.insurerId && !!draft.branchId && products.length === 0;
+  const productHint = noProducts
+    ? NO_ACTIVE_POLICY_PRODUCT
+    : products.length === 1 && products[0]?.id === draft.productId
+      ? automaticPolicyProductHint(products[0].name, branch?.name)
+      : '';
   const options = quotes.map(eligibleWonQuote).filter((q) => q !== null);
   function next() {
     if (!catalogs) {
@@ -306,17 +320,9 @@ export function WonCreatePolicyForm({
       setError('Bu teklif artık geçerli değil. Kayıtlı teklifleri yenileyin.');
       return;
     }
-    const matchingProducts = chosenPrice
-      ? catalogs.products.filter(
-          (product) =>
-            product.status === 'ACTIVE' &&
-            product.insurerId === chosenPrice.insurerId &&
-            product.branchId === chosenPrice.branchId,
-        )
-      : [];
-    if (chosenPrice && matchingProducts.length === 0) {
+    if (chosenPrice && !matchingPolicyProducts(catalogs, chosenPrice).length) {
       setError(
-        'Bu şirket ve branş için etkin ürün bulunamadı. Kataloglar → Ürünler bölümünde eşleşmeyi ekleyin, ardından poliçe seçeneklerini yenileyin.',
+        `${NO_ACTIVE_POLICY_PRODUCT} Kataloglar → Ürünler bölümünde eşleşmeyi ekleyin, ardından poliçe seçeneklerini yenileyin.`,
       );
       return;
     }
@@ -325,51 +331,39 @@ export function WonCreatePolicyForm({
     setReason('');
     setConfirmed(false);
     setError('');
-    if (selected === 'NONE' && catalogs.defaultInsurerId) {
-      const defaultInsurerId = catalogs.defaultInsurerId;
-      setDraft((d) => {
-        const canUseDefault =
-          !d.branchId ||
-          catalogs.products.some(
-            (product) =>
-              product.status === 'ACTIVE' &&
-              product.insurerId === defaultInsurerId &&
-              product.branchId === d.branchId,
-          );
-        return !d.insurerId && canUseDefault ? { ...d, insurerId: defaultInsurerId } : d;
-      });
-    }
-    if (q && q.version.id !== quote?.version.id) {
-      const v = q.version;
-      setDraft((d) => ({
-        ...d,
-        insurerId: v.insurer_id,
-        branchId: v.branch_id,
-        productId: v.product_id,
-        paymentMethodId: v.payment_method_id,
-        startDate: v.start_date,
-        endDate: v.end_date,
-        grossPremium: premiumInput(v.gross_premium_minor),
-        currency: v.currency,
-        installmentCount: v.installment_count === null ? '' : String(v.installment_count),
-      }));
-    }
-    if (chosenPrice && priceOptionKey(chosenPrice) !== (price && priceOptionKey(price))) {
-      setDraft((d) => ({
-        ...d,
-        insurerId: chosenPrice.insurerId,
-        branchId: chosenPrice.branchId,
-        productId: matchingProducts.some((p) => p.id === d.productId)
-          ? d.productId
-          : matchingProducts.length === 1
-            ? matchingProducts[0]!.id
-            : '',
-        grossPremium: premiumInput(chosenPrice.amountMinor),
-        currency: chosenPrice.currency,
-        startDate: chosenPrice.startDate ?? d.startDate,
-        endDate: chosenPrice.endDate ?? d.endDate,
-      }));
-    }
+    setDraft((d) => {
+      const next = { ...d };
+      if (selected === 'NONE' && !next.insurerId) {
+        next.insurerId =
+          catalogs.insurers.find(
+            (insurer) => insurer.id === catalogs.defaultInsurerId && insurer.status === 'ACTIVE',
+          )?.id ?? '';
+      } else if (q && q.version.id !== quote?.version.id) {
+        const v = q.version;
+        Object.assign(next, {
+          insurerId: v.insurer_id,
+          branchId: v.branch_id,
+          productId: v.product_id,
+          paymentMethodId: v.payment_method_id,
+          startDate: v.start_date,
+          endDate: v.end_date,
+          grossPremium: premiumInput(v.gross_premium_minor),
+          currency: v.currency,
+          installmentCount: v.installment_count === null ? '' : String(v.installment_count),
+        });
+      } else if (chosenPrice && priceOptionKey(chosenPrice) !== (price && priceOptionKey(price))) {
+        Object.assign(next, {
+          insurerId: chosenPrice.insurerId,
+          branchId: chosenPrice.branchId,
+          grossPremium: premiumInput(chosenPrice.amountMinor),
+          currency: chosenPrice.currency,
+          startDate: chosenPrice.startDate ?? d.startDate,
+          endDate: chosenPrice.endDate ?? d.endDate,
+        });
+      }
+      next.productId = selectPolicyProduct(matchingPolicyProducts(catalogs, next), next.productId);
+      return next;
+    });
     setStep(1);
   }
   const field = (key: keyof PolicyDraft, label: string, type = 'text') => (
@@ -403,6 +397,7 @@ export function WonCreatePolicyForm({
         name={key}
         required
         value={draft[key]}
+        aria-describedby={key === 'branchId' && productHint ? 'issue-product-hint' : undefined}
         disabled={
           (key === 'branchId' && (!!price || !!newBusiness)) || (key === 'insurerId' && !!price)
         }
@@ -418,6 +413,15 @@ export function WonCreatePolicyForm({
             </option>
           ))}
       </select>
+      {key === 'branchId' && (
+        <p
+          id="issue-product-hint"
+          className={noProducts ? 'customer-field-error' : productHint ? 'issue-help' : undefined}
+          role="status"
+        >
+          {productHint}
+        </p>
+      )}
     </div>
   );
   if (masked) return null;
@@ -456,6 +460,10 @@ export function WonCreatePolicyForm({
             JSON.stringify(s) !== JSON.stringify(review) ||
             signature(c) !== reviewSignature
           ) {
+            setDraft((d) => ({
+              ...d,
+              productId: selectPolicyProduct(matchingPolicyProducts(c, d), d.productId),
+            }));
             setStep(1);
             setConfirmed(false);
             setError('Seçimler değişti. Bilgileri yeniden kontrol edin.');
@@ -630,13 +638,7 @@ export function WonCreatePolicyForm({
             <div className="issue-fields">
               {select('insurerId', 'Sigorta şirketi', catalogs.insurers)}
               {select('branchId', 'Branş', catalogs.branches)}
-              {select(
-                'productId',
-                'Ürün',
-                catalogs.products.filter(
-                  (p) => p.insurerId === draft.insurerId && p.branchId === draft.branchId,
-                ),
-              )}
+              {products.length > 1 && select('productId', 'Ürün', products)}
               {field('policyNumber', 'Yeni poliçe numarası')}
               {field('startDate', 'Başlangıç tarihi', 'date')}
               {field('endDate', 'Bitiş tarihi', 'date')}

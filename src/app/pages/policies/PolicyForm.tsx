@@ -18,11 +18,15 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/ca
 import { policyMoney, policyStatusLabel } from './policy-display';
 import { MONEY_INPUT_HELP } from '../../lib/monetary';
 import {
+  automaticPolicyProductHint,
   blankPolicyDraft,
   contractValues,
+  matchingPolicyProducts,
+  NO_ACTIVE_POLICY_PRODUCT,
   policyChanges,
   policyDraft,
   premiumMinor,
+  selectPolicyProduct,
   validatePolicy,
   type PolicyDraft,
 } from './policy-form-model';
@@ -31,14 +35,6 @@ interface Attempt {
   method: 'POST' | 'PATCH';
   body: string;
   key: string;
-}
-function matchingProducts(catalogs: PolicyFormCatalogs, { insurerId, branchId }: PolicyDraft) {
-  return catalogs.products.filter(
-    (product) =>
-      product.status === 'ACTIVE' &&
-      product.insurerId === insurerId &&
-      product.branchId === branchId,
-  );
 }
 export function PolicyForm({
   customer,
@@ -93,20 +89,16 @@ export function PolicyForm({
   );
   const method = catalogs.paymentMethods.find((item) => item.id === draft.paymentMethodId);
   const branch = catalogs.branches.find((item) => item.id === draft.branchId);
-  const products = matchingProducts(catalogs, draft);
+  const products = matchingPolicyProducts(catalogs, draft);
   const automaticProduct =
     products.length === 1 ? products.find((product) => product.id === draft.productId) : undefined;
   const noProducts = !!draft.insurerId && !!draft.branchId && products.length === 0;
   const showProductSelect = !automaticProduct && (products.length > 0 || !!draft.productId);
   const productError = !showProductSelect ? errors.productId : undefined;
   const automaticHint = automaticProduct
-    ? automaticProduct.name === branch?.name
-      ? 'Ürün otomatik seçildi.'
-      : `Otomatik seçilen ürün: ${automaticProduct.name}`
+    ? automaticPolicyProductHint(automaticProduct.name, branch?.name)
     : '';
-  const productHint = noProducts
-    ? 'Bu sigorta şirketinin bu branşta aktif ürünü yok.'
-    : (productError ?? automaticHint);
+  const productHint = noProducts ? NO_ACTIVE_POLICY_PRODUCT : (productError ?? automaticHint);
   const changed = policy ? policyChanges(draft, policy) : {};
   const catalogChanged = [
     'insurerId',
@@ -309,10 +301,9 @@ export function PolicyForm({
       if (previous[key] === value) return previous;
       const next = { ...previous, [key]: value };
       if (key === 'insurerId' || key === 'branchId') {
-        const matches = matchingProducts(catalogs, next);
         if (policy && policy.insurerId === next.insurerId && policy.branchId === next.branchId)
           next.productId = policy.productId;
-        else next.productId = matches.length === 1 ? (matches[0]?.id ?? '') : '';
+        else next.productId = selectPolicyProduct(matchingPolicyProducts(catalogs, next));
       }
       if (
         key === 'paymentMethodId' &&
