@@ -8,9 +8,8 @@
   border-radius: var(--radius);
   background: var(--tabs-surface);
 }
-.renewal-deadline-filter > button {
-  min-block-size: 40px;
-  white-space: normal;
+.renewal-deadline-filter > button[data-slot='button'] {
+  white-space: nowrap;
 }
 .renewal-deadline-filter > button[aria-pressed='true'] {
   border-color: var(--control-border);
@@ -58,7 +57,6 @@
   .renewal-deadline-filter > button {
     flex: 1 1 28%;
     min-inline-size: 0;
-    min-block-size: 44px;
     gap: 0.25rem;
     padding-inline: 0.375rem;
   }
@@ -70,6 +68,7 @@
   }
   .renewal-deadline-filter > button {
     grid-column: span 2;
+    font-size: 0.8125rem;
   }
   .renewal-deadline-filter > button:nth-child(n + 4) {
     grid-column: span 3;
