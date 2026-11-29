@@ -376,9 +376,7 @@ export async function verifyPolicyLifecycle(page, id, index, db, mark) {
   }
   mark('legacy-backstop');
   await page.goto('https://localhost:8443/policies/legacy');
-  await page
-    .getByRole('heading', { name: 'Poliçe işlemleri — klasik çalışma alanı', exact: true })
-    .waitFor();
+  await page.getByRole('heading', { name: 'Poliçe işlemleri', exact: true }).waitFor();
   await page.getByRole('heading', { name: 'Poliçeler', exact: true }).waitFor();
   await page.goto('https://localhost:8443/policies/' + id);
   await page.getByRole('link', { name: 'Poliçeyi düzenle', exact: true }).waitFor();
