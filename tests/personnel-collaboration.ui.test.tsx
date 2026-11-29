@@ -61,30 +61,33 @@ it('defaults to full worker grants and keeps an editable restricted draft', asyn
     grants: createFullPersonnelGrants(),
   });
 });
-it('keeps shared customer visibility fixed while other permissions remain a draft', async () => {
-  const fetcher = vi.fn(
-    async () =>
-      new Response(
-        JSON.stringify({
-          data: {
-            personnel: [
-              {
-                id: 'member',
-                user_id: 'user',
-                display_name: 'Ayşe',
-                login_email: 'ayse@test.test',
-                type: 'MEMBER',
-                status: 'ACTIVE',
-                version: 2,
-                grants: [{ permission_code: 'customer.read', scope: 'AGENCY' }],
-              },
-            ],
-            nextCursor: null,
-          },
-        }),
-        { status: 200 },
-      ),
-  );
+it('keeps shared customer visibility fixed and saves the edited draft without a reason', async () => {
+  const fetcher = vi.fn(async (path: string, _init?: RequestInit) => {
+    if (path === '/api/auth/csrf-token') return Response.json({ data: { token: 'csrf' } });
+    if (path === '/secure/api/personnel/grants')
+      return Response.json({ data: { grantEvidenceToken: 'grant' } });
+    if (path === '/secure/api/personnel/commands') return Response.json({ data: {} });
+    return new Response(
+      JSON.stringify({
+        data: {
+          personnel: [
+            {
+              id: 'member',
+              user_id: 'user',
+              display_name: 'Ayşe',
+              login_email: 'ayse@test.test',
+              type: 'MEMBER',
+              status: 'ACTIVE',
+              version: 2,
+              grants: [{ permission_code: 'customer.read', scope: 'AGENCY' }],
+            },
+          ],
+          nextCursor: null,
+        },
+      }),
+      { status: 200 },
+    );
+  });
   vi.stubGlobal('fetch', fetcher);
   render(<PersonnelPanel />);
   fireEvent.click(await screen.findByRole('button', { name: 'İzinleri düzenle' }));
@@ -110,4 +113,16 @@ it('keeps shared customer visibility fixed while other permissions remain a draf
   ).toBe(true);
   expect(screen.queryByLabelText('Görev Görüntüleme kapsamı')).toBeNull();
   expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(screen.queryByLabelText('Gerekçe')).toBeNull();
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Standart ortak çalışma izinlerini taslağa uygula' }),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'İzinleri kaydet' }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'İzinleri kaydet' })).toBeNull());
+  const request = fetcher.mock.calls.find(([path]) => path === '/secure/api/personnel/grants')?.[1];
+  const edit = fetcher.mock.calls.find(([path]) => path === '/secure/api/personnel/commands')?.[1];
+  const command = JSON.parse(request?.body as string);
+  expect(command).toMatchObject({ kind: 'permissions', targetId: 'member', expectedVersion: 2 });
+  expect(command).not.toHaveProperty('reason');
+  expect(JSON.parse(edit?.body as string)).toEqual({ command, grantEvidenceToken: 'grant' });
 });

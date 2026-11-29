@@ -57,14 +57,17 @@ export const personnelAuditMetadataSchema = z
     changedFields: z
       .array(z.enum(['membership', 'permissions', 'credential', 'sessions', 'ownership']))
       .max(5),
-    justification: z.string().refine((value) => {
-      if (value === 'OWNER_PROVISIONED_EMPLOYEE') return true;
-      try {
-        return safeJustification(value) === value;
-      } catch {
-        return false;
-      }
-    }),
+    justification: z
+      .string()
+      .refine((value) => {
+        if (value === 'OWNER_PROVISIONED_EMPLOYEE') return true;
+        try {
+          return safeJustification(value) === value;
+        } catch {
+          return false;
+        }
+      })
+      .nullable(),
     permissionDeltas: z.array(delta).max(200),
     secondary: z
       .object({
@@ -83,7 +86,10 @@ export const personnelAuditMetadataSchema = z
       .strict()
       .nullable(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (metadata) => metadata.justification !== null || metadata.action === 'personnel.permissions',
+  );
 export type PersonnelAuditMetadata = z.infer<typeof personnelAuditMetadataSchema>;
 export function serializeAuthAuditMetadata(
   metadata?: PersonnelAuditMetadata,

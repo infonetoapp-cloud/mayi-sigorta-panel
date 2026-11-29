@@ -45,11 +45,12 @@ const grantSchema = z
   })
   .strict();
 const grantsSchema = z.array(grantSchema).max(100);
-const base = {
+const targetVersion = {
   targetId: z.string().min(1).max(100),
   expectedVersion: z.number().int().positive(),
-  reason: z.string().trim().min(3).max(500),
 };
+const reason = z.string().trim().min(3).max(500);
+const base = { ...targetVersion, reason };
 export const personnelCommandSchema = z.discriminatedUnion('kind', [
   z
     .object({
@@ -64,7 +65,15 @@ export const personnelCommandSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('suspend'), ...base }).strict(),
   z.object({ kind: z.literal('inactivate'), ...base }).strict(),
   z.object({ kind: z.literal('reactivate'), ...base }).strict(),
-  z.object({ kind: z.literal('permissions'), ...base, grants: grantsSchema }).strict(),
+  z
+    .object({
+      kind: z.literal('permissions'),
+      ...targetVersion,
+      // Open tabs can finish an existing approval using the original payload and receipt.
+      reason: reason.optional(),
+      grants: grantsSchema,
+    })
+    .strict(),
   z.object({ kind: z.literal('promote'), ...base, grants: grantsSchema }).strict(),
   z.object({ kind: z.literal('demote'), ...base, grants: grantsSchema }).strict(),
   z
@@ -113,6 +122,9 @@ function validateGrants(grants: z.infer<typeof grantsSchema>, type: 'OWNER' | 'M
 }
 function action(command: Command) {
   return `personnel.${command.kind}`;
+}
+function commandJustification(command: Command): string | null {
+  return command.kind === 'create' ? 'OWNER_PROVISIONED_EMPLOYEE' : (command.reason ?? null);
 }
 function target(command: Command, row: SessionRow) {
   return command.kind === 'create' ? row.agency_id : command.targetId;
@@ -207,7 +219,7 @@ async function parseCommand(raw: unknown): Promise<Command> {
   const result = personnelCommandSchema.safeParse(raw);
   if (!result.success) throw new AuthHttpError(400, 'INVALID_INPUT', 'Personel komutu geçersiz.');
   const command = result.data;
-  if ('reason' in command) {
+  if (command.kind !== 'create' && command.reason !== undefined) {
     try {
       command.reason = safeJustification(command.reason);
     } catch {
@@ -489,7 +501,7 @@ async function buildPersonnelEvidence(
               'sessions',
               ...(command.kind === 'transfer' ? ['ownership'] : []),
             ],
-    justification: command.kind === 'create' ? 'OWNER_PROVISIONED_EMPLOYEE' : command.reason,
+    justification: commandJustification(command),
     permissionDeltas: issued ? [] : permissionDeltas(old, next),
     secondary,
   });
@@ -613,7 +625,7 @@ async function replayCompletedCommand(
       metadata.beforeVersion !== command.expectedVersion ||
       metadata.afterVersion !== command.expectedVersion + 1 ||
       metadata.reasonCode !== 'OWNER_ACTION_COMPLETED' ||
-      metadata.justification !== command.reason
+      metadata.justification !== commandJustification(command)
     )
       throw new Error('EFFECT_BINDING');
     const proof = await db
