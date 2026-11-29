@@ -32,6 +32,14 @@ interface Attempt {
   body: string;
   key: string;
 }
+function matchingProducts(catalogs: PolicyFormCatalogs, { insurerId, branchId }: PolicyDraft) {
+  return catalogs.products.filter(
+    (product) =>
+      product.status === 'ACTIVE' &&
+      product.insurerId === insurerId &&
+      product.branchId === branchId,
+  );
+}
 export function PolicyForm({
   customer,
   policy,
@@ -84,6 +92,21 @@ export function PolicyForm({
     [],
   );
   const method = catalogs.paymentMethods.find((item) => item.id === draft.paymentMethodId);
+  const branch = catalogs.branches.find((item) => item.id === draft.branchId);
+  const products = matchingProducts(catalogs, draft);
+  const automaticProduct =
+    products.length === 1 ? products.find((product) => product.id === draft.productId) : undefined;
+  const noProducts = !!draft.insurerId && !!draft.branchId && products.length === 0;
+  const showProductSelect = !automaticProduct && (products.length > 0 || !!draft.productId);
+  const productError = !showProductSelect ? errors.productId : undefined;
+  const automaticHint = automaticProduct
+    ? automaticProduct.name === branch?.name
+      ? 'Ürün otomatik seçildi.'
+      : `Otomatik seçilen ürün: ${automaticProduct.name}`
+    : '';
+  const productHint = noProducts
+    ? 'Bu sigorta şirketinin bu branşta aktif ürünü yok.'
+    : (productError ?? automaticHint);
   const changed = policy ? policyChanges(draft, policy) : {};
   const catalogChanged = [
     'insurerId',
@@ -282,15 +305,24 @@ export function PolicyForm({
     });
   }
   function change(key: keyof PolicyDraft, value: string) {
-    setDraft((previous) => ({
-      ...previous,
-      [key]: value,
-      ...(key === 'insurerId' || key === 'branchId' ? { productId: '' } : {}),
-      ...(key === 'paymentMethodId' &&
-      catalogs.paymentMethods.find((x) => x.id === value)?.supportsInstallments === false
-        ? { installmentCount: '' }
-        : {}),
-    }));
+    setDraft((previous) => {
+      if (previous[key] === value) return previous;
+      const next = { ...previous, [key]: value };
+      if (key === 'insurerId' || key === 'branchId') {
+        const matches = matchingProducts(catalogs, next);
+        if (policy && policy.insurerId === next.insurerId && policy.branchId === next.branchId)
+          next.productId = policy.productId;
+        else next.productId = matches.length === 1 ? (matches[0]?.id ?? '') : '';
+      }
+      if (
+        key === 'paymentMethodId' &&
+        catalogs.paymentMethods.find((x) => x.id === value)?.supportsInstallments === false
+      )
+        next.installmentCount = '';
+      return next;
+    });
+    if (key === 'insurerId' || key === 'branchId' || key === 'productId')
+      setErrors((previous) => ({ ...previous, [key]: undefined, productId: undefined }));
   }
   const field = (key: keyof PolicyDraft, label: string, type = 'text', maxLength?: number) => (
     <div>
@@ -341,6 +373,13 @@ export function PolicyForm({
             ? 'products'
             : 'paymentMethods'
     ].find((x) => x.id === draft[key]);
+    const showProductHint = key === 'branchId' && !!productHint;
+    const description = [
+      errors[key] && `contract-error-${key}`,
+      showProductHint && 'contract-product-hint',
+    ]
+      .filter(Boolean)
+      .join(' ');
     return (
       <div>
         <label htmlFor={`contract-${key}`}>{label}</label>
@@ -348,7 +387,7 @@ export function PolicyForm({
           id={`contract-${key}`}
           value={draft[key]}
           aria-invalid={!!errors[key]}
-          aria-describedby={errors[key] ? `contract-error-${key}` : undefined}
+          aria-describedby={description || undefined}
           onChange={(event) => change(key, event.target.value)}
         >
           <option value="">Seçin</option>
@@ -371,6 +410,21 @@ export function PolicyForm({
         {errors[key] && (
           <p id={`contract-error-${key}`} className="customer-field-error">
             {errors[key]}
+          </p>
+        )}
+        {key === 'branchId' && (
+          <p
+            id="contract-product-hint"
+            className={
+              noProducts || productError
+                ? 'customer-field-error'
+                : showProductHint
+                  ? 'mt-1.5 text-muted-foreground'
+                  : undefined
+            }
+            role="status"
+          >
+            {productHint}
           </p>
         )}
       </div>
@@ -436,16 +490,7 @@ export function PolicyForm({
                     'Branş',
                     catalogs.branches.filter((x) => x.status === 'ACTIVE'),
                   )}
-                  {select(
-                    'productId',
-                    'Ürün',
-                    catalogs.products.filter(
-                      (x) =>
-                        x.status === 'ACTIVE' &&
-                        x.insurerId === draft.insurerId &&
-                        x.branchId === draft.branchId,
-                    ),
-                  )}
+                  {showProductSelect && select('productId', 'Ürün', products)}
                   {select(
                     'paymentMethodId',
                     'Ödeme yöntemi',

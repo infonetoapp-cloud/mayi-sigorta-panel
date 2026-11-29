@@ -86,10 +86,10 @@ try {
     for (const [label, id] of [
       ['Sigorta şirketi', 'demo-insurer'],
       ['Branş', 'demo-branch'],
-      ['Ürün', 'demo-product'],
       ['Ödeme yöntemi', 'demo-payment'],
     ])
       await page.getByLabel(label, { exact: true }).selectOption(id);
+    await page.getByText('Ürün otomatik seçildi.', { exact: true }).waitFor();
     const number = `UX003-${actor}-${i}`;
     await page.getByLabel('Poliçe numarası', { exact: true }).fill(number);
     await page.getByLabel('Başlangıç tarihi', { exact: true }).fill('2027-01-01');

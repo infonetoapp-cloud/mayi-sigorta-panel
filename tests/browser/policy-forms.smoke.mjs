@@ -67,6 +67,14 @@ try {
       "INSERT INTO payment_methods(id,agency_id,code,name,supports_installments,max_installments) VALUES('smoke-card','demo-agency','SMOKE_CARD','Taksitli Kart',1,6)",
     )
     .run();
+  await demo.db.batch([
+    demo.db.prepare(
+      "INSERT INTO insurance_branches(id,agency_id,code,name,data_classification) VALUES ('smoke-multi','demo-agency','SMOKE_MULTI','Sentetik çok ürünlü branş','GENERAL'), ('smoke-empty','demo-agency','SMOKE_EMPTY','Sentetik ürünsüz branş','GENERAL')",
+    ),
+    demo.db.prepare(
+      "INSERT INTO insurance_products(id,agency_id,insurer_id,branch_id,code,name) VALUES ('smoke-product-1','demo-agency','demo-insurer','smoke-multi','SMOKE_P1','Sentetik standart ürün'), ('smoke-product-2','demo-agency','demo-insurer','smoke-multi','SMOKE_P2','Sentetik kapsamlı ürün')",
+    ),
+  ]);
   for (const [index, user] of application.DEMO_USERS.entries()) {
     stage = `login-${index}`;
     console.info('POLICY_FORM_STAGE', stage);
@@ -137,15 +145,19 @@ try {
       const contractForm = page.getByRole('form', { name: 'Poliçe sözleşme formu' });
       await contractForm.getByText(customerName, { exact: true }).waitFor();
       assert.equal(await contractForm.getByLabel('Müşteri', { exact: true }).count(), 0);
+      const branch = contractForm.getByLabel('Branş', { exact: true });
+      const product = contractForm.getByLabel('Ürün', { exact: true });
+      const branchId = kind === 'company' ? 'smoke-multi' : 'demo-branch';
+      const productId = kind === 'company' ? 'smoke-product-2' : 'demo-product';
       const controls = [
         ['Sigorta şirketi', 'demo-insurer'],
-        ['Branş', 'demo-branch'],
-        ['Ürün', 'demo-product'],
         ['Ödeme yöntemi', kind === 'company' ? 'smoke-card' : 'demo-payment'],
       ];
       stage = `create-${index}-${kind}-fields`;
       for (const [label, value] of controls)
         await page.getByLabel(label, { exact: true }).selectOption(value);
+      await branch.selectOption(branchId);
+      if (kind === 'company') await product.selectOption(productId);
       if (kind === 'company') {
         await page.getByLabel('Taksit sayısı', { exact: true }).fill('3');
         await page.getByLabel('Para birimi', { exact: true }).fill('EUR');
@@ -164,6 +176,30 @@ try {
           ),
           true,
         );
+      }
+      if (!index && kind === 'individual') {
+        for (const width of [1440, 390, 320]) {
+          await page.setViewportSize({ width, height: 900 });
+          await branch.selectOption('smoke-multi');
+          assert.equal(await product.isVisible(), true);
+          assert.equal(await product.inputValue(), '');
+          await product.selectOption('smoke-product-1');
+          await branch.selectOption('smoke-empty');
+          assert.equal(await product.count(), 0);
+          assert.equal(
+            await contractForm
+              .getByText('Bu sigorta şirketinin bu branşta aktif ürünü yok.')
+              .isVisible(),
+            true,
+          );
+          await branch.selectOption('demo-branch');
+          assert.equal(await product.count(), 0);
+          assert.equal(await contractForm.getByText('Ürün otomatik seçildi.').isVisible(), true);
+          assert.equal(
+            await contractForm.getByLabel('Poliçe numarası').inputValue(),
+            createdNumber,
+          );
+        }
       }
       let attempts = 0;
       const writes = [];
@@ -209,6 +245,8 @@ try {
         createdId,
       );
       assert.equal(actual.customerId, origin);
+      assert.equal(actual.branchId, branchId);
+      assert.equal(actual.productId, productId);
       assert.equal(actual.grossPremiumMinor, 123456);
       assert.equal(actual.installmentCount, kind === 'company' ? 3 : null);
       assert.equal(actual.currency, kind === 'company' ? 'EUR' : 'TRY');
