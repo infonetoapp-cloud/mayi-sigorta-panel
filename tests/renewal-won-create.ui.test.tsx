@@ -126,7 +126,6 @@ async function fill(premium = '1250.50') {
   for (const [label, value] of [
     ['Sigorta şirketi', 'i'],
     ['Branş', 'b'],
-    ['Ürün', 'p'],
     ['Ödeme yöntemi', 'm'],
     ['Yeni poliçe numarası', 'NEW-1'],
     ['Başlangıç tarihi', '2027-01-01'],
@@ -134,6 +133,8 @@ async function fill(premium = '1250.50') {
     ['Brüt prim', premium],
   ] as const)
     fireEvent.change(screen.getByLabelText(new RegExp('^' + label)), { target: { value } });
+  expect(screen.queryByLabelText(/^Ürün/)).toBeNull();
+  expect(screen.getByText('Otomatik seçilen ürün: Ürün')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Devam et' }));
   await screen.findByText(/Poliçeyi kontrol edin/);
 }
@@ -193,9 +194,8 @@ it('uses an accepted price, protects a stale draft and verifies the updated pric
   choose('v1');
   expect(screen.getByLabelText(/^Sigorta şirketi/).hasAttribute('disabled')).toBe(true);
   expect((screen.getByLabelText(/^Brüt prim/) as HTMLInputElement).value).toBe('1250.50');
-  expect(
-    screen.getByLabelText(/^Ürün/).querySelector('option:checked')?.getAttribute('value'),
-  ).toBe('p');
+  expect(screen.queryByLabelText(/^Ürün/)).toBeNull();
+  expect(screen.getByText('Otomatik seçilen ürün: Ürün')).toBeTruthy();
   for (const [label, value] of [
     ['Ödeme yöntemi', 'm'],
     ['Yeni poliçe numarası', 'NEW-1'],
@@ -358,6 +358,8 @@ it('preserves draft and requires new review after catalog lifecycle changes befo
   await fill();
   submit();
   await screen.findByText(/Seçimler değişti/);
+  expect(screen.getByText('Bu sigorta şirketinin bu branşta aktif ürünü yok.')).toBeTruthy();
+  expect(screen.queryByLabelText(/^Ürün/)).toBeNull();
   expect(writes(f)).toHaveLength(0);
   expect(
     (screen.getByLabelText('Yeni poliçe numarası *') as unknown as HTMLInputElement).value,

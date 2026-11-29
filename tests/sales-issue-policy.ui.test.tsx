@@ -110,35 +110,63 @@ function setup(resolve?: (url: string, init?: RequestInit) => Response | undefin
   };
 }
 
-it('creates through the existing policy form with the real price, current case, and GENERAL Task versions', async () => {
-  const f = setup();
-  fireEvent.click(await screen.findByRole('button', { name: 'Yeni poliçe kaydet' }));
-  await screen.findByRole('option', { name: /Anadolu Sigorta ·/ });
-  fireEvent.change(screen.getByLabelText('Kayıtlı teklif *'), { target: { value: 'price:rev' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Devam et' }));
-  for (const [label, value] of [
-    ['Ürün *', 'p'],
-    ['Ödeme yöntemi *', 'm'],
-    ['Yeni poliçe numarası *', 'PL-20'],
-  ])
-    fireEvent.change(screen.getByLabelText(label!), { target: { value } });
-  fireEvent.click(screen.getByRole('button', { name: 'Devam et' }));
-  expect(screen.getByText('Müşterinin kabul ettiği fiyat')).toBeTruthy();
-  fireEvent.click(screen.getByLabelText('Poliçe ve ödeme bilgilerini kontrol ettim'));
-  fireEvent.click(screen.getByRole('button', { name: 'Poliçeyi kaydet' }));
-  await waitFor(() => expect(f.changed).toHaveBeenCalledWith(result));
-  expect(f.writes()).toHaveLength(1);
-  expect(JSON.parse(String(f.writes()[0]?.[1]?.body))).toMatchObject({
-    expectedCaseVersion: 4,
-    expectedTaskId: 'task',
-    expectedTaskVersion: 1,
-    source: { kind: 'PRICE_REVISION', revisionId: 'rev', acceptanceEventId: 'accept' },
-    result: {
-      kind: 'CREATE_POLICY',
-      policy: { insurerId: 'i', branchId: 'b', grossPremium: '123.45', endDate: '2027-04-01' },
-    },
-  });
-});
+it.each([false, true])(
+  'creates from an accepted price with product choice needed: %s',
+  async (multiple) => {
+    const f = setup((url) => {
+      if (multiple && url.endsWith('catalogs/selectable'))
+        return ok({
+          ...catalogs,
+          products: [
+            ...catalogs.products,
+            { ...catalogs.products[0], id: 'p2', name: 'Kasko Plus' },
+          ],
+        });
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Yeni poliçe kaydet' }));
+    await screen.findByRole('option', { name: /Anadolu Sigorta ·/ });
+    fireEvent.change(screen.getByLabelText('Kayıtlı teklif *'), { target: { value: 'price:rev' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Devam et' }));
+    for (const [label, value] of [
+      ['Ödeme yöntemi *', 'm'],
+      ['Yeni poliçe numarası *', 'PL-20'],
+    ])
+      fireEvent.change(screen.getByLabelText(label!), { target: { value } });
+    if (multiple) {
+      const product = screen.getByLabelText('Ürün *');
+      expect(product).toHaveProperty('value', '');
+      fireEvent.click(screen.getByRole('button', { name: 'Devam et' }));
+      expect(screen.getByText(/bağlı aktif ürünü seçin/)).toBeTruthy();
+      expect(f.writes()).toHaveLength(0);
+      fireEvent.change(product, { target: { value: 'p2' } });
+    } else {
+      expect(screen.queryByLabelText('Ürün *')).toBeNull();
+      expect(screen.getByText('Ürün otomatik seçildi.')).toBeTruthy();
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Devam et' }));
+    expect(screen.getByText('Müşterinin kabul ettiği fiyat')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Poliçe ve ödeme bilgilerini kontrol ettim'));
+    fireEvent.click(screen.getByRole('button', { name: 'Poliçeyi kaydet' }));
+    await waitFor(() => expect(f.changed).toHaveBeenCalledWith(result));
+    expect(f.writes()).toHaveLength(1);
+    expect(JSON.parse(String(f.writes()[0]?.[1]?.body))).toMatchObject({
+      expectedCaseVersion: 4,
+      expectedTaskId: 'task',
+      expectedTaskVersion: 1,
+      source: { kind: 'PRICE_REVISION', revisionId: 'rev', acceptanceEventId: 'accept' },
+      result: {
+        kind: 'CREATE_POLICY',
+        policy: {
+          insurerId: 'i',
+          branchId: 'b',
+          productId: multiple ? 'p2' : 'p',
+          grossPremium: '123.45',
+          endDate: '2027-04-01',
+        },
+      },
+    });
+  },
+);
 
 it('explains a missing insurer and branch product before opening policy details', async () => {
   const catalogWithoutMatch = {
@@ -152,7 +180,7 @@ it('explains a missing insurer and branch product before opening policy details'
   await screen.findByRole('option', { name: /Anadolu Sigorta ·/ });
   fireEvent.change(screen.getByLabelText('Kayıtlı teklif *'), { target: { value: 'price:rev' } });
   fireEvent.click(screen.getByRole('button', { name: 'Devam et' }));
-  expect(screen.getByText(/Bu şirket ve branş için etkin ürün bulunamadı/)).toBeTruthy();
+  expect(screen.getByText(/Bu sigorta şirketinin bu branşta aktif ürünü yok/)).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Poliçe seçeneklerini yenile' })).toBeTruthy();
   expect(screen.queryByLabelText('Ürün *')).toBeNull();
   expect(f.writes()).toHaveLength(0);

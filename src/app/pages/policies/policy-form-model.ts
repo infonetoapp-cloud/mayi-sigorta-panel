@@ -27,6 +27,31 @@ export const blankPolicyDraft: PolicyDraft = {
   installmentCount: '',
   status: 'ACTIVE',
 };
+export const NO_ACTIVE_POLICY_PRODUCT = 'Bu sigorta şirketinin bu branşta aktif ürünü yok.';
+
+export function matchingPolicyProducts(
+  catalogs: Pick<PolicyFormCatalogs, 'products'>,
+  { insurerId, branchId }: Pick<PolicyDraft, 'insurerId' | 'branchId'>,
+) {
+  return catalogs.products.filter(
+    (product) =>
+      product.status === 'ACTIVE' &&
+      product.insurerId === insurerId &&
+      product.branchId === branchId,
+  );
+}
+
+export function selectPolicyProduct(products: readonly { id: string }[], preferredId = '') {
+  if (products.some((product) => product.id === preferredId)) return preferredId;
+  return products.length === 1 ? (products[0]?.id ?? '') : '';
+}
+
+export function automaticPolicyProductHint(productName: string, branchName: string | undefined) {
+  return productName === branchName
+    ? 'Ürün otomatik seçildi.'
+    : `Otomatik seçilen ürün: ${productName}`;
+}
+
 export function premiumMinor(value: string): bigint | null {
   return parseMoneyInput(value)?.minor ?? null;
 }
