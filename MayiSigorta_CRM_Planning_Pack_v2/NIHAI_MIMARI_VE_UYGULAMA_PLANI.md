@@ -205,6 +205,8 @@ F-27 akışı: ad+kurumsal email → şablon → explicit izin/kapsam snapshot �
 
 İzin değişimi tek transaction'da yeni kayıtlar + permission_version artışı + audit yazar. Sonraki API isteği güncel permission_version ve aktifliği D1'den denetler; uzun TTL permission cache yok. Ekrandaki açık butonlar eski kalsa da sunucu reddeder. Client kimlik/izin değişiminde veri cache'ini temizler.
 
+İzinleri düzenleme formu gerekçe toplamaz. Sahip doğrulaması, işleme özel onay ve değişen izin kapsamlarının denetim kaydı korunur.
+
 Pasifleştirme/askıya alma erişimi durdurur; açık işleri sessizce aktarmaz veya silmez. OWNER “Yeniden Atama Gerekenler” görünümünde eski non-null sorumludaki işleri görür ve uygun aktif çalışanı açıkça seçerek aktarır. Gerçek NULL atanmamış kuyruğu ayrıdır. Task ataması müşteri/poliçe sahipliğini değiştirmez. Tamamlanan görevlerde ve görüşmelerde eski aktör korunur. Kullanıcı silinmez. Email'in başka kişiye devrinde eski subject üzerinden erişim devam etmez; yeni davet/kimlik eşleme gerekir.
 
 ## 5. Yerel kimlik, oturum ve kritik işlem doğrulaması
@@ -849,6 +851,8 @@ Bilinmeyen personel sayısı başlangıcı durdurmaz: kabul kapasitesi 20 eşzam
 16 Eylül 2026 salt okunur gözlem: Cloudflare zone aktif ve Free Website; Access API `not_enabled`; panel DNS/Worker Custom Domain kaydı ve zone Worker route görülmedi. Bu kurulum tamamlandı anlamına gelmez. Sonraki ajan setup öncesi güncel durumu tekrar okur. Bu dokümanla hiçbir Cloudflare ayarı değiştirilmemiştir.
 
 ## 18. Kararların kapanış kaydı
+
+29 Kasım 2026 — Kullanıcı mevcut personelin izinlerini değiştirme formundan gerekçe alanını kaldırdı. §4.4 güncellendi. İzin değişikliklerinin denetim kaydında aktör, hedef, sürümler ve kapsam farkları tutulur. Önceki gerekçeli onayların ve kayıtların okunması desteklenir.
 
 28 Kasım 2026 — Kullanıcı temel müşteri kartlarının tüm çalışanlara açık olmasını ve tek bir kişiye atanan takibin ekipçe düzenlenebilmesini istedi. Kişisel listeler ve atama yetkisi korunur. Takip açmak ve takibe çalışan atamak müşteri kaydının önkoşulu değildir. 0042 eski müşteri okuma izinlerini uyumlu hale getirir. Canlıya çıkış ayrı onayla yapılır.
 

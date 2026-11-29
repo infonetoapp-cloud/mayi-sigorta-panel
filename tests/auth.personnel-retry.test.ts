@@ -181,18 +181,22 @@ describe('HIGH corrections: safe completed command retries', () => {
       expect(changed.status).toBe(409);
     },
   );
-  it('permission audit records before/after versions, scopes, justification and same-batch consume linkage', async () => {
-    const employee = await f.seed('audit-target');
+  it.each([
+    { label: 'the current form', reason: undefined },
+    { label: 'a previously open form', reason: 'Synthetic authorized correction' },
+  ])('audits and replays permission changes from $label', async ({ reason }) => {
+    const employee = await f.seed(reason ? 'audit-target-legacy' : 'audit-target');
     const p = await prepare({
       kind: 'permissions',
       targetId: employee.membershipId,
       expectedVersion: 1,
-      reason: 'Synthetic authorized correction',
+      ...(reason ? { reason } : {}),
       grants: [{ permission_code: 'customer.read', scope: 'ASSIGNED' }],
     });
     const grant = await token(p);
     const result = await mutation(p, grant);
     expect(result.status).toBe(200);
+    expect((await mutation(p, grant)).status).toBe(200);
     const audits = (
       await f.db
         .prepare(
@@ -208,7 +212,7 @@ describe('HIGH corrections: safe completed command retries', () => {
     expect(event.afterVersion).toBe(2);
     expect(event.beforePermissionVersion).toBe(1);
     expect(event.afterPermissionVersion).toBe(2);
-    expect(event.justification).toBe('Synthetic authorized correction');
+    expect(event.justification).toBe(reason ?? null);
     expect(event.permissionDeltas).toEqual([
       {
         permissionCode: 'customer.read',

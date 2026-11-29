@@ -37,7 +37,7 @@ const personnelStatus: Record<string, string> = {
   INACTIVE: 'Pasif',
 };
 const actions = {
-  permissions: ['İzinleri düzenle', 'İzin değişikliği için kısa bir gerekçe yazın.'],
+  permissions: ['İzinleri düzenle', 'Bu hesabın kullanabileceği işlemleri seçin.'],
   reset: ['Şifre sıfırla', 'Çalışan, geçici şifreyle giriş yapıp yeni bir şifre belirler.'],
   suspend: [
     'Askıya al',
@@ -664,8 +664,8 @@ export function PersonnelPanel() {
                   kind: selected.kind,
                   targetId: selected.person.id,
                   expectedVersion: selected.person.version,
-                  reason,
                 };
+                if (selected.kind !== 'permissions') command.reason = reason;
                 if (['permissions', 'promote', 'demote'].includes(selected.kind))
                   command.grants = grants;
                 if (selected.kind === 'transfer') {
@@ -683,7 +683,7 @@ export function PersonnelPanel() {
                 <div>
                   <p>
                     Standart seçim temel iş izinlerini taslağa ekler. Tüm yetkiler seçimi kimlik ve
-                    sağlık izinlerini de içerir. Değişiklikler gerekçeli onayla kaydedilir.
+                    sağlık izinlerini de içerir.
                   </p>
                   <div className="auth-actions">
                     <Button
@@ -722,16 +722,18 @@ export function PersonnelPanel() {
                   }
                 />
               )}
-              <label>
-                Gerekçe
-                <textarea
-                  value={reason}
-                  minLength={3}
-                  maxLength={500}
-                  onChange={(e) => setReason(e.target.value)}
-                  required
-                />
-              </label>
+              {selected.kind !== 'permissions' && (
+                <label>
+                  Gerekçe
+                  <textarea
+                    value={reason}
+                    minLength={3}
+                    maxLength={500}
+                    onChange={(e) => setReason(e.target.value)}
+                    required
+                  />
+                </label>
+              )}
               <div className="auth-actions">
                 <Button
                   variant="outline"
