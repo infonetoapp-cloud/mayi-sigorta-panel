@@ -720,6 +720,8 @@ Kabul: satırların tamamı created/matched/skipped/rejected/conflict olarak aç
 
 **RPO hedefi 1 saat, RTO hedefi 4 saat.** Bunlar test edilerek kanıtlanacak kabul hedefleridir. D1 Time Travel kısa dönem geri dönüş, saatlik tutarlı mantıksal export bağımsız kurtarma kaynağıdır. Export database API'nin tutarlı export mekanizmasıyla yapılır; tabloları farklı zamanlarda keyfi SELECT edip snapshot diye etiketleme.
 
+29 Kasım 2026 işletim kararı: Mevcut canlı günlük yedek Türkiye saatiyle 00.00'da alınır, 01.00'da gerektiğinde yeniden denenir ve 02.00'da denetlenir. GitHub'daki yedek kaynağı bu mevcut takvimi yansıtır. Kurtarma aracı eski düz SQL ve günlük gzip kopyalarının manifestini, tamamlanma işaretini ve dosya bütünlüğünü doğrular. Yerel geri yüklemede kayıt eşleşmesi ayrı ölçülür. Sağlayıcı ölçeğinde bir saatlik veri kaybı ve dört saatlik geri dönüş kabulü açık kalır.
+
 22 Kasım 2026 yerel yedek adayı: Writer ve gözlemci aynı 16 MiB SQL sınırını kullanır. Uzunluğu bildirilmiş girdi normal R2 akışını korur. Uzunluk başlığı eksikse gövde yazım öncesi en fazla 16 MiB tamponda okunur. Limit aşımı ayrı tanı üretir ve bu yolda SQL, manifest veya COMPLETE yazılmaz. Tam sınır ve bir bayt üstü yerel workerd R2 ile doğrulandı. Sağlayıcı bellek/süre ve canlı uyarı teslimi ayrı kabul konularıdır.
 
 Her yapısal olarak kabul edilen belge sürümü ikinci, ayrı yetki sınırındaki EU R2 kurtarma bucket'ına kopyalanıp checksum doğrulanmadan AVAILABLE olmaz. D1 production yedekleri aynı Cloudflare hesabında (`af9fc98cb8d5f5508d58057bc794d863`) dedicated private EU R2 recovery bucket'ında tutulur; önerilen ad `mayisigorta-crm-recovery`dir, kaynak oluşturulmuş değildir. Ayrı Cloudflare recovery hesabı zorunlu değildir. Bucket jurisdiction=EU, r2.dev kapalı, public custom domain ve anonymous erişim yok, gereksiz CORS yok olmalıdır. Immutable generation key'leri ve protected COMPLETE export/manifest korunur. Bucket Lock en az 35 günlük delete/overwrite koruması sağlar; DB saatlik yedekler en az 35 gün korunur. Bütün generation için COMPLETE sonrası minimumu sağlayacak ölçülmüş completion marjıyla whole-bucket 36 günlük Age lock tercih edilir. Lifecycle retention sonrası eventual cleanup'tır; başlangıç commissioning'inde opsiyoneldir ve lock'un yerine geçmez.
@@ -853,6 +855,8 @@ Bilinmeyen personel sayısı başlangıcı durdurmaz: kabul kapasitesi 20 eşzam
 16 Eylül 2026 salt okunur gözlem: Cloudflare zone aktif ve Free Website; Access API `not_enabled`; panel DNS/Worker Custom Domain kaydı ve zone Worker route görülmedi. Bu kurulum tamamlandı anlamına gelmez. Sonraki ajan setup öncesi güncel durumu tekrar okur. Bu dokümanla hiçbir Cloudflare ayarı değiştirilmemiştir.
 
 ## 18. Kararların kapanış kaydı
+
+29 Kasım 2026 — Günlük gzip yedek yazıcısı, tanı kayıtları, gözlemci ve geri yükleme aracı ana dalda bir araya getirildi. Canlı yedek sıklığı, çalışan erişimi ve veritabanı şeması değişmeden devam eder.
 
 29 Kasım 2026 — Kullanıcı panelde arşivleme işlemlerini ve arşiv bölümlerini kaldırdı. Müşteri ve poliçede arşivleme komutları kapatıldı. Önceki işleme kapalı kayıtlar mevcut okuma kapsamıyla görünür kalır. Poliçe iptali ve yedekleme kendi kurallarıyla devam eder.
 
