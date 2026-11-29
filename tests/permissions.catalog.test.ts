@@ -520,13 +520,15 @@ describe('M1-T04 Onboarding Şablonları Sözleşmesi (Bölüm 4.2 & RG-00)', ()
     expect(personelMap.get('task.read')).toBe('ASSIGNED');
     // Assignment and management oversight cannot be delegated to MEMBER.
     const yetkiliGrants = ONBOARDING_TEMPLATES.yetkili_personel.grants;
-    expect(yetkiliGrants).toHaveLength(28);
+    expect(yetkiliGrants).toHaveLength(25);
 
     const yetkiliMap = new Map(yetkiliGrants.map((g) => [g.permission_code, g.scope]));
     expect(yetkiliMap.get('customer.read')).toBe('AGENCY');
     expect(yetkiliMap.get('customer.create')).toBe('UNSCOPED');
     expect(yetkiliMap.get('customer.update')).toBe('AGENCY');
-    expect(yetkiliMap.get('customer.archive')).toBe('AGENCY');
+    expect(yetkiliMap.get('customer.archive')).toBeUndefined();
+    expect(yetkiliMap.get('policy.archive')).toBeUndefined();
+    expect(yetkiliMap.get('document.archive')).toBeUndefined();
     expect(yetkiliMap.get('customer.assign')).toBe('AGENCY');
     expect(yetkiliMap.get('catalog.manage')).toBe('UNSCOPED');
     expect(yetkiliMap.get('renewal.void')).toBeUndefined();
