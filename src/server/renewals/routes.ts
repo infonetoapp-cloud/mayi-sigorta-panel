@@ -359,12 +359,18 @@ export function registerRenewalCommandRoutes(
     }
     c.header('Cache-Control', 'private, no-store');
     const key = await secureMutationKey(c, authenticated.principal.subject);
-    if (!key) return fail(c, 403, 'FORBIDDEN', 'CSRF veya işlem anahtarı geçersiz.');
+    if (!key)
+      return fail(c, 403, 'FORBIDDEN', 'İşlem doğrulanamadı. Sayfayı yenileyip tekrar deneyin.');
     let raw: unknown;
     try {
       raw = await c.req.json();
     } catch {
-      return fail(c, 400, 'VALIDATION_ERROR', 'Geçersiz JSON isteği.');
+      return fail(
+        c,
+        400,
+        'VALIDATION_ERROR',
+        'Gönderilen bilgiler okunamadı. Formu kontrol edip tekrar deneyin.',
+      );
     }
     try {
       const result = await issueRenewalPolicyLinksGrant(
@@ -408,7 +414,8 @@ export function registerRenewalCommandRoutes(
     }
     c.header('Cache-Control', 'private, no-store');
     const key = await secureMutationKey(c, authenticated.principal.subject);
-    if (!key) return fail(c, 403, 'FORBIDDEN', 'CSRF veya işlem anahtarı geçersiz.');
+    if (!key)
+      return fail(c, 403, 'FORBIDDEN', 'İşlem doğrulanamadı. Sayfayı yenileyip tekrar deneyin.');
     let raw: unknown;
     try {
       raw = await c.req.json();
@@ -455,7 +462,8 @@ export function registerRenewalCommandRoutes(
     }
     c.header('Cache-Control', 'private, no-store');
     const key = await secureMutationKey(c, authenticated.principal.subject);
-    if (!key) return fail(c, 403, 'FORBIDDEN', 'CSRF veya işlem anahtarı geçersiz.');
+    if (!key)
+      return fail(c, 403, 'FORBIDDEN', 'İşlem doğrulanamadı. Sayfayı yenileyip tekrar deneyin.');
     let raw: unknown;
     try {
       raw = await c.req.json();
@@ -496,12 +504,18 @@ export function registerRenewalCommandRoutes(
     }
     c.header('Cache-Control', 'private, no-store');
     const key = await secureMutationKey(c, authenticated.principal.subject);
-    if (!key) return fail(c, 403, 'FORBIDDEN', 'CSRF veya işlem anahtarı geçersiz.');
+    if (!key)
+      return fail(c, 403, 'FORBIDDEN', 'İşlem doğrulanamadı. Sayfayı yenileyip tekrar deneyin.');
     let raw: unknown;
     try {
       raw = await c.req.json();
     } catch {
-      return fail(c, 400, 'VALIDATION_ERROR', 'Geçersiz JSON isteği.');
+      return fail(
+        c,
+        400,
+        'VALIDATION_ERROR',
+        'Gönderilen bilgiler okunamadı. Formu kontrol edip tekrar deneyin.',
+      );
     }
     try {
       const result = await allocateRenewalPolicyLinks(authenticated.context, c.env.DB, raw, key);
@@ -539,7 +553,8 @@ export function registerRenewalCommandRoutes(
     }
     c.header('Cache-Control', 'private, no-store');
     const key = await secureMutationKey(c, authenticated.principal.subject);
-    if (!key) return fail(c, 403, 'FORBIDDEN', 'CSRF veya işlem anahtarı geçersiz.');
+    if (!key)
+      return fail(c, 403, 'FORBIDDEN', 'İşlem doğrulanamadı. Sayfayı yenileyip tekrar deneyin.');
     const policyId = c.req.param('id');
     if (!policyId || policyId !== policyId.trim() || policyId.length > 128) {
       return fail(c, 400, 'VALIDATION_ERROR', 'Geçersiz istek.');
@@ -593,7 +608,8 @@ export function registerRenewalCommandRoutes(
     }
     c.header('Cache-Control', 'private, no-store');
     const key = await secureMutationKey(c, authenticated.principal.subject);
-    if (!key) return fail(c, 403, 'FORBIDDEN', 'CSRF veya işlem anahtarı geçersiz.');
+    if (!key)
+      return fail(c, 403, 'FORBIDDEN', 'İşlem doğrulanamadı. Sayfayı yenileyip tekrar deneyin.');
     let raw: unknown;
     try {
       raw = await c.req.json();
@@ -646,7 +662,8 @@ export function registerRenewalCommandRoutes(
     }
     c.header('Cache-Control', 'private, no-store');
     const key = await secureMutationKey(c, authenticated.principal.subject);
-    if (!key) return fail(c, 403, 'FORBIDDEN', 'CSRF veya işlem anahtarı geçersiz.');
+    if (!key)
+      return fail(c, 403, 'FORBIDDEN', 'İşlem doğrulanamadı. Sayfayı yenileyip tekrar deneyin.');
     let raw: unknown;
     try {
       raw = await c.req.json();

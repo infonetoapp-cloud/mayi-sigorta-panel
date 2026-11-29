@@ -45,7 +45,11 @@ export async function readBoundedJson(
   maxBytes = 8192,
 ): Promise<unknown> {
   if (!request.headers.get('content-type')?.toLowerCase().startsWith('application/json'))
-    throw new AuthHttpError(415, 'JSON_REQUIRED', 'JSON gövdesi gerekli.');
+    throw new AuthHttpError(
+      415,
+      'JSON_REQUIRED',
+      'Gönderilen bilgiler eksik. Formu kontrol edip tekrar deneyin.',
+    );
   const reader = request.body?.getReader();
   if (!reader) throw new AuthHttpError(400, 'INVALID_INPUT', 'Girdi geçersiz.');
   const chunks: Uint8Array[] = [];

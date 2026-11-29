@@ -184,7 +184,7 @@ export function registerCustomerRoutes(
           success: false,
           error: {
             code: 'SERVICE_UNAVAILABLE',
-            message: 'CSRF güvenlik yapılandırması eksik veya geçersiz.',
+            message: 'İşlem doğrulaması şu anda kullanılamıyor.',
           },
           timestamp: new Date().toISOString(),
         },
@@ -491,7 +491,7 @@ export function registerCustomerRoutes(
           success: false,
           error: {
             code: 'IDEMPOTENCY_KEY_REQUIRED',
-            message: 'Idempotency-Key başlığı zorunludur.',
+            message: 'İşlem doğrulanamadı. Sayfayı yenileyip tekrar deneyin.',
           },
           timestamp: new Date().toISOString(),
         },
@@ -506,7 +506,10 @@ export function registerCustomerRoutes(
       return c.json(
         {
           success: false,
-          error: { code: 'MALFORMED_JSON', message: 'Geçersiz JSON gövdesi.' },
+          error: {
+            code: 'MALFORMED_JSON',
+            message: 'Gönderilen bilgiler okunamadı. Formu kontrol edip tekrar deneyin.',
+          },
           timestamp: new Date().toISOString(),
         },
         400,
@@ -639,7 +642,7 @@ export function registerCustomerRoutes(
           success: false,
           error: {
             code: 'IDEMPOTENCY_KEY_REQUIRED',
-            message: 'Idempotency-Key başlığı zorunludur.',
+            message: 'İşlem doğrulanamadı. Sayfayı yenileyip tekrar deneyin.',
           },
           timestamp: new Date().toISOString(),
         },
@@ -654,7 +657,10 @@ export function registerCustomerRoutes(
       return c.json(
         {
           success: false,
-          error: { code: 'MALFORMED_JSON', message: 'Geçersiz JSON gövdesi.' },
+          error: {
+            code: 'MALFORMED_JSON',
+            message: 'Gönderilen bilgiler okunamadı. Formu kontrol edip tekrar deneyin.',
+          },
           timestamp: new Date().toISOString(),
         },
         400,
@@ -698,7 +704,7 @@ export function registerCustomerRoutes(
           success: false,
           error: {
             code: 'IDEMPOTENCY_KEY_REQUIRED',
-            message: 'Idempotency-Key başlığı zorunludur.',
+            message: 'İşlem doğrulanamadı. Sayfayı yenileyip tekrar deneyin.',
           },
           timestamp: new Date().toISOString(),
         },
@@ -713,7 +719,10 @@ export function registerCustomerRoutes(
       return c.json(
         {
           success: false,
-          error: { code: 'MALFORMED_JSON', message: 'Geçersiz JSON gövdesi.' },
+          error: {
+            code: 'MALFORMED_JSON',
+            message: 'Gönderilen bilgiler okunamadı. Formu kontrol edip tekrar deneyin.',
+          },
           timestamp: new Date().toISOString(),
         },
         400,
@@ -758,7 +767,7 @@ export function registerCustomerRoutes(
           success: false,
           error: {
             code: 'IDEMPOTENCY_KEY_REQUIRED',
-            message: 'Idempotency-Key başlığı zorunludur.',
+            message: 'İşlem doğrulanamadı. Sayfayı yenileyip tekrar deneyin.',
           },
           timestamp: new Date().toISOString(),
         },
@@ -773,7 +782,10 @@ export function registerCustomerRoutes(
       return c.json(
         {
           success: false,
-          error: { code: 'MALFORMED_JSON', message: 'Geçersiz JSON gövdesi.' },
+          error: {
+            code: 'MALFORMED_JSON',
+            message: 'Gönderilen bilgiler okunamadı. Formu kontrol edip tekrar deneyin.',
+          },
           timestamp: new Date().toISOString(),
         },
         400,
@@ -845,7 +857,7 @@ export function registerCustomerRoutes(
           success: false,
           error: {
             code: 'IDEMPOTENCY_KEY_REQUIRED',
-            message: 'Idempotency-Key başlığı zorunludur.',
+            message: 'İşlem doğrulanamadı. Sayfayı yenileyip tekrar deneyin.',
           },
           timestamp: new Date().toISOString(),
         },
@@ -860,7 +872,10 @@ export function registerCustomerRoutes(
       return c.json(
         {
           success: false,
-          error: { code: 'MALFORMED_JSON', message: 'Geçersiz JSON gövdesi.' },
+          error: {
+            code: 'MALFORMED_JSON',
+            message: 'Gönderilen bilgiler okunamadı. Formu kontrol edip tekrar deneyin.',
+          },
           timestamp: new Date().toISOString(),
         },
         400,
@@ -912,7 +927,7 @@ export function registerCustomerRoutes(
           success: false,
           error: {
             code: 'IDEMPOTENCY_KEY_REQUIRED',
-            message: 'Idempotency-Key başlığı zorunludur.',
+            message: 'İşlem doğrulanamadı. Sayfayı yenileyip tekrar deneyin.',
           },
           timestamp: new Date().toISOString(),
         },
@@ -927,7 +942,10 @@ export function registerCustomerRoutes(
       return c.json(
         {
           success: false,
-          error: { code: 'MALFORMED_JSON', message: 'Geçersiz JSON gövdesi.' },
+          error: {
+            code: 'MALFORMED_JSON',
+            message: 'Gönderilen bilgiler okunamadı. Formu kontrol edip tekrar deneyin.',
+          },
           timestamp: new Date().toISOString(),
         },
         400,
@@ -1016,7 +1034,7 @@ export function registerCustomerRoutes(
           success: false,
           error: {
             code: 'IDEMPOTENCY_KEY_REQUIRED',
-            message: 'Idempotency-Key başlığı zorunludur.',
+            message: 'İşlem doğrulanamadı. Sayfayı yenileyip tekrar deneyin.',
           },
           timestamp: new Date().toISOString(),
         },
@@ -1049,7 +1067,10 @@ export function registerCustomerRoutes(
       return c.json(
         {
           success: false,
-          error: { code: 'MALFORMED_JSON', message: 'Geçersiz JSON gövdesi.' },
+          error: {
+            code: 'MALFORMED_JSON',
+            message: 'Gönderilen bilgiler okunamadı. Formu kontrol edip tekrar deneyin.',
+          },
           timestamp: new Date().toISOString(),
         },
         400,
@@ -1132,7 +1153,10 @@ export function registerCustomerRoutes(
       return c.json(
         {
           success: false,
-          error: { code: 'MALFORMED_JSON', message: 'Geçersiz JSON gövdesi.' },
+          error: {
+            code: 'MALFORMED_JSON',
+            message: 'Gönderilen bilgiler okunamadı. Formu kontrol edip tekrar deneyin.',
+          },
           timestamp: new Date().toISOString(),
         },
         400,
@@ -1188,7 +1212,7 @@ export function registerCustomerRoutes(
           success: false,
           error: {
             code: 'IDEMPOTENCY_KEY_REQUIRED',
-            message: 'Idempotency-Key başlığı zorunludur.',
+            message: 'İşlem doğrulanamadı. Sayfayı yenileyip tekrar deneyin.',
           },
           timestamp: new Date().toISOString(),
         },
@@ -1204,7 +1228,10 @@ export function registerCustomerRoutes(
       return c.json(
         {
           success: false,
-          error: { code: 'MALFORMED_JSON', message: 'Geçersiz JSON gövdesi.' },
+          error: {
+            code: 'MALFORMED_JSON',
+            message: 'Gönderilen bilgiler okunamadı. Formu kontrol edip tekrar deneyin.',
+          },
           timestamp: new Date().toISOString(),
         },
         400,
@@ -1356,7 +1383,13 @@ export function registerCustomerRoutes(
       body = await c.req.json();
     } catch {
       return c.json(
-        { success: false, error: { code: 'MALFORMED_JSON', message: 'Geçersiz JSON gövdesi.' } },
+        {
+          success: false,
+          error: {
+            code: 'MALFORMED_JSON',
+            message: 'Gönderilen bilgiler okunamadı. Formu kontrol edip tekrar deneyin.',
+          },
+        },
         400,
       );
     }
@@ -1391,7 +1424,7 @@ export function registerCustomerRoutes(
           success: false,
           error: {
             code: 'IDEMPOTENCY_KEY_REQUIRED',
-            message: 'Idempotency-Key başlığı zorunludur.',
+            message: 'İşlem doğrulanamadı. Sayfayı yenileyip tekrar deneyin.',
           },
           timestamp: new Date().toISOString(),
         },
@@ -1407,7 +1440,10 @@ export function registerCustomerRoutes(
       return c.json(
         {
           success: false,
-          error: { code: 'MALFORMED_JSON', message: 'Geçersiz JSON gövdesi.' },
+          error: {
+            code: 'MALFORMED_JSON',
+            message: 'Gönderilen bilgiler okunamadı. Formu kontrol edip tekrar deneyin.',
+          },
           timestamp: new Date().toISOString(),
         },
         400,

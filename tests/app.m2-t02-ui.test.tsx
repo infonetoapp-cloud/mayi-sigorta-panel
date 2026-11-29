@@ -809,7 +809,7 @@ describe('M2-T02 UI Kabul Testleri (Customer Identity, Assignment & External Ref
     fireEvent.change(keyInput, { target: { value: 'EXT-9988' } });
     fireEvent.click(addRefBtn);
 
-    await screen.findByText(/zaten tanımlı|Bu harici referans zaten mevcut/i);
+    await screen.findByText(/zaten tanımlı|Bu dış kayıt numarası zaten kayıtlı/i);
     // 409 duplicate retryable değildir
     expect(screen.queryByRole('button', { name: 'Tekrar Dene' })).toBeNull();
   });

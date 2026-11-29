@@ -314,7 +314,12 @@ export function registerTaskRoutes(
     try {
       raw = await c.req.json();
     } catch {
-      return fail(c, 400, 'VALIDATION_ERROR', 'Geçersiz JSON isteği.');
+      return fail(
+        c,
+        400,
+        'VALIDATION_ERROR',
+        'Gönderilen bilgiler okunamadı. Formu kontrol edip tekrar deneyin.',
+      );
     }
     try {
       const result = await assignRenewalTask(
@@ -407,7 +412,12 @@ export function registerTaskRoutes(
       try {
         raw = await c.req.json();
       } catch {
-        return fail(c, 400, 'VALIDATION_ERROR', 'Geçersiz JSON isteği.');
+        return fail(
+          c,
+          400,
+          'VALIDATION_ERROR',
+          'Gönderilen bilgiler okunamadı. Formu kontrol edip tekrar deneyin.',
+        );
       }
       try {
         const result = await mutate(

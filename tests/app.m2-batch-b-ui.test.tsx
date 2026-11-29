@@ -603,7 +603,7 @@ describe('M2 Batch-B policy/customer lifecycle UI', () => {
     fireEvent.change(screen.getByLabelText('Kaynak adı'), { target: { value: 'IMPORT' } });
     fireEvent.change(screen.getByLabelText('Dış kayıt numarası'), { target: { value: 'EXT-1' } });
     fireEvent.click(screen.getByRole('button', { name: /Referansı Kaydet/i }));
-    expect(await screen.findByText('Bu harici referans zaten mevcut.')).toBeTruthy();
+    expect(await screen.findByText('Bu dış kayıt numarası zaten kayıtlı.')).toBeTruthy();
     expect(screen.queryByText('unsafe raw duplicate details')).toBeNull();
   });
 

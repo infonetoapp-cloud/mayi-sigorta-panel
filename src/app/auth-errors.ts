@@ -84,7 +84,7 @@ export function parseAppError(
   if (status === 409) {
     if (errorObj?.code === 'DUPLICATE_EXTERNAL_REFERENCE') {
       return {
-        message: 'Bu harici referans zaten mevcut.',
+        message: 'Bu dış kayıt numarası zaten kayıtlı.',
         isRetryable: false,
         category: 'DUPLICATE',
       };

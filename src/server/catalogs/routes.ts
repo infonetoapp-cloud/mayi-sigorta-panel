@@ -206,7 +206,7 @@ export function registerCatalogRoutes(
             success: false,
             error: {
               code: 'SERVICE_UNAVAILABLE',
-              message: 'CSRF güvenlik yapılandırması eksik.',
+              message: 'İşlem doğrulaması şu anda kullanılamıyor.',
             },
             timestamp: new Date().toISOString(),
           },
@@ -243,7 +243,7 @@ export function registerCatalogRoutes(
             success: false,
             error: {
               code: 'BAD_REQUEST',
-              message: 'Idempotency-Key başlığı zorunludur.',
+              message: 'İşlem doğrulanamadı. Sayfayı yenileyip tekrar deneyin.',
             },
             timestamp: new Date().toISOString(),
           },
