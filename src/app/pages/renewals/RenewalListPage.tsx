@@ -4,10 +4,10 @@ import { useId, useRef, useState, type FormEvent } from 'react';
 import { PageHeader } from '../../components/layout/PageContainer';
 import { useListReturn } from '../../components/layout/use-list-return';
 import { Button } from '../../components/ui/button';
-import { RecordStatus } from '../../components/ui/record-status';
 import { useCustomerResource } from '../customers/customer-resource';
 import { storedPolicyDate } from '../policies/policy-display';
 import { RenewalStatus } from './RenewalStatus';
+import { RenewalDeadlineIcon, RenewalDeadlineStatus } from './RenewalDeadlineStatus';
 import { renewalBrowsePageSchema } from './renewal-browse-schemas';
 import { renewalWorkAction } from '../today-work/work-presentation';
 import { FollowupQueueButton } from '../today-work/FollowupQueueButton';
@@ -95,7 +95,7 @@ export default function RenewalListPage({ owner = false }: { owner?: boolean }) 
           role="group"
           aria-label="Poliçe vadesine göre filtrele"
         >
-          {deadlineViews.map(({ id, label }) => (
+          {deadlineViews.map(({ id, label, tone }) => (
             <Button
               key={id}
               variant="ghost"
@@ -108,6 +108,7 @@ export default function RenewalListPage({ owner = false }: { owner?: boolean }) 
                 setParams(next);
               }}
             >
+              <RenewalDeadlineIcon tone={tone} />
               {label}
             </Button>
           ))}
@@ -290,11 +291,7 @@ export default function RenewalListPage({ owner = false }: { owner?: boolean }) 
                         </time>
                       </td>
                       <td role="cell" data-label="Kalan süre">
-                        {item.isOpen ? (
-                          <RecordStatus tone={deadline.tone}>{deadline.text}</RecordStatus>
-                        ) : (
-                          '—'
-                        )}
+                        {item.isOpen ? <RenewalDeadlineStatus {...deadline} /> : '—'}
                       </td>
                       <td role="cell" data-label="Sıradaki işlem" className="renewal-table-status">
                         {item.isOpen ? (
