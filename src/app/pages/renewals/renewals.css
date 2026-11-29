@@ -8,16 +8,78 @@
   border-radius: var(--radius);
   background: var(--tabs-surface);
 }
+.renewal-deadline-filter > button[data-slot='button'] {
+  white-space: nowrap;
+}
 .renewal-deadline-filter > button[aria-pressed='true'] {
-  border: 1px solid var(--tab-border);
+  border-color: var(--control-border);
   background: var(--card);
   color: var(--selected-text);
   font-weight: 700;
   box-shadow: var(--tab-shadow);
 }
+.renewal-deadline-icon {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+}
+.renewal-deadline-filter .renewal-deadline-icon[data-tone='danger'] {
+  color: var(--work-late-text);
+}
+.renewal-deadline-filter .renewal-deadline-icon[data-tone='waiting'] {
+  color: var(--work-today-text);
+}
+.renewal-deadline-filter .renewal-deadline-icon[data-tone='info'] {
+  color: var(--selected-text);
+}
+.renewal-deadline-filter .renewal-deadline-icon[data-tone='success'] {
+  color: var(--success);
+}
+.record-status.renewal-deadline-status {
+  min-block-size: 30px;
+  width: fit-content;
+  gap: 0.375rem;
+  padding-inline: 0.625rem;
+  border: 1px solid color-mix(in srgb, currentColor 23%, transparent);
+  font-weight: 720;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: normal;
+}
+.record-status.renewal-deadline-status[data-tone='danger'] {
+  background: color-mix(in srgb, var(--work-late-surface) 91%, var(--work-late-text));
+  border-color: color-mix(in srgb, currentColor 38%, transparent);
+  border-inline-start: 3px solid currentColor;
+}
+.record-status.renewal-deadline-status[data-tone='waiting'] {
+  background: color-mix(in srgb, var(--work-today-surface) 96%, var(--work-today-text));
+}
 @media (max-width: 600px) {
   .renewal-deadline-filter > button {
     flex: 1 1 28%;
+    min-inline-size: 0;
+    gap: 0.25rem;
+    padding-inline: 0.375rem;
+  }
+}
+@media (max-width: 360px) {
+  .renewal-deadline-filter {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .renewal-deadline-filter > button {
+    grid-column: span 2;
+    font-size: 0.8125rem;
+  }
+  .renewal-deadline-filter > button:nth-child(n + 4) {
+    grid-column: span 3;
+  }
+  .record-status.renewal-deadline-status {
+    gap: 0.25rem;
+    padding-inline: 0.375rem;
+  }
+  .renewal-deadline-status .renewal-deadline-icon {
+    width: 0.875rem;
+    height: 0.875rem;
   }
 }
 

@@ -134,7 +134,18 @@ it('uses red only for overdue policies and distinguishes the upcoming date range
   mount();
   await screen.findByText('1 gün gecikti');
   for (const { label, tone } of dates) {
-    expect(screen.getByText(label).getAttribute('data-tone')).toBe(tone);
+    const status = screen.getByText(label);
+    expect(status.getAttribute('data-tone')).toBe(tone);
+    expect(status.querySelector('svg[aria-hidden="true"]')?.getAttribute('data-tone')).toBe(tone);
+  }
+  for (const [label, tone] of [
+    ['Geciken', 'danger'],
+    ['0–7 gün', 'waiting'],
+    ['8–15 gün', 'info'],
+    ['16+ gün', 'success'],
+  ]) {
+    const filter = screen.getByRole('button', { name: label });
+    expect(filter.querySelector('svg[aria-hidden="true"]')?.getAttribute('data-tone')).toBe(tone);
   }
 });
 it('requests the server-filtered page, keeps cursor context and opens a Task-independent detail with its exact return URL', async () => {

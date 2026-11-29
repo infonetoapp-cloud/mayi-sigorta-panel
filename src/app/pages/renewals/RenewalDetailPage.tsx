@@ -6,7 +6,6 @@ import { BackLink } from '../../components/layout/BackLink';
 import { PageHeader } from '../../components/layout/PageContainer';
 import { useListReturn } from '../../components/layout/use-list-return';
 import { Button } from '../../components/ui/button';
-import { RecordStatus } from '../../components/ui/record-status';
 import { useCustomerResource, readCustomerResource } from '../customers/customer-resource';
 import { CustomerNumberGuard } from '../customers/CustomerNumberGuard';
 import { CustomerBranchSummary } from '../customers/CustomerActiveBranches';
@@ -23,6 +22,7 @@ import { RenewalInteractionsSection } from '../today-work/RenewalInteractionsSec
 import { interactionTime, type InteractionRisk } from '../today-work/interaction-model';
 import { RenewalStatus } from './RenewalStatus';
 import { deadlinePresentation } from './renewal-deadline';
+import { RenewalDeadlineStatus } from './RenewalDeadlineStatus';
 import { renewalConversationFor, renewalDetailFor } from './renewal-browse-schemas';
 import { RenewalActionWorkspace } from './RenewalActionWorkspace';
 import type { TaskOperationRisk } from '../today-work/TaskOperationsSection';
@@ -174,9 +174,7 @@ function Detail({ id }: { id: string }) {
             description={item.policy.branchName + ' yenilemesi · ' + item.policy.number}
             status={
               deadline ? (
-                <RecordStatus tone={deadline.tone} data-emphasis="strong">
-                  {deadline.text}
-                </RecordStatus>
+                <RenewalDeadlineStatus {...deadline} prominent />
               ) : (
                 <RenewalStatus state={item.state} />
               )
