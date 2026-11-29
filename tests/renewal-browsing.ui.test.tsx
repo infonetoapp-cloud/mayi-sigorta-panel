@@ -4,6 +4,7 @@ import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-libra
 import { MemoryRouter, Routes, Route, useNavigate } from 'react-router';
 import RenewalListPage from '../src/app/pages/renewals/RenewalListPage';
 import RenewalDetailPage from '../src/app/pages/renewals/RenewalDetailPage';
+import { istanbulDay, shiftDeadlineDay } from '../src/app/pages/renewals/renewal-deadline';
 import CustomerProfilePage from '../src/app/pages/customers/CustomerProfilePage';
 import PolicyDetailPage from '../src/app/pages/policies/PolicyDetailPage';
 import type { RenewalBrowseDetail } from '../src/shared/renewal-browsing';
@@ -110,6 +111,31 @@ afterEach(() => {
   vi.unstubAllGlobals();
   children.quotes.mockClear();
   children.interactions.mockClear();
+});
+it('uses red only for overdue policies and distinguishes the upcoming date ranges', async () => {
+  const today = istanbulDay();
+  const dates = [
+    { days: -1, label: '1 gün gecikti', tone: 'danger' },
+    { days: 0, label: 'Bugün doluyor', tone: 'waiting' },
+    { days: 1, label: '1 gün kaldı', tone: 'waiting' },
+    { days: 7, label: '7 gün kaldı', tone: 'waiting' },
+    { days: 8, label: '8 gün kaldı', tone: 'info' },
+    { days: 15, label: '15 gün kaldı', tone: 'info' },
+    { days: 16, label: '16 gün kaldı', tone: 'success' },
+  ];
+  const items = dates.map(({ days }) => ({
+    ...item,
+    id: `r-${days}`,
+    policy: { ...item.policy, endDate: shiftDeadlineDay(today, days) },
+  }));
+  vi.stubGlobal('fetch', async (url: string) =>
+    response(url.startsWith('/api/renewals?') ? { items, nextCursor: null } : { items: [] }),
+  );
+  mount();
+  await screen.findByText('1 gün gecikti');
+  for (const { label, tone } of dates) {
+    expect(screen.getByText(label).getAttribute('data-tone')).toBe(tone);
+  }
 });
 it('requests the server-filtered page, keeps cursor context and opens a Task-independent detail with its exact return URL', async () => {
   const fetcher = vi.fn(async (url: string) =>

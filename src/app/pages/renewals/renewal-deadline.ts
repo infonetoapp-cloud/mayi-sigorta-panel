@@ -33,9 +33,9 @@ export function deadlinePresentation(date: string, today = istanbulDay()) {
     return { text: 'Vade belirtilmedi', tone: 'neutral' } as const;
   const days = Math.round((value.valueOf() - Date.parse(today + 'T00:00:00Z')) / dayMs);
   if (days < 0) return { text: `${-days} gün gecikti`, tone: 'danger' } as const;
-  if (days === 0) return { text: 'Bugün doluyor', tone: 'danger' } as const;
+  if (days === 0) return { text: 'Bugün doluyor', tone: 'waiting' } as const;
   return {
     text: `${days} gün kaldı`,
-    tone: days <= 7 ? 'danger' : days <= 15 ? 'waiting' : 'success',
+    tone: days <= 7 ? 'waiting' : days <= 15 ? 'info' : 'success',
   } as const;
 }
