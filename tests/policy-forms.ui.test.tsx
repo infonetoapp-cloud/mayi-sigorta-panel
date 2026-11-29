@@ -127,7 +127,6 @@ async function fill() {
   for (const [label, value] of [
     ['Sigorta şirketi', 'i'],
     ['Branş', 'b'],
-    ['Ürün', 'p'],
     ['Ödeme yöntemi', 'cash'],
     ['Poliçe numarası', 'NEW-1'],
     ['Başlangıç tarihi', '2026-01-01'],
@@ -256,10 +255,42 @@ it('validates exact decimal premium, ISO currency and dependent product without 
   fireEvent.change(screen.getByLabelText('Brüt prim'), { target: { value: '90071992547409.92' } });
   fireEvent.change(screen.getByLabelText('Para birimi'), { target: { value: 'ZZZ' } });
   fireEvent.change(screen.getByLabelText('Sigorta şirketi'), { target: { value: 'other-i' } });
-  expect((screen.getByLabelText('Ürün') as unknown as HTMLSelectElement).value).toBe('');
+  expect(screen.queryByLabelText('Ürün')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Poliçeyi oluştur' }));
+  await screen.findByText('Bu sigorta şirketinin bu branşta aktif ürünü yok.');
+  expect(fetcher.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+});
+it('requires a deliberate choice among multiple active products and drops it when the pair changes', async () => {
+  const fetcher = fixture((url) => {
+    if (url === '/api/catalogs/selectable')
+      return response({
+        ...catalogs,
+        products: [
+          ...catalogs.products,
+          { ...catalogs.products[0], id: 'p-2', name: 'İkinci Ürün' },
+          { ...catalogs.products[0], id: 'retired', name: 'Kapalı Ürün', status: 'INACTIVE' },
+        ],
+      });
+  });
+  mount();
+  await fill();
+  const save = screen.getByRole('button', { name: 'Poliçeyi oluştur' });
+  const select = screen.getByLabelText('Ürün');
+  expect(select).toHaveProperty('value', '');
+  expect(screen.queryByRole('option', { name: 'Kapalı Ürün' })).toBeNull();
+  fireEvent.click(save);
   await screen.findByText('Seçilen sigortacı ve branşa bağlı aktif ürünü seçin.');
   expect(fetcher.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+  fireEvent.change(select, { target: { value: 'p-2' } });
+  fireEvent.change(screen.getByLabelText('Branş'), { target: { value: 'other-b' } });
+  expect(screen.queryByLabelText('Ürün')).toBeNull();
+  fireEvent.change(screen.getByLabelText('Branş'), { target: { value: 'b' } });
+  expect(screen.getByLabelText('Ürün')).toHaveProperty('value', '');
+  fireEvent.change(screen.getByLabelText('Ürün'), { target: { value: 'p-2' } });
+  fireEvent.click(save);
+  await screen.findByText('Modern detay');
+  const post = fetcher.mock.calls.find(([, init]) => init?.method === 'POST')!;
+  expect(JSON.parse(String(post[1]!.body)).productId).toBe('p-2');
 });
 it('supports only the selected payment installment limits and resets installments explicitly for a cash change', async () => {
   const fetcher = fixture();

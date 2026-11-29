@@ -242,11 +242,11 @@ async function verifyPolicyWorkflow(page, role) {
   for (const [label, value] of [
     ['Sigorta şirketi', 'demo-insurer'],
     ['Branş', 'demo-branch'],
-    ['Ürün', 'demo-product'],
     ['Ödeme yöntemi', 'demo-payment'],
   ]) {
     await page.getByLabel(label, { exact: true }).selectOption(value);
   }
+  await page.getByText('Ürün otomatik seçildi.', { exact: true }).waitFor();
   const number = 'QA-UI-POLICE';
   await page.getByLabel('Poliçe numarası', { exact: true }).fill(number);
   await page.getByLabel('Başlangıç tarihi', { exact: true }).fill('2027-01-01');
