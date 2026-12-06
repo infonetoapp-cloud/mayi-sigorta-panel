@@ -129,8 +129,10 @@ it('requires a fresh Turnstile token for each login attempt when configured', as
     turnstileToken: 'synthetic-turnstile-token',
   });
   expect(submit.disabled).toBe(true);
-  expect(remove).toHaveBeenCalledWith('synthetic-widget');
-  await waitFor(() => expect(widget).toHaveBeenCalledTimes(2));
+  await waitFor(() => {
+    expect(remove).toHaveBeenCalledWith('synthetic-widget');
+    expect(widget).toHaveBeenCalledTimes(2);
+  });
 });
 it('restricted loader renders only forced password replacement and logout then reloads normal state', async () => {
   let activated = false;
