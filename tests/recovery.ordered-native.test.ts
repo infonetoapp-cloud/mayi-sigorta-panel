@@ -150,9 +150,8 @@ it('native LOCAL raw missing-parent RED then same-source ordered full populated 
         const reference = (
           await source.db.prepare('SELECT id,name FROM d1_migrations ORDER BY id').all()
         ).results;
-        expect(
-          history.length === 43 && canonicalizePayload(history) === canonicalizePayload(reference),
-        ).toBe(true);
+        expect(history).toHaveLength(46);
+        expect(history).toEqual(reference);
         expect((await db.prepare('PRAGMA foreign_key_check').all()).results.length).toBe(0);
         const rowCounts: Record<string, number> = {};
         for (const table of schema.filter((r) => r.type === 'table')) {
