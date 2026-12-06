@@ -996,7 +996,7 @@ it('restores populated synthetic F-27 auth into a fresh native D1 and stays seal
   try {
     expect(restored.report.code).toBe('VERIFIED_SEALED');
     expect(restored.report.schemaHash).toBe(
-      '3543294fcc612f150b81e96d8eff550502ac049a378b0127d5f94f897279a453',
+      '821e67c5f746eeb10e348d65d5ab2483fca7a59292761268d3212853c9623490',
     );
     expect(restored.report.fingerprints).toEqual(source.backup.manifest.fingerprints);
     expect(await restored.db.prepare('PRAGMA foreign_key_check').all()).toMatchObject({

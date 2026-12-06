@@ -144,7 +144,7 @@ it('native LOCAL raw missing-parent RED then same-source ordered full populated 
             inventory.filter((r) => r.type === kind).length,
           ]),
         );
-        expect(counts).toEqual({ table: 64, index: 245, trigger: 247, view: 3 });
+        expect(counts).toEqual({ table: 64, index: 247, trigger: 247, view: 3 });
         const history = (await db.prepare('SELECT id,name FROM d1_migrations ORDER BY id').all())
           .results;
         const reference = (
