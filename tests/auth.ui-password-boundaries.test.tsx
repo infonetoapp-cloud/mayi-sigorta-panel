@@ -6,8 +6,8 @@ vi.mock('../src/app/App', () => ({
   App: () => <div>Sentetik CRM</div>,
   invalidateCsrfToken: vi.fn(),
 }));
-vi.mock('../src/app/pages/OverviewPage', () => ({
-  default: () => <p>Sentetik genel bakış</p>,
+vi.mock('../src/app/pages/renewals/RenewalListPage', () => ({
+  default: () => <p>Sentetik yenilemeler</p>,
 }));
 const response = (data: unknown, status = 200) =>
   new Response(JSON.stringify({ data }), {
@@ -48,7 +48,7 @@ it.each([
     if (view === 'reauth') render(<ReauthForm onSuccess={vi.fn()} onCancel={vi.fn()} />);
     else render(<AuthShell />);
     if (view === 'normal') {
-      await screen.findByText('Sentetik genel bakış');
+      await screen.findByText('Sentetik yenilemeler');
       fireEvent.click(await screen.findByRole('button', { name: 'Hesap menüsü' }));
       fireEvent.click(await screen.findByRole('menuitem', { name: 'Şifremi değiştir' }));
     }
