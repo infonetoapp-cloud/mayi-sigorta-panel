@@ -26,19 +26,19 @@ it('opens standalone NORMAL reauth without additional business requests or secre
     if (path === '/api/auth/csrf-token' || path === '/api/csrf-token')
       return response({ token: crypto.randomUUID() });
     if (path === '/api/auth/reauth') return response({ state: 'NORMAL' });
-    if (path === '/api/tasks/today?limit=20&unified=true') return response({});
+    if (path === '/api/renewals?limit=20') return response({});
     throw new Error('Unexpected endpoint');
   });
   vi.stubGlobal('fetch', fetcher);
   render(<AuthShell />);
-  await screen.findByRole('heading', { name: 'Genel Bakış' });
+  await screen.findByRole('heading', { name: 'Yenilemeler' });
   fireEvent.click(await screen.findByRole('button', { name: 'Hesap menüsü' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Şifremi doğrula' }));
   expect(screen.getByRole('dialog')).toBeTruthy();
   fireEvent.change(screen.getByLabelText('Şifre'), { target: { value: crypto.randomUUID() } });
   fireEvent.click(screen.getByRole('button', { name: 'Doğrula' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(screen.getByRole('heading', { name: 'Genel Bakış' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Yenilemeler' })).toBeTruthy();
   expect(fetcher.mock.calls.filter(([path]) => path === '/api/auth/reauth')).toHaveLength(1);
   expect(
     fetcher.mock.calls.every(([path]) =>
@@ -46,12 +46,12 @@ it('opens standalone NORMAL reauth without additional business requests or secre
         '/api/auth/session',
         '/api/auth/csrf-token',
         '/api/auth/reauth',
-        '/api/tasks/today?limit=20&unified=true',
+        '/api/renewals?limit=20',
       ].includes(path),
     ),
   ).toBe(true);
   expect(
-    fetcher.mock.calls.filter(([path]) => path.startsWith('/api/tasks/today')).length,
+    fetcher.mock.calls.filter(([path]) => path.startsWith('/api/renewals?')).length,
   ).toBeLessThanOrEqual(1);
   expect(log).not.toHaveBeenCalled();
   expect(storage).not.toHaveBeenCalled();
@@ -69,7 +69,7 @@ it('cancels standalone reauth without a mutation and discards the entered value'
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(
     fetcher.mock.calls.every(
-      ([path]) => path === '/api/auth/session' || path === '/api/tasks/today?limit=20&unified=true',
+      ([path]) => path === '/api/auth/session' || path === '/api/renewals?limit=20',
     ),
   ).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'Hesap menüsü' }));

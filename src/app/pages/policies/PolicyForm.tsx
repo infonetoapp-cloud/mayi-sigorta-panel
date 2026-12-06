@@ -1,6 +1,10 @@
+import { policyInstallmentRange } from '../../../shared/policy-payments';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
-import { customerPoliciesReturn } from '../customers/customer-history-navigation';
+import {
+  customerPoliciesReturn,
+  customerPoliciesUrl,
+} from '../customers/customer-history-navigation';
 import { CustomerFormContext } from '../customers/CustomerFormContext';
 import type { ApiResponse, PolicyDetailDto } from '../../../shared/types';
 import { getCsrfToken, invalidateCsrfToken } from '../../csrf';
@@ -22,6 +26,8 @@ import {
   blankPolicyDraft,
   contractValues,
   matchingPolicyProducts,
+  defaultPolicyEnd,
+  policyPaymentChoices,
   NO_ACTIVE_POLICY_PRODUCT,
   policyChanges,
   policyDraft,
@@ -50,6 +56,10 @@ export function PolicyForm({
   const navigate = useNavigate();
   const location = useLocation();
   const profileReturn = customerPoliciesReturn(location.state, customer.id);
+  const openedForCustomer =
+    !policy && new URLSearchParams(location.search).get('customerId') === customer.id;
+  const profileUrl =
+    profileReturn?.to ?? (openedForCustomer ? customerPoliciesUrl(customer.id) : undefined);
   const [draft, setDraft] = useState<PolicyDraft>(() =>
     policy
       ? policyDraft(policy)
@@ -73,7 +83,7 @@ export function PolicyForm({
   const [comparison, setComparison] = useState<PolicyDetailDto | null>(null);
   const generation = useRef(0),
     saving = useRef(false),
-    confirmed = useRef<{ id: string; version: number } | null>(null);
+    confirmed = useRef<{ id: string; version: number; renewalPending: boolean } | null>(null);
   const readers = useRef(new Set<AbortController>());
   const locked = busy || blocked || !!pending || needsRead || needsComparison;
   useEffect(() => {
@@ -87,7 +97,10 @@ export function PolicyForm({
     },
     [],
   );
-  const method = catalogs.paymentMethods.find((item) => item.id === draft.paymentMethodId);
+  const endEdited = useRef(false);
+  const payments = policyPaymentChoices(catalogs.paymentMethods, policy?.paymentMethodId);
+  const method = payments.find((item) => item.id === draft.paymentMethodId);
+  const range = method ? policyInstallmentRange(method.code, method.maxInstallments) : null;
   const branch = catalogs.branches.find((item) => item.id === draft.branchId);
   const products = matchingPolicyProducts(catalogs, draft);
   const automaticProduct =
@@ -129,7 +142,12 @@ export function PolicyForm({
         throw new CustomerReadError(502, 'INVALID_RESPONSE');
       void navigate(`/policies/${encodeURIComponent(current.id)}`, {
         replace: true,
-        state: { ...location.state, policySaved: current.id },
+        state: {
+          ...location.state,
+          policySaved: current.id,
+          ...(openedForCustomer ? { policyCreated: current.id } : {}),
+          renewalPending: target.renewalPending,
+        },
       });
     } catch (cause) {
       if (epoch !== generation.current) return;
@@ -172,7 +190,8 @@ export function PolicyForm({
         setError('Oturum sona erdi. Yeniden giriş yapın.');
         return;
       }
-      const envelope = (await result.json().catch(() => null)) as ApiResponse<unknown> | null;
+      const envelope = (await result.json().catch(() => null)) as
+        (ApiResponse<unknown> & { renewalPending?: boolean }) | null;
       if (epoch !== generation.current) return;
       if (!result.ok) {
         if (result.status === 403) invalidateCsrfToken();
@@ -211,7 +230,11 @@ export function PolicyForm({
       )
         throw new Error('UNCERTAIN');
       setPending(null);
-      confirmed.current = { id: receipt.data.id, version: receipt.data.version };
+      confirmed.current = {
+        id: receipt.data.id,
+        version: receipt.data.version,
+        renewalPending: envelope?.renewalPending === true,
+      };
       setNeedsRead(true);
       await readback();
     } catch {
@@ -297,9 +320,12 @@ export function PolicyForm({
     });
   }
   function change(key: keyof PolicyDraft, value: string) {
+    if (key === 'endDate' && !policy) endEdited.current = !!value;
+    const suggestEnd = key === 'startDate' && !policy && !endEdited.current;
     setDraft((previous) => {
       if (previous[key] === value) return previous;
       const next = { ...previous, [key]: value };
+      if (suggestEnd) next.endDate = defaultPolicyEnd(value);
       if (key === 'insurerId' || key === 'branchId') {
         if (policy && policy.insurerId === next.insurerId && policy.branchId === next.branchId)
           next.productId = policy.productId;
@@ -307,7 +333,13 @@ export function PolicyForm({
       }
       if (
         key === 'paymentMethodId' &&
-        catalogs.paymentMethods.find((x) => x.id === value)?.supportsInstallments === false
+        (range?.min === 1 ||
+          payments.some(
+            (p) =>
+              p.id === value &&
+              (!p.supportsInstallments ||
+                policyInstallmentRange(p.code, p.maxInstallments).min === 1),
+          ))
       )
         next.installmentCount = '';
       return next;
@@ -482,13 +514,31 @@ export function PolicyForm({
                     catalogs.branches.filter((x) => x.status === 'ACTIVE'),
                   )}
                   {showProductSelect && select('productId', 'Ürün', products)}
-                  {select(
-                    'paymentMethodId',
-                    'Ödeme yöntemi',
-                    catalogs.paymentMethods.filter((x) => x.status === 'ACTIVE'),
-                  )}
+                  {select('paymentMethodId', 'Ödeme yöntemi', payments)}
                   {method?.supportsInstallments ? (
-                    field('installmentCount', 'Taksit sayısı', 'number')
+                    range?.min === 1 ? (
+                      <div>
+                        <label htmlFor="contract-installmentCount">Taksit sayısı</label>
+                        <select
+                          id="contract-installmentCount"
+                          value={draft.installmentCount}
+                          onChange={(e) => change('installmentCount', e.target.value)}
+                          aria-invalid={!!errors.installmentCount}
+                        >
+                          <option value="">Seçin</option>
+                          {Array.from({ length: range.max }, (_, i) => i + 1).map((n) => (
+                            <option key={n} value={n}>
+                              {n} taksit
+                            </option>
+                          ))}
+                        </select>
+                        {errors.installmentCount && (
+                          <p className="customer-field-error">{errors.installmentCount}</p>
+                        )}
+                      </div>
+                    ) : (
+                      field('installmentCount', 'Taksit sayısı', 'number')
+                    )
                   ) : !method && policy?.installmentCount != null ? (
                     <p>
                       Mevcut taksit sayısı: {policy.installmentCount}. Yöntem katalogda seçilebilir
@@ -517,6 +567,11 @@ export function PolicyForm({
                   {field('policyNumber', 'Poliçe numarası', 'text', 200)}
                   {field('startDate', 'Başlangıç tarihi', 'date')}
                   {field('endDate', 'Bitiş tarihi', 'date')}
+                  {!policy && (
+                    <p className="customer-legacy-hint">
+                      Bitiş tarihi bir yıl sonrası olarak önerilir. Gerekirse değiştirebilirsiniz.
+                    </p>
+                  )}
                   {field('grossPremium', 'Brüt prim')}
                   {field('currency', 'Para birimi', 'text', 3)}
                   <div>
@@ -602,11 +657,11 @@ export function PolicyForm({
                 to={
                   policy
                     ? `/policies/${encodeURIComponent(policy.id)}`
-                    : (profileReturn?.to ?? '/policies')
+                    : (profileUrl ?? '/policies')
                 }
                 state={policy ? location.state : profileReturn?.state}
               >
-                {profileReturn ? 'Vazgeç' : 'Poliçelere dön'}
+                {profileUrl ? 'Vazgeç' : 'Poliçelere dön'}
               </Link>
             </Button>
           </div>

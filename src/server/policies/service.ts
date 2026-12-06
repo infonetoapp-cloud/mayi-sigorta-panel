@@ -1,3 +1,5 @@
+import { installmentSupported } from '../../shared/policy-payments';
+import { policyInstallmentStorage } from './payment-storage';
 import type { AuthenticatedUserContext } from '../auth/identity';
 import { z } from 'zod';
 import { vehicleFieldsSchema, type PolicyVehicle } from '../../shared/vehicles';
@@ -67,6 +69,7 @@ interface Row {
   gross_premium_minor: number;
   currency: string;
   installment_count: number | null;
+  single_installment_count: number | null;
   status: 'ACTIVE' | 'CANCELLED' | 'VOIDED';
   identity_variant: number;
   archived_at: string | null;
@@ -93,7 +96,7 @@ const toDto = (row: Row): PolicyDto => ({
   endDate: row.end_date,
   grossPremiumMinor: row.gross_premium_minor,
   currency: row.currency,
-  installmentCount: row.installment_count,
+  installmentCount: row.single_installment_count ?? row.installment_count,
   status: row.status,
   identityVariant: row.identity_variant,
   archivedAt: row.archived_at,
@@ -445,7 +448,7 @@ async function validateCatalogs(
   const row = await db
     .prepare(
       `SELECT i.status insurer_status,b.status branch_status,b.data_classification,
-      p.status product_status,pm.status payment_status,pm.supports_installments,pm.max_installments
+      p.status product_status,pm.status payment_status,pm.code payment_code,pm.supports_installments,pm.max_installments
     FROM insurance_products p
     JOIN insurers i ON i.agency_id=p.agency_id AND i.id=p.insurer_id
     JOIN insurance_branches b ON b.agency_id=p.agency_id AND b.id=p.branch_id
@@ -459,6 +462,7 @@ async function validateCatalogs(
       data_classification: 'GENERAL' | 'HEALTH';
       product_status: string;
       payment_status: string;
+      payment_code: string;
       supports_installments: number;
       max_installments: number;
     }>();
@@ -470,14 +474,19 @@ async function validateCatalogs(
   ) {
     throw new PolicyConstraintError('CATALOG_REFERENCE_NOT_SELECTABLE');
   }
-  if (row.supports_installments === 0 && data.installmentCount !== null) {
-    throw new PolicyConstraintError('INSTALLMENT_NOT_ALLOWED');
-  }
   if (
-    row.supports_installments === 1 &&
-    (data.installmentCount === null || data.installmentCount > row.max_installments)
+    !installmentSupported(
+      row.payment_code,
+      row.supports_installments === 1,
+      row.max_installments,
+      data.installmentCount,
+    )
   ) {
-    throw new PolicyConstraintError('INSTALLMENT_COUNT_INVALID');
+    throw new PolicyConstraintError(
+      row.supports_installments === 0 && data.installmentCount !== null
+        ? 'INSTALLMENT_NOT_ALLOWED'
+        : 'INSTALLMENT_COUNT_INVALID',
+    );
   }
   return row.data_classification;
 }
@@ -615,7 +624,7 @@ export async function createPolicy(
         data.endDate,
         data.grossPremiumMinor,
         data.currency,
-        data.installmentCount,
+        ...policyInstallmentStorage(data.installmentCount),
         data.status,
       ],
       resource: {
@@ -791,7 +800,7 @@ export async function updatePolicy(
       installmentCount:
         parsed.installmentCount !== undefined
           ? parsed.installmentCount
-          : existing.installment_count,
+          : (existing.single_installment_count ?? existing.installment_count),
       status: parsed.status ?? existing.status,
     };
     targetClass = await validateCatalogs(db, active.agencyId, finalData, finalData.insurerId!);

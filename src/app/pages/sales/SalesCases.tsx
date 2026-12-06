@@ -531,6 +531,13 @@ function SalesCasesList({
 }
 function SalesCase({ id }: { id: string }) {
   const route = useLocation();
+  const renewalQueueUrl: unknown = route.state?.renewalList;
+  const renewalQueue =
+    typeof renewalQueueUrl === 'string' &&
+    /^\/renewals\?(?:[^#]*)$/.test(renewalQueueUrl) &&
+    new URL(renewalQueueUrl, 'https://panel.invalid').searchParams.get('view') === 'NEXT'
+      ? { to: renewalQueueUrl, state: { listPositionKey: route.state?.listPositionKey } }
+      : undefined;
   const workReturn = useWorkReturnTarget();
   const summary = useCustomerResource<SalesCaseDto>(`/api/sales-cases/${encodeURIComponent(id)}`),
     task = useCustomerResource<Task>(
@@ -673,9 +680,13 @@ function SalesCase({ id }: { id: string }) {
           correctionRisk.unresolved
         }
         label={priceRisk.dirty || priceRisk.unresolved ? 'Teklif kaydı' : 'Takip planı'}
-        returnTarget={historyReturn ?? workReturn ?? listReturn}
+        returnTarget={renewalQueue ?? historyReturn ?? workReturn ?? listReturn}
       />
-      {historyReturn ? (
+      {renewalQueue ? (
+        <BackLink to={renewalQueue.to} state={renewalQueue.state}>
+          Yenilemelere dön
+        </BackLink>
+      ) : historyReturn ? (
         <BackLink to={historyReturn.to} state={historyReturn.state}>
           Müşteri geçmişine dön
         </BackLink>

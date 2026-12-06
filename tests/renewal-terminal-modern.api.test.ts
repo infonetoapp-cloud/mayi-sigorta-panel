@@ -341,14 +341,28 @@ it.each(codes)(
   },
 );
 it.each(['tf-ahmet', 'tf-ayse'])(
-  'denies standard %s VOID and another employee task despite shared records',
+  'allows standard %s to close a shared renewal while preserving assignment and denying VOID',
   async (actor) => {
+    const colleague = actor === 'tf-ahmet' ? 'tf-ayse' : 'tf-ahmet';
     const own = await seed(actor),
-      other = await seed(actor === 'tf-ahmet' ? 'tf-ayse' : 'tf-ahmet'),
+      other = await seed(colleague),
       before = await snapshot();
     expect([403, 404]).toContain((await post(url(own, 'void'), voided(own), actor)).status);
-    expect([403, 404]).toContain((await post(url(other), lost(other), actor)).status);
     expect(await snapshot()).toBe(before);
+    const response = await post(url(other), lost(other), actor);
+    expect(response.status, await response.clone().text()).toBe(200);
+    expect(
+      await f.db
+        .prepare(
+          'SELECT status, assignee_membership_id, completed_by_membership_id FROM tasks WHERE id=?',
+        )
+        .bind(other.taskId)
+        .first(),
+    ).toEqual({
+      status: 'COMPLETED',
+      assignee_membership_id: 'membership-' + colleague,
+      completed_by_membership_id: 'membership-' + actor,
+    });
   },
 );
 it('rejects stale dual CAS and invalid VOID fields without evidence', async () => {

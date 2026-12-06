@@ -52,8 +52,7 @@ it('filters by employee identity or manual name on the server, preserving the re
       fetcher.mock.calls.some(([url]) => url.includes('referenceMembershipId=employee-1')),
     ).toBe(true),
   );
-  fireEvent.change(select, { target: { value: 'manual' } });
-  fireEvent.change(screen.getByLabelText('Referans kişinin adı soyadı'), {
+  fireEvent.change(screen.getByLabelText('Referans adıyla ara'), {
     target: { value: 'Işık' },
   });
   fireEvent.submit(screen.getByRole('form', { name: 'Müşteri filtreleri' }));

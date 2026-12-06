@@ -104,12 +104,18 @@ function OpenRenewalFollowup({
 export function RenewalActionWorkspace({
   renewalId,
   showFollowup,
+  directAction,
+  lossCycleFrom,
+  onDismissRenewal,
   onRisk,
   canOperate,
   onApplied,
 }: {
   renewalId: string;
   showFollowup: boolean;
+  directAction?: 'renew' | 'lost';
+  lossCycleFrom?: string;
+  onDismissRenewal: () => void;
   onRisk: (risk: TaskOperationRisk) => void;
   canOperate: () => boolean;
   onApplied: (message: string) => void;
@@ -161,6 +167,7 @@ export function RenewalActionWorkspace({
     record.data === null && !record.error ? planUrl : null,
   );
   const previousTask = planning.data?.renewalId === renewalId ? planning.data : null;
+  const outcomeTask = task ?? (directAction === 'renew' ? previousTask : null);
   const applied = (m: string) => {
     risks.current = {
       outcome: { dirty: false, unresolved: false },
@@ -184,9 +191,21 @@ export function RenewalActionWorkspace({
           </Button>
         </div>
       )}
-      {!record.loading && !record.error && !task && !planning.loading && !previousTask && (
-        <p>Açık takip bulunmuyor.</p>
-      )}
+      {planning.loading && directAction && <p role="status">Yenileme bilgileri yükleniyor…</p>}
+      {!record.loading &&
+        !record.error &&
+        !task &&
+        !planning.loading &&
+        !outcomeTask &&
+        (!previousTask || !showFollowup) && (
+          <p role="status">
+            {directAction === 'renew'
+              ? 'Bu poliçenin yenileme bilgisi doğrulanamadı. Takip bölümünden kaydı kontrol edin.'
+              : directAction === 'lost'
+                ? 'Bu yenilemede açık takip yok. Takip bölümünden yeni takip planlayabilirsiniz.'
+                : 'Açık takip bulunmuyor.'}
+          </p>
+        )}
       {planning.error && (
         <Button variant="outline" onClick={planning.reload}>
           Takip planlama durumunu yeniden oku
@@ -198,6 +217,7 @@ export function RenewalActionWorkspace({
             key={'plan:' + previousTask.taskId}
             followupOnly
             planOnly
+            planningReasons
             recordName={[previousTask.customerDisplayName, previousTask.policyNumber]
               .filter(Boolean)
               .join(' · ')}
@@ -219,16 +239,23 @@ export function RenewalActionWorkspace({
           />
         </div>
       )}
-      {task && (
-        <div key={task.taskId}>
+      {outcomeTask && (
+        <div key={outcomeTask.taskId}>
           <div hidden={showFollowup}>
             <RenewalOutcomesSection
               cycleEnabled
-              task={task}
+              directAction={directAction}
+              lossCycleFrom={lossCycleFrom}
+              completedFollowup={!task}
+              onDismissRenewal={onDismissRenewal}
+              task={outcomeTask}
               read={async (signal) => {
-                const fresh = await readCustomerResource<TodayTaskDto | null>(url, signal);
+                const fresh = await readCustomerResource<TodayTaskDto | null>(
+                  task ? url : planUrl,
+                  signal,
+                );
                 return {
-                  current: fresh?.taskId === task.taskId ? fresh : undefined,
+                  current: fresh?.taskId === outcomeTask.taskId ? fresh : undefined,
                   apply: record.reload,
                 };
               }}
@@ -241,40 +268,44 @@ export function RenewalActionWorkspace({
               onRisk={outcomeRisk}
               onApplied={applied}
             />
-            <RenewalSalesCaseAction
-              task={task}
-              canOperate={() =>
-                canOperate() &&
-                !risks.current.outcome.dirty &&
-                !risks.current.outcome.unresolved &&
-                !risks.current.followup.dirty &&
-                !risks.current.followup.unresolved
-              }
-              onRisk={admissionRisk}
-            />
+            {task && !directAction && (
+              <RenewalSalesCaseAction
+                task={task}
+                canOperate={() =>
+                  canOperate() &&
+                  !risks.current.outcome.dirty &&
+                  !risks.current.outcome.unresolved &&
+                  !risks.current.followup.dirty &&
+                  !risks.current.followup.unresolved
+                }
+                onRisk={admissionRisk}
+              />
+            )}
           </div>
-          <div hidden={!showFollowup}>
-            <OpenRenewalFollowup
-              task={task}
-              read={async (signal, resultTaskId) => {
-                const fresh = await readCustomerResource<TodayTaskDto | null>(url, signal);
-                const context = renewalFollowupContextFor(renewalId).parse(fresh);
-                return {
-                  current: fresh?.taskId === (resultTaskId ?? task.taskId) ? fresh : undefined,
-                  cancellationContext: { openTaskId: context?.taskId ?? null },
-                  apply: record.reload,
-                };
-              }}
-              canOperate={() =>
-                canOperate() &&
-                !risks.current.outcome.dirty &&
-                !risks.current.outcome.unresolved &&
-                !risks.current.admission.unresolved
-              }
-              onRisk={followupRisk}
-              onApplied={applied}
-            />
-          </div>
+          {task && (
+            <div hidden={!showFollowup}>
+              <OpenRenewalFollowup
+                task={task}
+                read={async (signal, resultTaskId) => {
+                  const fresh = await readCustomerResource<TodayTaskDto | null>(url, signal);
+                  const context = renewalFollowupContextFor(renewalId).parse(fresh);
+                  return {
+                    current: fresh?.taskId === (resultTaskId ?? task.taskId) ? fresh : undefined,
+                    cancellationContext: { openTaskId: context?.taskId ?? null },
+                    apply: record.reload,
+                  };
+                }}
+                canOperate={() =>
+                  canOperate() &&
+                  !risks.current.outcome.dirty &&
+                  !risks.current.outcome.unresolved &&
+                  !risks.current.admission.unresolved
+                }
+                onRisk={followupRisk}
+                onApplied={applied}
+              />
+            </div>
+          )}
         </div>
       )}
     </section>

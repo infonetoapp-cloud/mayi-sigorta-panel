@@ -1,3 +1,4 @@
+import { policyPaymentOptions } from '../../shared/policy-payments';
 import { z } from 'zod';
 import { generateTemporaryPassword, normalizeLoginEmail, type PasswordHasher } from './password';
 import { localAdminPasswordHasher } from './password-admin';
@@ -144,6 +145,20 @@ export async function provisionInitialAgency(
       AND action='auth.admin.provision-agency' AND idempotency_key=?`,
       )
       .bind(target.agencyId, auditKey),
+    ...policyPaymentOptions.map((option) =>
+      db
+        .prepare(
+          `INSERT INTO payment_methods(id,agency_id,code,name,supports_installments,max_installments)
+      VALUES(?,?,?,?,?,9) ON CONFLICT(agency_id,code) DO NOTHING`,
+        )
+        .bind(
+          crypto.randomUUID(),
+          target.agencyId,
+          option.code,
+          option.name,
+          Number(option.installments),
+        ),
+    ),
   ]);
   const evidence = results[4]!.results[0] as { agency_id: string; correlation_id: string };
   return {

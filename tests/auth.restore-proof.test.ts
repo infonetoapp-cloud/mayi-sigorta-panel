@@ -445,10 +445,10 @@ function artifactChange(change: (a: AuthBackupArtifact) => void, rehashRows = fa
   return b;
 }
 
-it('restores current 0042 profile, vehicles, notes and pending generation, resumes exactly once and remains sealed', async () => {
-  expect(source.backup.manifest.schemaVersion).toBe('0042');
-  expect(source.backup.manifest.highestMigration).toBe('0042_shared_customer_visibility.sql');
-  expect(source.backup.manifest.history).toHaveLength(43);
+it('restores current 0044 profile, vehicles, notes and pending generation, resumes exactly once and remains sealed', async () => {
+  expect(source.backup.manifest.schemaVersion).toBe('0044');
+  expect(source.backup.manifest.highestMigration).toBe('0044_customer_demographics.sql');
+  expect(source.backup.manifest.history).toHaveLength(46);
   const restored = await restoreSyntheticAuthBackup(source.backup);
   try {
     for (const table of [
@@ -996,7 +996,7 @@ it('restores populated synthetic F-27 auth into a fresh native D1 and stays seal
   try {
     expect(restored.report.code).toBe('VERIFIED_SEALED');
     expect(restored.report.schemaHash).toBe(
-      '3543294fcc612f150b81e96d8eff550502ac049a378b0127d5f94f897279a453',
+      '821e67c5f746eeb10e348d65d5ab2483fca7a59292761268d3212853c9623490',
     );
     expect(restored.report.fingerprints).toEqual(source.backup.manifest.fingerprints);
     expect(await restored.db.prepare('PRAGMA foreign_key_check').all()).toMatchObject({
@@ -1127,9 +1127,15 @@ it('manifest is canonical/deterministic and contains hashes only, not credential
   expect(sha(canonicalizePayload(Object.fromEntries(Object.entries(m).reverse())))).toBe(
     source.backup.manifestSha256,
   );
-  expect(m.history.map((r) => r.name.slice(0, 4))).toEqual(
-    Array.from({ length: 43 }, (_, i) => String(i).padStart(4, '0')),
+  expect(m.history.slice(0, 42).map((r) => r.name.slice(0, 4))).toEqual(
+    Array.from({ length: 42 }, (_, i) => String(i).padStart(4, '0')),
   );
+  expect(m.history.slice(42).map((r) => r.name)).toEqual([
+    '0042_renewal_internal_note.sql',
+    '0042_shared_customer_visibility.sql',
+    '0043_policy_payment_options.sql',
+    '0044_customer_demographics.sql',
+  ]);
   expect(JSON.stringify(m)).not.toContain('synthetic-verifier');
   expect(JSON.stringify(m)).not.toContain('a'.repeat(64));
   const a = JSON.parse(source.backup.artifactJson) as AuthBackupArtifact;

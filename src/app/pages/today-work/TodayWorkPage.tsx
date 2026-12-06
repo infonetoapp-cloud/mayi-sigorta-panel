@@ -111,7 +111,6 @@ function Workspace({ owner }: { owner: boolean }) {
     };
   });
   const [leave, setLeave] = useState<(() => void) | null>(null);
-  const fromOverview = route.state?.fromOverview === true || bookmark?.fromOverview === true;
   const [queueSearch, setQueueSearch] = useState(bookmark?.queueSearch ?? '');
   const [queueBucket, setQueueBucket] = useState(bookmark?.queueBucket ?? 'ALL');
   const [focusedSection, setFocusedSection] = useState<{
@@ -203,7 +202,6 @@ function Workspace({ owner }: { owner: boolean }) {
     navigation.entries.set(route.key, {
       taskId: selected.taskId,
       queue: queue.view,
-      fromOverview,
       followupQueueOrigin: queueReturn?.origin,
       pageUrls: queue.pageUrls(),
       pageScroll: returnFocus === 'closed-task' ? (queueOrigin?.scroll ?? 0) : workspaceScrollTop(),
@@ -994,9 +992,9 @@ function Workspace({ owner }: { owner: boolean }) {
                         if (returnToHistory) returnToHistory();
                         else if (returnToQueuePanel) returnToQueuePanel();
                         else {
-                          if (!fromOverview) returnFocus.current = true;
+                          returnFocus.current = true;
                           setSelection(null);
-                          void navigate(fromOverview ? '/' : '/today-work', { replace: true });
+                          void navigate('/today-work', { replace: true });
                         }
                       });
                     }}
@@ -1005,9 +1003,7 @@ function Workspace({ owner }: { owner: boolean }) {
                       ? 'Müşteri geçmişine dön'
                       : queueReturn
                         ? queueReturn.label
-                        : fromOverview
-                          ? 'Genel Bakış’a dön'
-                          : 'Görev listesine dön'}
+                        : 'Görev listesine dön'}
                   </ReturnToRecords>
                 </div>
               )}

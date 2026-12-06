@@ -1,8 +1,9 @@
 export const standaloneCompletionAuditAction = 'renewal.task.completed';
 export const taskCancellationAuditAction = 'renewal.task.cancelled';
+export const generalTaskCancellationAuditAction = 'task.general.cancel';
 export const laterPlanAuditAction = 'renewal.task.planned';
 
-type TaskAlias = 't' | 'planned' | 'source';
+type TaskAlias = 't' | 'planned' | 'source' | 'last_task';
 
 function closedWithAudit(task: TaskAlias, eventFilter: string) {
   return `(${task}.status='COMPLETED'
@@ -16,6 +17,17 @@ function closedWithAudit(task: TaskAlias, eventFilter: string) {
 
 export function renewalTaskCancelled(task: 't' | 'planned') {
   return closedWithAudit(task, `completed.action='${taskCancellationAuditAction}'`);
+}
+
+export function generalTaskCancelled(task: 't' | 'last_task') {
+  return closedWithAudit(task, `completed.action='${generalTaskCancellationAuditAction}'`);
+}
+
+export function workTaskCancelled(task: 't') {
+  return closedWithAudit(
+    task,
+    `completed.action IN ('${taskCancellationAuditAction}','${generalTaskCancellationAuditAction}')`,
+  );
 }
 
 function latestClosedWithoutOpenTask(task: TaskAlias) {

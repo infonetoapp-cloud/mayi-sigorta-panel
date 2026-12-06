@@ -558,23 +558,30 @@ it('LOST versus VOIDED with the same pinned task and versions has only one atomi
   ).toBe(2);
 });
 it.each(['ti-ahmet', 'ti-ayse'])(
-  'preserves %s own-task LOST authority and other-private-task denial',
+  'allows %s to close an assigned or shared renewal while keeping the responsible employee',
   async (actor) => {
-    const own = await seed(actor),
-      other = await seed(actor === 'ti-ahmet' ? 'ti-ayse' : 'ti-ahmet'),
-      ownBody = await body(own, 'close-lost'),
-      otherBody = await body(other, 'close-lost'),
-      before = await snapshot();
-    expect([403, 404]).toContain(
-      (await post(endpoint(other, 'close-lost'), otherBody, actor)).status,
-    );
-    expect(await snapshot()).toBe(before);
-    const key = crypto.randomUUID(),
-      r = await data<Result>(await post(endpoint(own, 'close-lost'), ownBody, actor, key));
-    await verify(own, r, key);
-    const unchanged = await snapshot();
-    await data<Result>(await post(endpoint(own, 'close-lost'), ownBody, actor, key));
-    expect(await snapshot()).toBe(unchanged);
+    const otherAssignee = actor === 'ti-ahmet' ? 'ti-ayse' : 'ti-ahmet';
+    for (const assignee of [actor, otherAssignee]) {
+      const target = await seed(assignee);
+      const payload = await body(target, 'close-lost');
+      const key = crypto.randomUUID();
+      const result = await data<Result>(
+        await post(endpoint(target, 'close-lost'), payload, actor, key),
+      );
+      await verify(target, result, key);
+      expect(
+        await f.db
+          .prepare('SELECT assignee_membership_id,completed_by_membership_id FROM tasks WHERE id=?')
+          .bind(target.taskId)
+          .first(),
+      ).toMatchObject({
+        assignee_membership_id: 'membership-' + assignee,
+        completed_by_membership_id: 'membership-' + actor,
+      });
+      const unchanged = await snapshot();
+      await data<Result>(await post(endpoint(target, 'close-lost'), payload, actor, key));
+      expect(await snapshot()).toBe(unchanged);
+    }
   },
 );
 it('keeps HEALTH, foreign agency, live session and membership revocation fail closed', async () => {

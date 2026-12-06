@@ -54,6 +54,9 @@ function readOutput(directory) {
   ) {
     throw new Error('Release HTML references a missing client entry.');
   }
+  const { entry } = JSON.parse(readFileSync(join(directory, 'client-version.json'), 'utf8'));
+  if (typeof entry !== 'string' || !entry.endsWith('.js') || !references.includes(entry.slice(1)))
+    throw new Error('Release version does not match the client entry in HTML.');
   return { hash: sha256(JSON.stringify(content)), files: Object.keys(content).length, references };
 }
 

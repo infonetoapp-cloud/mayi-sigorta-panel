@@ -1,3 +1,5 @@
+import { installmentSupported } from '../../shared/policy-payments';
+import { policyInstallmentStorage } from '../policies/payment-storage';
 import {
   assertWonPriceReplay,
   prepareWonPrice,
@@ -16,6 +18,8 @@ import {
   renewalCycleAudit,
 } from '../sales/renewal-loss-cycle';
 import { salesLossResultSchema, type SalesLossResult } from '../../shared/sales-loss';
+import { listLossReasons } from '../catalogs/service';
+import { renewalPlanSource } from '../tasks/renewal-plan-source';
 import { computePayloadHash } from '../mutations/canonical';
 import { buildSafeAuditRecord } from '../mutations/audit';
 import { computeEvidenceHash, issueAndPersistSensitiveActionGrant } from '../mutations/grants';
@@ -124,6 +128,7 @@ export interface RenewalWonLinkResult {
 }
 
 export interface RenewalWonResult {
+  readonly previousCompletedTaskId?: string;
   readonly acceptedPriceEvidence?: PriceEvidence;
   readonly renewalId: string;
   readonly previousState: string;
@@ -262,6 +267,7 @@ export function taskResource(row: RenewalTaskRow): Record<string, unknown> {
   return {
     ...renewalResource(row),
     taskAssigneeMembershipId: row.task_assignee_membership_id,
+    sharedFollowup: row.task_kind === 'RENEWAL_FOLLOWUP',
     policyAssigneeMembershipId: row.policy_assignee_membership_id,
     parentReadAuthorized: true,
   };
@@ -288,18 +294,22 @@ export async function authorizeCurrentTarget(
     agencyId: row.agency_id,
     assigneeMembershipId: row.customer_assignee_membership_id,
   };
-  const customerRead = await authorize(db, context, 'customer.read', customer);
-  const policyRead = await authorize(
-    db,
-    context,
-    row.branch_data_classification === 'HEALTH' ? 'policy.health.read' : 'policy.read',
-    policy,
-  );
-  const renewalRead = await authorize(db, context, 'renewal.read', parent);
+  const [customerRead, policyRead, renewalRead] = await Promise.all([
+    authorize(db, context, 'customer.read', customer),
+    authorize(
+      db,
+      context,
+      row.branch_data_classification === 'HEALTH' ? 'policy.health.read' : 'policy.read',
+      policy,
+    ),
+    authorize(db, context, 'renewal.read', parent),
+  ]);
   const task = taskResource(row);
-  const taskRead = await authorize(db, context, 'task.read', task);
-  const taskUpdate = await authorize(db, context, 'task.update', task);
-  const actionScope = await authorize(db, context, terminalAction, parent);
+  const [taskRead, taskUpdate, actionScope] = await Promise.all([
+    authorize(db, context, 'task.read', task),
+    authorize(db, context, 'task.update', task),
+    authorize(db, context, terminalAction, parent),
+  ]);
   return {
     customerRead,
     policyRead,
@@ -367,12 +377,35 @@ export async function renewalCycleContext(
       throw new RenewalCommandError('NOT_FOUND', 404);
     await authorizeReopenTarget(db, context, row);
   }
+  const [salesCycle, settings, lossReasons] = await Promise.all([
+    readCycleActionContext(db, context, row, mode),
+    mode === 'close'
+      ? db
+          .prepare('SELECT renewal_window_days AS days FROM agency_settings WHERE agency_id=?')
+          .bind(actor.agencyId)
+          .first<{ days: number }>()
+      : null,
+    mode === 'close' ? listLossReasons(context, db) : null,
+  ]);
   return {
     renewalId: id,
     renewalVersion: row.renewal_version,
     taskId: row.task_id,
     taskVersion: row.task_version,
-    salesCycle: await readCycleActionContext(db, context, row, mode),
+    salesCycle,
+    ...(mode === 'close'
+      ? {
+          renewalWindowDays: settings?.days ?? 30,
+          lossReasons:
+            lossReasons?.map(({ id, code, name, status, version }) => ({
+              id,
+              code,
+              name,
+              status,
+              version,
+            })) ?? [],
+        }
+      : {}),
   };
 }
 
@@ -569,7 +602,6 @@ function actorAuthorityPredicate(
             AND u.status='ACTIVE' AND a.status='ACTIVE' AND m.permission_version=?
             ${assignmentConsistencyPredicate}
             AND t.kind='RENEWAL_FOLLOWUP'
-            AND (m.type='OWNER' OR t.assignee_membership_id=m.id)
             ${parentLifecyclePredicate}
             AND (b.data_classification<>'HEALTH' OR EXISTS(
               SELECT 1 FROM membership_permissions health
@@ -599,8 +631,6 @@ function actorAuthorityPredicate(
               AND (?='AGENCY' OR r.assignee_membership_id=m.id OR c.assignee_membership_id=m.id)
               AND (?='AGENCY' OR c.assignee_membership_id=m.id)
               AND (?='AGENCY' OR p.assignee_membership_id=m.id OR c.assignee_membership_id=m.id)
-              AND (?='AGENCY' OR t.assignee_membership_id=m.id)
-              AND (?='AGENCY' OR t.assignee_membership_id=m.id)
             ))`,
     bindings: [
       context.identityId,
@@ -622,8 +652,6 @@ function actorAuthorityPredicate(
       scopes.renewalRead,
       scopes.customerRead,
       scopes.policyRead,
-      scopes.taskRead,
-      taskPermissionScope,
     ],
   };
 }
@@ -675,6 +703,7 @@ function lossReasonAssertion(
        SELECT ?,1,CASE WHEN EXISTS(
          SELECT 1 FROM loss_reasons
          WHERE agency_id=? AND id=? AND status='ACTIVE'
+           AND version=COALESCE(?,version)
            AND ((code='OTHER' AND ? IS NOT NULL) OR (code<>'OTHER' AND ? IS NULL))
        ) THEN 1 ELSE 0 END,'BUSINESS_MUTATION_FAILED'`,
     )
@@ -682,6 +711,7 @@ function lossReasonAssertion(
       crypto.randomUUID(),
       active.agencyId,
       input.lossReasonId,
+      input.expectedLossReasonVersion ?? null,
       input.lossReasonNotes,
       input.lossReasonNotes,
     );
@@ -1102,12 +1132,17 @@ export async function closeRenewalLost(
   }
 
   const reason = await db
-    .prepare('SELECT code,status FROM loss_reasons WHERE agency_id=? AND id=?')
+    .prepare('SELECT code,status,version FROM loss_reasons WHERE agency_id=? AND id=?')
     .bind(active.agencyId, input.lossReasonId)
-    .first<{ code: string; status: string }>();
+    .first<{ code: string; status: string; version: number }>();
   if (!reason || reason.status !== 'ACTIVE') {
     throw new RenewalCommandError('LOSS_REASON_NOT_ACTIVE', 409);
   }
+  if (
+    input.expectedLossReasonVersion !== undefined &&
+    reason.version !== input.expectedLossReasonVersion
+  )
+    throw new RenewalCommandError('LOSS_REASON_VERSION_CONFLICT', 409);
   if ((reason.code === 'OTHER') !== (input.lossReasonNotes !== null)) {
     throw new RenewalCommandError('LOSS_REASON_NOTES_INVALID', 400);
   }
@@ -2166,7 +2201,7 @@ export async function validateWonPolicyCatalogs(
     .prepare(
       `SELECT i.status AS insurer_status,b.status AS branch_status,b.data_classification,
               p.status AS product_status,pm.status AS payment_status,
-              pm.supports_installments,pm.max_installments
+              pm.code payment_code,pm.supports_installments,pm.max_installments
        FROM insurance_products p
        JOIN insurers i ON i.agency_id=p.agency_id AND i.id=p.insurer_id
        JOIN insurance_branches b ON b.agency_id=p.agency_id AND b.id=p.branch_id
@@ -2181,6 +2216,7 @@ export async function validateWonPolicyCatalogs(
       product_status: string;
       payment_status: string;
       supports_installments: number;
+      payment_code: string;
       max_installments: number;
     }>();
   if (
@@ -2192,9 +2228,12 @@ export async function validateWonPolicyCatalogs(
     throw new RenewalCommandError('POLICY_CATALOG_REFERENCE_NOT_SELECTABLE', 409);
   }
   if (
-    (row.supports_installments === 0 && data.installmentCount !== null) ||
-    (row.supports_installments === 1 &&
-      (data.installmentCount === null || data.installmentCount > row.max_installments))
+    !installmentSupported(
+      row.payment_code,
+      row.supports_installments === 1,
+      row.max_installments,
+      data.installmentCount,
+    )
   ) {
     throw new RenewalCommandError('POLICY_INSTALLMENT_INVALID', 400);
   }
@@ -2404,6 +2443,7 @@ export function closeRenewalWonStatement(
   active: ActiveMembership,
   row: RenewalTaskRow,
   closedAt: string,
+  completion = { taskId: row.task_id, version: row.task_version + 1 },
 ): D1PreparedStatement {
   return db
     .prepare(
@@ -2428,10 +2468,48 @@ export function closeRenewalWonStatement(
       row.renewal_id,
       row.renewal_version,
       row.renewal_assignee_membership_id,
-      row.task_id,
-      row.task_version + 1,
+      completion.taskId,
+      completion.version,
       closedAt,
       active.id,
+    );
+}
+
+function insertWonTaskAfterCompletedFollowup(
+  db: D1Database,
+  context: AuthenticatedUserContext,
+  active: ActiveMembership,
+  row: RenewalTaskRow,
+  taskId: string,
+  closedAt: string,
+) {
+  return db
+    .prepare(
+      `INSERT INTO tasks
+    (id,agency_id,customer_id,renewal_id,kind,title,due_at,assignee_membership_id,status,
+     actor_kind,created_by_user_id,created_by_membership_id,completed_at,completed_by_membership_id,version,created_at,updated_at)
+    SELECT ?,t.agency_id,t.customer_id,t.renewal_id,'RENEWAL_FOLLOWUP','Poliçe yenilendi',?,t.assignee_membership_id,'COMPLETED',
+      'USER',?,?,?,?,1,?,?
+    FROM tasks t JOIN agency_memberships m ON m.agency_id=t.agency_id AND m.id=?
+    WHERE t.agency_id=? AND t.id=? AND t.renewal_id=? AND t.kind='RENEWAL_FOLLOWUP' AND t.version=?
+      AND ${renewalPlanSource('t')}
+      AND (m.type='OWNER' OR EXISTS(SELECT 1 FROM membership_permissions perm
+        WHERE perm.membership_id=m.id AND perm.permission_code='task.create' AND perm.scope='UNSCOPED'))`,
+    )
+    .bind(
+      taskId,
+      closedAt,
+      context.userId,
+      active.id,
+      closedAt,
+      active.id,
+      closedAt,
+      closedAt,
+      active.id,
+      active.agencyId,
+      row.task_id,
+      row.renewal_id,
+      row.task_version,
     );
 }
 
@@ -2708,6 +2786,7 @@ function parseWonReceipt(
     'linkIds',
     'links',
     ...(input.acceptedPriceSource ? ['acceptedPriceEvidence'] : []),
+    ...(input.completedFollowup ? ['previousCompletedTaskId'] : []),
   ].sort();
   if (JSON.stringify(Object.keys(result).sort()) !== JSON.stringify(keys)) {
     throw new RenewalCommandError('REPLAY_NOT_AUTHORIZED', 404);
@@ -2715,7 +2794,12 @@ function parseWonReceipt(
   if (
     result.renewalId !== renewalId ||
     result.state !== 'WON' ||
-    result.primaryTaskId !== taskId ||
+    (input.completedFollowup
+      ? result.previousCompletedTaskId !== taskId ||
+        typeof result.primaryTaskId !== 'string' ||
+        !result.primaryTaskId ||
+        result.primaryTaskId === taskId
+      : result.primaryTaskId !== taskId) ||
     ![
       'CONTACT_PENDING',
       'CONTACTED',
@@ -2724,7 +2808,7 @@ function parseWonReceipt(
       'AWAITING_RESPONSE',
     ].includes(String(result.previousState)) ||
     result.renewalVersion !== input.expectedRenewalVersion + 1 ||
-    result.taskVersion !== input.expectedTaskVersion + 1 ||
+    result.taskVersion !== (input.completedFollowup ? 1 : input.expectedTaskVersion + 1) ||
     !isCanonicalTimestamp(result.closedAt) ||
     result.acceptedQuoteVersionId !== (input.acceptedQuoteVersionId ?? null) ||
     (result.createdPolicyId !== null &&
@@ -2806,7 +2890,8 @@ function parseWonReceipt(
     renewalId,
     previousState: result.previousState as string,
     state: 'WON',
-    primaryTaskId: taskId,
+    primaryTaskId: result.primaryTaskId as string,
+    ...(input.completedFollowup ? { previousCompletedTaskId: taskId } : {}),
     renewalVersion: result.renewalVersion as number,
     taskVersion: result.taskVersion as number,
     closedAt: result.closedAt,
@@ -3053,12 +3138,20 @@ export async function closeRenewalWon(
     }
   }
   const sameTarget = receiptRenewalId === renewalId;
-  const targetTaskId = terminalTaskId(
+  const receiptPrimaryTaskId = terminalTaskId(
     input.expectedPrimaryTaskId,
     receipt,
     sameTarget,
     CLOSE_WON_ACTION,
   );
+  if (
+    input.completedFollowup &&
+    (!input.expectedPrimaryTaskId || input.result.kind !== 'CREATE_POLICY')
+  )
+    throw new RenewalCommandError('VALIDATION_ERROR', 400);
+  const targetTaskId = input.completedFollowup
+    ? input.expectedPrimaryTaskId!
+    : receiptPrimaryTaskId;
   const row = await loadRenewalTask(db, active.agencyId, renewalId, targetTaskId);
   if (!row) throw new RenewalCommandError('NOT_FOUND', 404);
   let scopes: AuthorizationScopes;
@@ -3074,7 +3167,7 @@ export async function closeRenewalWon(
     }
     const originalTaskId = receiptTaskId(receipt);
     if (!originalTaskId) throw new RenewalCommandError('REPLAY_NOT_AUTHORIZED', 404);
-    const result = parseWonReceipt(receipt, fingerprint, input, renewalId, originalTaskId);
+    const result = parseWonReceipt(receipt, fingerprint, input, renewalId, targetTaskId);
     const originalLinks = await db
       .prepare(
         `SELECT l.id,l.new_policy_id,l.allocated_new_premium_minor,l.currency,
@@ -3184,7 +3277,7 @@ export async function closeRenewalWon(
       'AWAITING_RESPONSE',
     ].includes(row.renewal_state) ||
     row.renewal_closed_at !== null ||
-    row.task_status !== 'OPEN'
+    row.task_status !== (input.completedFollowup ? 'COMPLETED' : 'OPEN')
   ) {
     throw new RenewalCommandError('RENEWAL_STATE_CONFLICT', 409);
   }
@@ -3201,6 +3294,8 @@ export async function closeRenewalWon(
   ) {
     throw new RenewalCommandError('RENEWAL_PARENT_NOT_ACTIVE', 409);
   }
+
+  if (input.completedFollowup) await authorize(db, context, 'task.create', taskResource(row));
 
   const current = await loadWonLinks(db, active.agencyId, renewalId);
   let createdPolicyId: string | null = null;
@@ -3438,6 +3533,7 @@ export async function closeRenewalWon(
         currency: target.currency,
       },
       input.quoteDifferenceReasonCode,
+      input.completedFollowup,
     );
   }
   let acceptedQuote: {
@@ -3516,13 +3612,17 @@ export async function closeRenewalWon(
   const closedAt = new Date().toISOString();
   const responseStatus: 200 | 201 = createdPolicyId ? 201 : 200;
   const receiptId = crypto.randomUUID();
+  const completion = input.completedFollowup
+    ? { taskId: crypto.randomUUID(), version: 1 }
+    : { taskId: row.task_id, version: row.task_version + 1 };
   const result: RenewalWonResult = {
     renewalId,
     previousState: row.renewal_state,
     state: 'WON',
-    primaryTaskId: row.task_id,
+    primaryTaskId: completion.taskId,
+    ...(input.completedFollowup ? { previousCompletedTaskId: row.task_id } : {}),
     renewalVersion: row.renewal_version + 1,
-    taskVersion: row.task_version + 1,
+    taskVersion: completion.version,
     closedAt,
     createdPolicyId,
     acceptedQuoteVersionId: acceptedQuote ? input.acceptedQuoteVersionId! : null,
@@ -3570,9 +3670,9 @@ export async function closeRenewalWon(
             `INSERT INTO policies
              (id,agency_id,customer_id,insurer_id,product_id,branch_id,payment_method_id,
               assignee_membership_id,policy_number,normalized_policy_number,start_date,end_date,
-              gross_premium_minor,currency,installment_count,status,identity_variant,
+              gross_premium_minor,currency,installment_count,single_installment_count,status,identity_variant,
               identity_variant_reason,version,created_at,updated_at)
-             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'ACTIVE',0,NULL,1,?,?)`,
+             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'ACTIVE',0,NULL,1,?,?)`,
           )
           .bind(
             createdPolicyId,
@@ -3589,7 +3689,7 @@ export async function closeRenewalWon(
             policyCreateData.endDate,
             policyCreateData.grossPremiumMinor,
             policyCreateData.currency,
-            policyCreateData.installmentCount,
+            ...policyInstallmentStorage(policyCreateData.installmentCount),
             closedAt,
             closedAt,
           ),
@@ -3620,9 +3720,11 @@ export async function closeRenewalWon(
       );
     }
     statements.push(
-      completePrimaryTaskStatement(db, active, row, closedAt),
+      input.completedFollowup
+        ? insertWonTaskAfterCompletedFollowup(db, context, active, row, completion.taskId, closedAt)
+        : completePrimaryTaskStatement(db, active, row, closedAt),
       casAssertion(db, 'OPTIMISTIC_CONCURRENCY_CONFLICT'),
-      closeRenewalWonStatement(db, active, row, closedAt),
+      closeRenewalWonStatement(db, active, row, closedAt, completion),
       casAssertion(db, 'OPTIMISTIC_CONCURRENCY_CONFLICT'),
       stateHistoryInsert(db, context, active, row, 'WON', 'WON', closedAt),
     );
@@ -3712,7 +3814,7 @@ export async function closeRenewalWon(
         if (racedReceipt.action !== CLOSE_WON_ACTION) {
           throw new RenewalCommandError('IDEMPOTENCY_CONFLICT', 409);
         }
-        const racedTaskId = receiptTaskId(racedReceipt);
+        const racedTaskId = input.completedFollowup ? targetTaskId : receiptTaskId(racedReceipt);
         if (!racedTaskId) throw new RenewalCommandError('REPLAY_NOT_AUTHORIZED', 404);
         const racedRow = await loadRenewalTask(db, active.agencyId, renewalId, racedTaskId);
         if (!racedRow) throw new RenewalCommandError('REPLAY_NOT_AUTHORIZED', 404);

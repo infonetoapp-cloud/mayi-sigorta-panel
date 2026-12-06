@@ -407,6 +407,10 @@ export function registerCustomerRoutes(
                 'search',
                 'reference',
                 'referenceMembershipId',
+                'occupation',
+                'occupationSearch',
+                'ageMin',
+                'ageMax',
               ].includes(key) || params.getAll(key).length !== 1,
           )
         )
@@ -417,6 +421,10 @@ export function registerCustomerRoutes(
       const query: ListCustomersQuery = {
         reference: c.req.query('reference'),
         referenceMembershipId: c.req.query('referenceMembershipId'),
+        occupation: c.req.query('occupation'),
+        occupationSearch: c.req.query('occupationSearch'),
+        ageMin: c.req.query('ageMin'),
+        ageMax: c.req.query('ageMax'),
         limit: c.req.query('limit') ? Number(c.req.query('limit')) : include ? 20 : undefined,
         cursor: c.req.query('cursor') || undefined,
         sort: c.req.query('sort') as ListCustomersQuery['sort'],

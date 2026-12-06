@@ -59,7 +59,7 @@ export async function readCycleActionContext(
     .bind(actor.agencyId, row.renewal_id)
     .first<{ id: string }>();
   if (!candidate) return null;
-  const gate = salesGate(context, true, mode === 'close' ? 'update' : false, true);
+  const gate = salesGate(context, true, mode === 'close' ? 'shared-update' : false, true);
   const taskJoin =
     mode === 'close'
       ? "JOIN tasks t ON t.agency_id=r.agency_id AND t.renewal_id=r.id AND t.id=? AND t.status='OPEN' AND t.version=?"

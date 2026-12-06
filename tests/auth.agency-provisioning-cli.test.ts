@@ -74,7 +74,7 @@ it('OWNER bootstrap and break-glass parser retains explicit local/remote modes',
       expect(parse(['--mode', mode, location]).values.mode).toBe(mode);
 });
 
-it('real remote agency CLI uses the same domain five-statement batch with no credential output or real network', () => {
+it('remote agency CLI seeds the default payment methods in one batch without exposing credentials', () => {
   const cli = resolve('scripts/local-auth-admin.mjs');
   const result = spawnSync(
     process.execPath,
@@ -93,7 +93,9 @@ it('real remote agency CLI uses the same domain five-statement batch with no cre
       if(init.headers.Authorization || init.headers['X-Auth-Key']!=='synthetic-cli-key') throw Error('BAD_AUTH');
       if(init.method==='GET') return Response.json({success:true,result:url.endsWith('/user')?{two_factor_authentication_enabled:true,two_factor_authentication_locked:true}:{uuid:id}});
       posts++;const body=JSON.parse(init.body);
-      if(body.batch?.length!==5 || posts!==1 || body.batch.some(s=>/(INSERT INTO|UPDATE) (users|agency_memberships|auth_identities|local_credentials|local_sessions)/.test(s.sql)))throw Error('BAD_COMPOSITION');
+      const methods=body.batch?.filter(s=>s.sql.includes('INSERT INTO payment_methods')).map(s=>s.params[2]).sort();
+      const expected=['CRM_CASH_TRANSFER','CRM_MAIL_ORDER','CRM_OPEN_TERM','CRM_VIRTUAL_POS'];
+      if(body.batch?.length!==9 || posts!==1 || JSON.stringify(methods)!==JSON.stringify(expected) || body.batch.some(s=>/(INSERT INTO|UPDATE) (users|agency_memberships|auth_identities|local_credentials|local_sessions)/.test(s.sql)))throw Error('BAD_COMPOSITION');
       return Response.json({success:true,result:body.batch.map((s,i)=>({success:true,results:i===4?[{agency_id:'synthetic-remote-cli',correlation_id:'synthetic-correlation'}]:[]}))});
     };
     process.argv=[process.execPath,${JSON.stringify(cli)},'--mode','provision-agency','--remote','--account',account,'--d1',id,'--agency','synthetic-remote-cli','--key','synthetic-remote-key'];

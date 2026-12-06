@@ -1,4 +1,5 @@
 import type { AuthenticatedUserContext } from '../auth/identity';
+import { nextCycleCovered } from '../sales/next-cycle-coverage';
 /** Same bounded due/id ordering as renewal rows. Actual GENERAL Tasks, no synthetic renewal. */
 export function generalTaskSelect(
   ctx: AuthenticatedUserContext,
@@ -38,6 +39,14 @@ export function generalTaskSelect(
     ctx.identityId,
   ];
   if (!exactId && !customerId && m.type !== 'OWNER') where.push('t.assignee_membership_id=m.id');
+  if (!exactId)
+    where.push(`NOT EXISTS (
+    SELECT 1 FROM sales_cases parent
+    JOIN renewal_opportunities renewal ON renewal.agency_id=parent.agency_id AND renewal.id=parent.renewal_id
+    JOIN policies source ON source.agency_id=renewal.agency_id AND source.id=renewal.expiring_policy_id
+    WHERE l.purpose='NEXT_CYCLE' AND parent.agency_id=s.agency_id AND parent.id=s.predecessor_case_id
+      AND ${nextCycleCovered('source', 'renewal', 'coalesce(s.cycle_date,substr(t.due_at,1,10))')}
+  )`);
   if (queue === 'UNASSIGNED') where.push('t.assignee_membership_id IS NULL');
   if (queue === 'WORK' && m.type === 'OWNER') where.push('t.assignee_membership_id IS NOT NULL');
   const reassignment = `EXISTS(SELECT 1 FROM agency_memberships old JOIN users ou ON ou.id=old.user_id WHERE old.id=t.assignee_membership_id AND (old.status<>'ACTIVE' OR ou.status<>'ACTIVE'))`;

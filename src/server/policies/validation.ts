@@ -81,7 +81,7 @@ const createSchema = z
     endDate: dateOnly,
     grossPremium: z.string().max(MAX_PREMIUM_LENGTH),
     currency,
-    installmentCount: z.number().int().min(2).max(36).nullable(),
+    installmentCount: z.number().int().min(1).max(36).nullable(),
     status: policyStatus.default('ACTIVE'),
   })
   .strict();
@@ -110,7 +110,7 @@ const patchSchema = z
     endDate: dateOnly.optional(),
     grossPremium: z.string().max(MAX_PREMIUM_LENGTH).optional(),
     currency: currency.optional(),
-    installmentCount: z.number().int().min(2).max(36).nullable().optional(),
+    installmentCount: z.number().int().min(1).max(36).nullable().optional(),
     status: policyStatus.optional(),
     insurerId: id.optional(),
     productId: id.optional(),

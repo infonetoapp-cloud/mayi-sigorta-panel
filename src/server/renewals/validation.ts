@@ -17,6 +17,7 @@ export const closeRenewalLostSchema = z
     expectedRenewalVersion: version,
     expectedTaskVersion: version,
     lossReasonId: membershipOrEntityId,
+    expectedLossReasonVersion: version.optional(),
     lossReasonNotes: note,
     salesCycle: renewalLossCycleSchema.optional(),
   })
@@ -54,6 +55,7 @@ export const closeRenewalWonSchema = z
     expectedPrimaryTaskId: primaryTaskId,
     expectedRenewalVersion: version,
     expectedTaskVersion: version,
+    completedFollowup: z.literal(true).optional(),
     result: renewalWonPolicyResultSchema,
     acceptedQuoteVersionId: membershipOrEntityId.optional(),
     acceptedPriceSource: acceptedPriceSourceSchema.optional(),

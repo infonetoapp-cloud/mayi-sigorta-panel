@@ -22,22 +22,45 @@ import { RecordStatus } from '../../components/ui/record-status';
 import { SensitiveSearchPanel } from '../../components/SensitiveSearchPanel';
 import { useCustomerResource } from './customer-resource';
 import { CoverageBrief } from './CustomerCoverage';
-import { useCustomerListContext } from './customer-list-context';
+import { useCustomerListContext, type CustomerListFilters } from './customer-list-context';
 import { CustomerReferenceField } from './CustomerReferenceField';
+import { CustomerOccupationField, isListedOccupation } from './CustomerOccupationField';
 import { customerListReadSchema } from './customer-read-schemas';
+import { MAX_CUSTOMER_AGE_FILTER } from '../../../shared/customer-profile';
 
-const defaultFilter = { search: '', type: 'ALL', reference: '', referenceMembershipId: '' };
+const ageGroups = [
+  ['0', '17'],
+  ['18', '24'],
+  ['25', '34'],
+  ['35', '44'],
+  ['45', '54'],
+  ['55', '64'],
+  ['65', ''],
+] as const;
+const defaultFilter: CustomerListFilters = {
+  search: '',
+  type: 'ALL',
+  reference: '',
+  referenceMembershipId: '',
+  occupation: '',
+  age: { mode: '', min: '', max: '' },
+};
 
-function listUrl(
-  filter: { search: string; type: string; reference: string; referenceMembershipId: string },
-  cursor?: string | null,
-) {
+function listUrl(filter: CustomerListFilters, cursor?: string | null) {
   const params = new URLSearchParams({ limit: '20', include: 'coverage' });
   if (filter.search) params.set('search', filter.search);
   if (filter.type !== 'ALL') params.set('type', filter.type);
   if (filter.referenceMembershipId)
     params.set('referenceMembershipId', filter.referenceMembershipId);
   else if (filter.reference) params.set('reference', filter.reference);
+  if (filter.occupation)
+    params.set(
+      isListedOccupation(filter.occupation) ? 'occupation' : 'occupationSearch',
+      filter.occupation,
+    );
+  if (filter.age.min) params.set('ageMin', filter.age.min);
+  const ageMax = filter.age.mode === 'exact' ? filter.age.min : filter.age.max;
+  if (ageMax) params.set('ageMax', ageMax);
   if (cursor) params.set('cursor', cursor);
   return `/api/customers?${params}`;
 }
@@ -57,15 +80,29 @@ export default function CustomerListPage() {
   const [referenceMembershipId, setReferenceMembershipId] = useState(
     saved?.referenceMembershipId ?? '',
   );
+  const [occupation, setOccupation] = useState(saved?.occupation ?? '');
+  const [age, setAge] = useState(saved?.age ?? defaultFilter.age);
   const [filter, setFilter] = useState(saved?.filter ?? defaultFilter);
   const searchInput = useRef<HTMLInputElement>(null);
-  const [referenceReset, setReferenceReset] = useState(0);
+  const [filtersReset, setFiltersReset] = useState(0);
   const [identityOpen, setIdentityOpen] = useState(false);
   const identityTrigger = useRef<HTMLButtonElement>(null);
   const requested = useMemo(
-    () => ({ search: search.trim(), type, reference: reference.trim(), referenceMembershipId }),
-    [reference, referenceMembershipId, search, type],
+    () => ({
+      search: search.trim(),
+      type,
+      reference: reference.trim(),
+      referenceMembershipId,
+      occupation: occupation.trim(),
+      age,
+    }),
+    [age, occupation, reference, referenceMembershipId, search, type],
   );
+  const ageError = [age.min, age.max].some((value) => value && !/^\d{1,4}$/.test(value))
+    ? 'Yaşı sıfır veya pozitif tam sayı olarak girin.'
+    : age.min && age.max && Number(age.min) > Number(age.max)
+      ? 'En küçük yaş en büyük yaştan fazla olamaz.'
+      : '';
   const [cursors, setCursors] = useState<Array<string | null>>(saved?.cursors ?? [null]);
   const pending = listUrl(requested) !== listUrl(filter);
   const applyFilter = useCallback((next: typeof defaultFilter) => {
@@ -73,10 +110,10 @@ export default function CustomerListPage() {
     setFilter(next);
   }, []);
   useEffect(() => {
-    if (!pending) return;
+    if (!pending || ageError) return;
     const timer = setTimeout(() => applyFilter(requested), 300);
     return () => clearTimeout(timer);
-  }, [applyFilter, pending, requested]);
+  }, [ageError, applyFilter, pending, requested]);
   useEffect(() => {
     if (memory)
       memory.current = {
@@ -84,14 +121,16 @@ export default function CustomerListPage() {
         type,
         reference,
         referenceMembershipId,
+        occupation,
+        age,
         filter,
         cursors,
       };
-  }, [memory, search, type, reference, referenceMembershipId, filter, cursors]);
+  }, [memory, search, type, reference, referenceMembershipId, occupation, age, filter, cursors]);
   const url = listUrl(filter, cursors.at(-1));
-  const resource = useCustomerResource(pending ? null : url, customerListReadSchema);
+  const resource = useCustomerResource(pending && !ageError ? null : url, customerListReadSchema);
   const { data, error, reload } = resource;
-  const loading = pending || resource.loading;
+  const loading = (pending && !ageError) || resource.loading;
   const { page, tableRegion, advanced, listPositionKey, rememberPosition } = useListReturn(
     !!data,
     url,
@@ -103,12 +142,18 @@ export default function CustomerListPage() {
       type,
       reference,
       referenceMembershipId,
+      occupation,
+      age,
       filter,
       cursors,
     });
     if (memory.entries.size > 10) memory.entries.delete(memory.entries.keys().next().value!);
   }
-  const activeFilterCount = Number(type !== 'ALL') + Number(!!(reference || referenceMembershipId));
+  const activeFilterCount =
+    Number(type !== 'ALL') +
+    Number(!!(reference || referenceMembershipId)) +
+    Number(!!occupation.trim()) +
+    Number(!!(age.min || age.max));
   return (
     <div className="customer-modern customer-list-page" ref={page}>
       <PageHeader
@@ -128,6 +173,7 @@ export default function CustomerListPage() {
             className="customer-list-toolbar"
             onSubmit={(event) => {
               event.preventDefault();
+              if (ageError) return;
               if (pending) applyFilter(requested);
               else if (cursors.length > 1) setCursors([null]);
               else reload();
@@ -179,7 +225,7 @@ export default function CustomerListPage() {
                     </select>
                   </div>
                   <CustomerReferenceField
-                    key={referenceReset}
+                    key={'reference-' + filtersReset}
                     filtering
                     membershipId={referenceMembershipId}
                     name={reference}
@@ -188,6 +234,64 @@ export default function CustomerListPage() {
                       setReference(name);
                     }}
                   />
+                  <CustomerOccupationField
+                    key={'occupation-' + filtersReset}
+                    filtering
+                    value={occupation}
+                    onChange={setOccupation}
+                  />
+                  <div>
+                    <label htmlFor="customer-age-mode">Yaş</label>
+                    <select
+                      id="customer-age-mode"
+                      value={age.mode}
+                      onChange={(event) => {
+                        const mode = event.target.value;
+                        const group = ageGroups.find(([min]) => min === mode);
+                        setAge({ mode, min: group?.[0] ?? '', max: group?.[1] ?? '' });
+                      }}
+                    >
+                      <option value="">Tüm yaşlar</option>
+                      {ageGroups.map(([min, max]) => (
+                        <option key={min} value={min}>
+                          {max ? `${min}–${max}` : `${min}+`}
+                        </option>
+                      ))}
+                      <option value="exact">Tam yaş</option>
+                      <option value="range">Özel yaş aralığı</option>
+                    </select>
+                    {(age.mode === 'exact' || age.mode === 'range') && (
+                      <div className="customer-age-bounds">
+                        <label>
+                          {age.mode === 'exact' ? 'Tam yaş' : 'En küçük yaş'}
+                          <Input
+                            type="number"
+                            inputMode="numeric"
+                            min={0}
+                            max={MAX_CUSTOMER_AGE_FILTER}
+                            value={age.min}
+                            aria-invalid={!!ageError}
+                            onChange={(event) => setAge({ ...age, min: event.target.value })}
+                          />
+                        </label>
+                        {age.mode === 'range' && (
+                          <label>
+                            En büyük yaş
+                            <Input
+                              type="number"
+                              inputMode="numeric"
+                              min={0}
+                              max={MAX_CUSTOMER_AGE_FILTER}
+                              value={age.max}
+                              aria-invalid={!!ageError}
+                              onChange={(event) => setAge({ ...age, max: event.target.value })}
+                            />
+                          </label>
+                        )}
+                      </div>
+                    )}
+                    {ageError && <p role="alert">{ageError}</p>}
+                  </div>
                 </div>
               </details>
               <div className="customer-list-filter-actions">
@@ -209,7 +313,7 @@ export default function CustomerListPage() {
                 </Button>
               </div>
             </div>
-            {(search || type !== 'ALL' || reference || referenceMembershipId) && (
+            {(search || activeFilterCount > 0 || age.mode) && (
               <Button
                 type="button"
                 variant="ghost"
@@ -220,7 +324,9 @@ export default function CustomerListPage() {
                   setType('ALL');
                   setReference('');
                   setReferenceMembershipId('');
-                  setReferenceReset((value) => value + 1);
+                  setOccupation('');
+                  setAge(defaultFilter.age);
+                  setFiltersReset((value) => value + 1);
                   applyFilter(defaultFilter);
                   searchInput.current?.focus();
                 }}
@@ -270,7 +376,7 @@ export default function CustomerListPage() {
               <Users aria-hidden="true" />
               <h2>Müşteri bulunamadı</h2>
               <p>
-                Arama ve tür seçimini değiştirebilir veya yetkiniz varsa yeni müşteri
+                Arama ve filtreleri değiştirebilir veya yetkiniz varsa yeni müşteri
                 oluşturabilirsiniz.
               </p>
             </div>

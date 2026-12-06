@@ -1,6 +1,12 @@
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import { API_PREFIX } from '../../shared/constants';
+import {
+  RENEWAL_ANALYSIS_API,
+  renewalAnalysisQuery,
+  recoveryFollowupSchema,
+  recoveryFollowupRestoreSchema,
+} from '../../shared/renewal-analysis';
 import { parseLocalSessionConfig } from '../auth/session';
 import { SessionVerificationError } from '../auth/errors';
 import { createApplicationIdentityResolver, IdentityResolutionError } from '../auth/identity';
@@ -50,6 +56,16 @@ import {
 } from './engagement';
 import { correctWonPolicyPremium, correctWonPolicyPremiumSchema } from './won-premium-correction';
 import { renewalBrowseQuery, browseRenewals, readRenewal } from './browsing';
+import {
+  planRecoveryFollowup,
+  readRecoveryFollowup,
+  readRenewalAnalysis,
+  restoreRecoveryFollowup,
+} from './analysis';
+import { GeneralTaskError } from '../tasks/general-commands';
+import { SalesError } from '../sales/service';
+import { readCommandJson } from '../security/command-json';
+import { AuthHttpError } from '../auth/routes';
 import { readRenewalConversation, readRenewalTaskContext } from './conversation';
 import {
   TaskForbiddenError,
@@ -65,7 +81,7 @@ export function registerRenewalCommandRoutes(
 ): void {
   const fail = (
     c: Context<RenewalRouteEnv>,
-    status: 400 | 401 | 403 | 404 | 409 | 500 | 503,
+    status: 400 | 401 | 403 | 404 | 409 | 413 | 415 | 500 | 503,
     code: string,
     message: string,
   ) => {
@@ -1082,6 +1098,95 @@ export function registerRenewalCommandRoutes(
       return fail(c, 500, 'INTERNAL_ERROR', 'Yenilemeler okunamadı.');
     }
   });
+  app.get(RENEWAL_ANALYSIS_API, async (c) => {
+    c.header('Cache-Control', 'private, no-store');
+    const authenticated = await authenticateAndResolve(c);
+    if ('error' in authenticated) return authenticated.error;
+    const params = new URL(c.req.url).searchParams;
+    const parsed = renewalAnalysisQuery.safeParse(Object.fromEntries(params));
+    if (!parsed.success || params.size !== new Set(params.keys()).size)
+      return fail(c, 400, 'VALIDATION_ERROR', 'Analiz filtrelerini kontrol edin.');
+    try {
+      return c.json({
+        success: true,
+        data: await readRenewalAnalysis(authenticated.context, c.env.DB, parsed.data),
+      });
+    } catch (error) {
+      if (error instanceof RenewalCommandError)
+        return fail(c, error.status, error.code, 'Yenileme Analizi okunamadı.');
+      return fail(c, 500, 'INTERNAL_ERROR', 'Yenileme Analizi okunamadı.');
+    }
+  });
+  app.get(`${RENEWAL_ANALYSIS_API}/followups/:id`, async (c) => {
+    c.header('Cache-Control', 'private, no-store');
+    const authenticated = await authenticateAndResolve(c);
+    if ('error' in authenticated) return authenticated.error;
+    const id = z.uuid().safeParse(c.req.param('id'));
+    if (!id.success) return fail(c, 400, 'INVALID_OPERATION', 'Takip kaydı doğrulanamadı.');
+    try {
+      const data = await readRecoveryFollowup(authenticated.context, c.env.DB, id.data);
+      return c.json({ success: true, data });
+    } catch (error) {
+      if (error instanceof RenewalCommandError || error instanceof GeneralTaskError)
+        return fail(c, error.status, error.code, 'Takip kaydı doğrulanamadı.');
+      return fail(c, 500, 'INTERNAL_ERROR', 'Takip kaydı doğrulanamadı.');
+    }
+  });
+  for (const restore of [false, true])
+    app.post(`${RENEWAL_ANALYSIS_API}/followups${restore ? '/restore' : ''}`, async (c) => {
+      c.header('Cache-Control', 'private, no-store');
+      const authenticated = await authenticateAndResolve(c);
+      if ('error' in authenticated) return authenticated.error;
+      try {
+        const csrf = await verifyCsrfMutationGuard(c.req.raw, {
+          authenticatedSubject: authenticated.principal.subject,
+          secret: parseCsrfConfig(c.env).CSRF_SECRET,
+        });
+        if (!csrf.allowed)
+          return fail(c, 403, 'FORBIDDEN', 'Takip işlemi için oturum doğrulanamadı.');
+        const key = c.req.header('Idempotency-Key');
+        if (!key || !/^[A-Za-z0-9_.:-]{1,128}$/.test(key))
+          return fail(c, 400, 'INVALID_IDEMPOTENCY_KEY', 'Takip isteği doğrulanamadı.');
+        const raw = await readCommandJson(c.req.raw, 8 * 1024);
+        if (restore) {
+          const input = recoveryFollowupRestoreSchema.safeParse(raw);
+          if (!input.success)
+            return fail(c, 400, 'VALIDATION_ERROR', 'Takip bilgilerini kontrol edin.');
+          const result = await restoreRecoveryFollowup(
+            authenticated.context,
+            c.env.DB,
+            input.data,
+            key,
+          );
+          return c.json({ success: true, ...result }, 200);
+        }
+        const input = recoveryFollowupSchema.safeParse(raw);
+        if (!input.success)
+          return fail(c, 400, 'VALIDATION_ERROR', 'Takip bilgilerini kontrol edin.');
+        const result = await planRecoveryFollowup(authenticated.context, c.env.DB, input.data, key);
+        return c.json({ success: true, ...result }, 201);
+      } catch (error) {
+        if (
+          error instanceof AuthHttpError &&
+          (error.status === 400 || error.status === 413 || error.status === 415)
+        )
+          return fail(c, error.status, error.code, error.message);
+        if (
+          error instanceof RenewalCommandError ||
+          error instanceof SalesError ||
+          error instanceof GeneralTaskError
+        ) {
+          const message =
+            error.status === 409
+              ? 'Takip durumu değişti. Güncel listeyi kontrol edin.'
+              : error.status === 403
+                ? 'Bu müşteri için takip işlemi yetkiniz yok.'
+                : 'Takip kaydedilemedi.';
+          return fail(c, error.status, error.code, message);
+        }
+        return fail(c, 500, 'INTERNAL_ERROR', 'Takip kaydı doğrulanamadı.');
+      }
+    });
   app.get(`${API_PREFIX}/renewals/:id/cycle-context`, async (c) => {
     c.header('Cache-Control', 'private, no-store');
     const auth = await authenticateAndResolve(c);

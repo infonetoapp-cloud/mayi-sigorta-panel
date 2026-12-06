@@ -77,7 +77,7 @@ try {
   await page.getByLabel('E-posta', { exact: true }).fill(user.email);
   await page.getByLabel('Şifre', { exact: true }).fill(passwords[index]);
   await button('Giriş Yap').click();
-  await page.getByRole('heading', { name: 'Genel Bakış', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Yenilemeler', exact: true }).waitFor();
   let firstId;
   for (const [i, value] of ['12500,50', '12500.50', '12.500,50'].entries()) {
     stage = 'policy-create-' + i;

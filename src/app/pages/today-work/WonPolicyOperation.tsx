@@ -26,6 +26,9 @@ import {
 } from './won-price-options';
 interface Props {
   mode?: 'LINK_POLICY' | 'CREATE_POLICY';
+  autoStart?: boolean;
+  completedFollowup?: boolean;
+  onDismiss?: () => void;
   task: TodayTaskDto;
   read: (signal: AbortSignal) => Promise<TaskReadback>;
   canOperate: () => boolean;
@@ -44,6 +47,7 @@ interface SelectedQuote {
 }
 interface Attempt {
   readonly target: TodayTaskDto;
+  readonly completedFollowup?: boolean;
   readonly policy: PolicyDetailDto | null;
   readonly create?: CreateReview;
   readonly quote: SelectedQuote | null;
@@ -56,6 +60,7 @@ interface Attempt {
 interface WonResult {
   renewalId: string;
   primaryTaskId: string;
+  previousCompletedTaskId?: string;
   previousState: string;
   state: string;
   renewalVersion: number;
@@ -198,11 +203,16 @@ function proof(value: unknown, a: Attempt): value is WonResult {
   const source = a.price?.source;
   return (
     r.renewalId === t.renewalId &&
-    r.primaryTaskId === t.taskId &&
+    (a.completedFollowup
+      ? r.previousCompletedTaskId === t.taskId &&
+        typeof r.primaryTaskId === 'string' &&
+        r.primaryTaskId.length > 0 &&
+        r.primaryTaskId !== t.taskId
+      : r.primaryTaskId === t.taskId) &&
     r.previousState === t.renewalState &&
     r.state === 'WON' &&
     r.renewalVersion === t.renewalVersion + 1 &&
-    r.taskVersion === t.taskVersion + 1 &&
+    r.taskVersion === (a.completedFollowup ? 1 : t.taskVersion + 1) &&
     canonical(r.closedAt) &&
     (a.create ? r.createdPolicyId === p.id : r.createdPolicyId === null) &&
     r.acceptedQuoteVersionId === (a.quote?.version.id ?? null) &&
@@ -425,6 +435,14 @@ export function WonPolicyOperation(props: Props) {
       }
     });
   }
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!props.autoStart) autoStarted.current = false;
+    if (props.autoStart && !autoStarted.current && !props.blocked() && props.canOperate()) {
+      autoStarted.current = true;
+      void start();
+    }
+  });
   async function select(id: string) {
     if (!target || !original || lock.current || pending || accepted || conflict) return;
     setPolicy(null);
@@ -797,6 +815,7 @@ export function WonPolicyOperation(props: Props) {
     setLastCreate(null);
     setCreateComparison(null);
     setFormBusy(false);
+    props.onDismiss?.();
   }
   function policyDifferences(selected: PolicyDetailDto) {
     if (price)
@@ -876,20 +895,21 @@ export function WonPolicyOperation(props: Props) {
             id={editorId}
             title="Yenilemeden yeni poliçe oluştur"
             titleRef={heading}
-            back="Yenileme sonucuna dön"
+            back={props.onDismiss ? 'Görüşmelere dön' : 'Yenileme sonucuna dön'}
             onBack={reset}
             locked={unresolved}
             context={
               <p>
                 {masked
                   ? 'Kayıt ayrıntıları gizlendi.'
-                  : [target.customerDisplayName, target.policyNumber].filter(Boolean).join(' · ')}
+                  : `${target.customerDisplayName} · Yenilenen poliçe ${target.policyNumber ?? ''}`}
               </p>
             }
           >
             <section aria-label="WON yeni poliçe oluşturma" className="today-outcome-form">
               <WonCreatePolicyForm
                 task={target}
+                sourcePolicyId={props.autoStart ? (target.policyId ?? undefined) : undefined}
                 masked={masked}
                 disabled={busy || !!pending || !!accepted || conflict}
                 onBusy={setFormBusy}
@@ -908,6 +928,7 @@ export function WonPolicyOperation(props: Props) {
                   setLastCreate(structuredClone(review));
                   void transmit({
                     target: structuredClone(target),
+                    completedFollowup: props.completedFollowup,
                     policy: null,
                     create: structuredClone(review),
                     quote: review.quote ? structuredClone(review.quote) : null,
@@ -919,6 +940,7 @@ export function WonPolicyOperation(props: Props) {
                       expectedPrimaryTaskId: target.taskId,
                       expectedRenewalVersion: target.renewalVersion,
                       expectedTaskVersion: target.taskVersion,
+                      ...(props.completedFollowup ? { completedFollowup: true } : {}),
                       result: { kind: 'CREATE_POLICY', policy: review.policy },
                       ...(review.quote ? { acceptedQuoteVersionId: review.quote.version.id } : {}),
                       ...(review.price ? { acceptedPriceSource: review.price.source } : {}),

@@ -1,27 +1,39 @@
 import { ArrowRight, PanelRightOpen, Search } from 'lucide-react';
-import { useRef, useState, type FormEvent, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { CustomerEditDialog } from '../../components/CustomerEditDialog';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { useTaskQueue } from './use-task-queue';
-import { workUrl } from './work-navigation';
+import { useWorkNavigation, workUrl } from './work-navigation';
 import { workActionHref, workActionLabel, WorkStatus } from './work-presentation';
 
 function FollowupQueue({ owner }: { owner: boolean }) {
-  const queue = useTaskQueue(owner);
   const location = useLocation();
-  const [search, setSearch] = useState('');
+  const positions = useWorkNavigation()?.followupPanels;
+  const restoreKey: unknown = location.state?.followupQueueRestoreKey;
+  const [bookmark] = useState(() =>
+    positions?.get(typeof restoreKey === 'string' ? restoreKey : location.key),
+  );
+  const queue = useTaskQueue(
+    owner,
+    bookmark && {
+      queue: bookmark.queue,
+      pageUrls: bookmark.pageUrls,
+      appliedSearch: bookmark.appliedSearch,
+    },
+  );
+  const [search, setSearch] = useState(bookmark?.queueSearch ?? '');
+  const panel = useRef<HTMLDivElement>(null);
+  const restored = useRef(false);
   const items = queue.view === 'UNASSIGNED' ? queue.data?.unassignedItems : queue.data?.items;
   const hasMore = queue.view === 'UNASSIGNED' ? queue.data?.unassignedHasMore : queue.data?.hasMore;
   const previousKey: unknown = location.state?.listPositionKey;
   const message: unknown = location.state?.followupQueueMessage;
   const origin = {
     to: location.pathname + location.search,
-    positionKey:
-      location.state?.followupQueueOpen === true && typeof previousKey === 'string'
-        ? previousKey
-        : location.key,
+    positionKey: typeof previousKey === 'string' ? previousKey : location.key,
+    panelKey: location.key,
   };
   const formatter =
     queue.data &&
@@ -31,13 +43,51 @@ function FollowupQueue({ owner }: { owner: boolean }) {
       timeStyle: 'short',
     });
 
+  useEffect(() => {
+    if (!bookmark || restored.current || !queue.data || queue.loading || queue.failure) return;
+    const frame = requestAnimationFrame(() => {
+      const container = panel.current?.closest('.customer-edit-dialog-content');
+      if (container) container.scrollTop = bookmark.scrollTop;
+      const row = [
+        ...(panel.current?.querySelectorAll<HTMLAnchorElement>('[data-followup-task]') ?? []),
+      ].find((link) => link.dataset.followupTask === bookmark.taskId);
+      if (!row) return;
+      restored.current = true;
+      row.focus({ preventScroll: true });
+      row.scrollIntoView?.({ block: 'nearest' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [bookmark, queue.data, queue.failure, queue.loading]);
+
+  function rememberRow(event: MouseEvent<HTMLAnchorElement>, taskId: string) {
+    if (
+      !positions ||
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    )
+      return;
+    positions.set(location.key, {
+      taskId,
+      queue: queue.view,
+      pageUrls: queue.pageUrls(),
+      scrollTop: panel.current?.closest('.customer-edit-dialog-content')?.scrollTop ?? 0,
+      queueSearch: search,
+      appliedSearch: queue.searchTerm,
+    });
+    if (positions.size > 10) positions.delete(positions.keys().next().value!);
+  }
+
   function searchQueue(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     queue.search(search);
   }
 
   return (
-    <div className="followup-queue-panel">
+    <div className="followup-queue-panel" ref={panel}>
       {typeof message === 'string' && <p role="status">{message}</p>}
       <form role="search" aria-label="Takip araması" onSubmit={searchQueue}>
         <Input
@@ -90,7 +140,7 @@ function FollowupQueue({ owner }: { owner: boolean }) {
       )}
       {!queue.loading && !queue.failure && items?.length === 0 && <p>Açık takip bulunamadı.</p>}
       {!!items?.length && (
-        <ul className="overview-rows" role="list">
+        <ul className="followup-queue-rows" role="list">
           {items.map((task) => {
             const assignment = task.isUnassigned
               ? 'Sorumlu ata'
@@ -101,15 +151,17 @@ function FollowupQueue({ owner }: { owner: boolean }) {
             return (
               <li key={task.taskId}>
                 <Link
-                  className="overview-row"
+                  className="followup-queue-row"
+                  data-followup-task={task.taskId}
                   to={
                     assignRenewal
                       ? workUrl(task.taskId, 'WORK') + '&work=task'
                       : workActionHref(task)
                   }
-                  state={{ followupQueueOrigin: origin, fromOverview: location.pathname === '/' }}
+                  state={{ followupQueueOrigin: origin }}
+                  onClick={(event) => rememberRow(event, task.taskId)}
                 >
-                  <span className="overview-row-name">
+                  <span className="followup-queue-row-name">
                     <strong>{task.customerDisplayName}</strong>
                     <span>
                       {task.title}
@@ -118,11 +170,11 @@ function FollowupQueue({ owner }: { owner: boolean }) {
                         : ''}
                     </span>
                   </span>
-                  <span className="overview-row-time">
+                  <span className="followup-queue-row-time">
                     <WorkStatus bucket={task.bucket} />
                     <time dateTime={task.dueAt}>{formatter?.format(new Date(task.dueAt))}</time>
                   </span>
-                  <span className="overview-row-action">
+                  <span className="followup-queue-row-action">
                     {assignRenewal ? assignment : workActionLabel(task)}{' '}
                     <ArrowRight aria-hidden="true" size={16} />
                   </span>
@@ -143,18 +195,15 @@ function FollowupQueue({ owner }: { owner: boolean }) {
 
 export function FollowupQueueButton({
   owner,
-  label = 'Takip kuyruğu',
   onOpen,
 }: {
   owner: boolean;
-  label?: string;
   onOpen?: (event: MouseEvent<HTMLButtonElement>) => void;
 }) {
   const location = useLocation();
   const navigate = useNavigate();
   const opener = useRef<HTMLButtonElement>(null);
-  const [openedLocation, setOpenedLocation] = useState<string>();
-  const open = openedLocation === location.key || location.state?.followupQueueOpen === true;
+  const open = location.state?.followupQueueOpen === true;
   return (
     <>
       <Button
@@ -166,27 +215,33 @@ export function FollowupQueueButton({
         data-list-return-target="followup-queue"
         onClick={(event) => {
           onOpen?.(event);
-          setOpenedLocation(location.key);
+          void navigate(location.pathname + location.search, {
+            replace: true,
+            state: {
+              ...location.state,
+              listPositionKey: location.key,
+              followupQueueOpen: true,
+              followupQueueRestoreKey: undefined,
+            },
+          });
         }}
       >
-        <PanelRightOpen aria-hidden="true" /> {label}
+        <PanelRightOpen aria-hidden="true" /> Takip kuyruğu
       </Button>
       {open && (
         <CustomerEditDialog
           title="Takip kuyruğu"
           closeLabel="Takip kuyruğunu kapat"
           onDismiss={() => {
-            setOpenedLocation(undefined);
-            if (location.state?.followupQueueOpen === true) {
-              void navigate(location.pathname + location.search, {
-                replace: true,
-                state: {
-                  ...location.state,
-                  followupQueueOpen: false,
-                  followupQueueMessage: undefined,
-                },
-              });
-            }
+            void navigate(location.pathname + location.search, {
+              replace: true,
+              state: {
+                ...location.state,
+                followupQueueOpen: false,
+                followupQueueRestoreKey: undefined,
+                followupQueueMessage: undefined,
+              },
+            });
             requestAnimationFrame(() => opener.current?.focus({ preventScroll: true }));
           }}
         >

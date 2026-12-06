@@ -274,6 +274,39 @@ it('creates a nonannual policy, completes the GENERAL Task, and exactly replays 
     ),
   ).rejects.toThrow('OPERATIONAL_RECOVERY_INVALID');
 });
+it('issues an accepted offer with exactly one Mail Order installment', async () => {
+  await f.db
+    .prepare(
+      "INSERT INTO payment_methods(id,agency_id,code,name,supports_installments,max_installments) VALUES('issue-mail','agency-auth-test','CRM_MAIL_ORDER','Mail Order',1,9)",
+    )
+    .run();
+  const { s, acceptance } = await accepted();
+  const input = issueBody(s, acceptance, 'mail-single');
+  const invalid = await post(issue(s), {
+    ...input,
+    result: {
+      ...input.result,
+      policy: { ...input.result.policy, paymentMethodId: 'issue-mail', installmentCount: 10 },
+    },
+  });
+  expect(invalid.status).toBe(400);
+  const issued = await data<Issued>(
+    await post(issue(s), {
+      ...input,
+      result: {
+        ...input.result,
+        policy: { ...input.result.policy, paymentMethodId: 'issue-mail', installmentCount: 1 },
+      },
+    }),
+    201,
+  );
+  expect(await data(await get('/api/policies/' + issued.policyId))).toMatchObject({
+    paymentMethodId: 'issue-mail',
+    installmentCount: 1,
+    endDate: input.result.policy.endDate,
+  });
+});
+
 it('links an existing policy and requires a reason for a changed premium', async () => {
   const { s, acceptance } = await accepted();
   const p = await data<{ id: string; version: number }>(

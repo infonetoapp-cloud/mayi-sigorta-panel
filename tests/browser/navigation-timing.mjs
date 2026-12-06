@@ -32,10 +32,13 @@ const destinations = [
         .or(page.getByRole('heading', { name: 'Poliçe bulunamadı' })),
   },
   {
-    link: 'Bugünkü İşler',
-    path: '/today-work',
-    api: '/api/tasks/today',
-    visible: (page) => page.getByText('Geciken takipler', { exact: false }).first(),
+    link: 'Hasar Dosyaları',
+    path: '/claims',
+    api: '/api/claims',
+    visible: (page) =>
+      page
+        .getByRole('table', { name: 'Hasar dosyaları' })
+        .or(page.getByText('Bu filtrelerde hasar dosyası yok.')),
   },
 ];
 const passwords = Array.from({ length: 3 }, () => randomBytes(24).toString('hex'));
@@ -73,13 +76,9 @@ try {
   for (const target of destinations) {
     const samples = [];
     for (let i = 0; i < 6; i++) {
-      await nav.getByRole('link', { name: 'Genel Bakış', exact: true }).click();
-      await page.getByRole('heading', { name: 'Genel Bakış', exact: true }).waitFor();
-      const priorities = page.getByRole('region', { name: 'Öncelikli takipler' });
-      await priorities.waitFor();
-      await priorities
-        .getByText('Takipler yükleniyor…', { exact: true })
-        .waitFor({ state: 'hidden' });
+      await nav.getByRole('link', { name: 'Yenilemeler', exact: true }).click();
+      await page.getByRole('heading', { name: 'Yenilemeler', exact: true }).waitFor();
+      await page.getByText('Yenilemeler yükleniyor…', { exact: true }).waitFor({ state: 'hidden' });
       const api = page.waitForResponse(
         (response) => new URL(response.url()).pathname === target.api,
       );

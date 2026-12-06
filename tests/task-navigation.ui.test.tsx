@@ -246,9 +246,6 @@ it('keeps accepted-write readback GET-only when a restored Task disappears from 
       taskId: 'a',
       queue: 'WORK',
       pageUrls: [],
-      pageScroll: 0,
-      queueScroll: 0,
-      sections: {},
     }),
   );
   await waitFor(() => expect(view.result.current.restoredSelection?.id).toBe('a'));
@@ -542,9 +539,6 @@ it('resumes later bookmarked pages and the exact task after an earlier malformed
       taskId: 'c',
       queue: 'WORK',
       pageUrls: [first, next],
-      pageScroll: 0,
-      queueScroll: 0,
-      sections: {},
     }),
   );
   await waitFor(() => expect(hook.result.current.failure).toBeDefined());

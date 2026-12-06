@@ -1,8 +1,9 @@
 import { RenewalReopenForm } from './RenewalReopenForm';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { Link, useLocation, useParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { Building2, CalendarClock, CalendarDays } from 'lucide-react';
 import { BackLink } from '../../components/layout/BackLink';
+import { isRenewalAnalysisLocation } from '../../../shared/renewal-analysis';
 import { PageHeader } from '../../components/layout/PageContainer';
 import { useListReturn } from '../../components/layout/use-list-return';
 import { Button } from '../../components/ui/button';
@@ -21,7 +22,7 @@ import { RenewalQuotesSection, type QuoteRisk } from '../today-work/RenewalQuote
 import { RenewalInteractionsSection } from '../today-work/RenewalInteractionsSection';
 import { interactionTime, type InteractionRisk } from '../today-work/interaction-model';
 import { RenewalStatus } from './RenewalStatus';
-import { deadlinePresentation } from './renewal-deadline';
+import { deadlinePresentation, isEarlyForRenewal } from './renewal-deadline';
 import { RenewalDeadlineStatus } from './RenewalDeadlineStatus';
 import { renewalConversationFor, renewalDetailFor } from './renewal-browse-schemas';
 import { RenewalActionWorkspace } from './RenewalActionWorkspace';
@@ -31,7 +32,12 @@ import type { PriceRisk } from '../sales/SalesPricesSection';
 
 function initialRenewalSection(search: string) {
   const section = new URLSearchParams(search).get('section');
-  return section === 'communication' || section === 'followup' || section === 'outcomes'
+  return section === 'communication' ||
+    section === 'followup' ||
+    section === 'outcomes' ||
+    section === 'renew' ||
+    section === 'lost' ||
+    section === 'note'
     ? section
     : 'quotes';
 }
@@ -39,18 +45,26 @@ function initialRenewalSection(search: string) {
 function Detail({ id }: { id: string }) {
   const route = useLocation(),
     root = '/api/renewals/' + encodeURIComponent(id);
+  const navigate = useNavigate();
   const [selectedSection, setSection] = useState(() => initialRenewalSection(route.search)),
     [actionsVisited, setActionsVisited] = useState(
-      selectedSection === 'followup' || selectedSection === 'outcomes',
+      selectedSection === 'followup' ||
+        selectedSection === 'outcomes' ||
+        selectedSection === 'renew' ||
+        selectedSection === 'lost',
     ),
-    [communicationVisited, setCommunicationVisited] = useState(selectedSection === 'communication'),
+    [communicationVisited, setCommunicationVisited] = useState(
+      selectedSection === 'communication' || selectedSection === 'note',
+    ),
     [operationMessage, setOperationMessage] = useState(''),
     [actionRisk, setActionRisk] = useState<TaskOperationRisk>({ dirty: false, unresolved: false }),
     [quoteRisk, setQuoteRisk] = useState<QuoteRisk>({ dirty: false, unresolved: false }),
     [priceRisk, setPriceRisk] = useState<PriceRisk>({ dirty: false, unresolved: false }),
     [legacyVisited, setLegacyVisited] = useState(false),
     [interaction, setInteraction] = useState<InteractionRisk>('clean');
-  const enteredThroughConversation = useRef(selectedSection === 'communication').current;
+  const enteredThroughConversation = useRef(
+    selectedSection === 'communication' || selectedSection === 'note',
+  ).current;
   const decoder = useMemo(() => renewalDetailFor(id), [id]);
   const conversationDecoder = useMemo(() => renewalConversationFor(id), [id]);
   const detail = useCustomerResource(enteredThroughConversation ? null : root, decoder);
@@ -60,16 +74,27 @@ function Detail({ id }: { id: string }) {
   );
   const record = enteredThroughConversation ? conversation : detail;
   const item = enteredThroughConversation ? conversation.data?.renewal : detail.data;
+  const early = !!item && isEarlyForRenewal(item.renewalAvailableOn);
   const section =
-    item && !item.isOpen && (selectedSection === 'followup' || selectedSection === 'outcomes')
+    early && selectedSection === 'renew'
       ? 'quotes'
-      : selectedSection;
+      : item &&
+          !item.isOpen &&
+          (selectedSection === 'followup' ||
+            selectedSection === 'outcomes' ||
+            selectedSection === 'renew' ||
+            selectedSection === 'lost' ||
+            selectedSection === 'note')
+        ? 'quotes'
+        : selectedSection;
+  const communication = section === 'communication' || section === 'note';
+  const isOutcome = section === 'outcomes' || section === 'renew' || section === 'lost';
   const separateCoverage = useCustomerCoverage(
     enteredThroughConversation ? null : (item?.customer.id ?? null),
     'all',
   );
   const coverage =
-    enteredThroughConversation || section === 'communication'
+    enteredThroughConversation || communication
       ? {
           data: conversation.data?.branches,
           loading: conversation.loading,
@@ -122,7 +147,8 @@ function Detail({ id }: { id: string }) {
       actionRisk.unresolved;
   const back: unknown = route.state?.renewalList,
     returnTo =
-      typeof back === 'string' && (back === '/renewals' || back.startsWith('/renewals?'))
+      typeof back === 'string' &&
+      (back === '/renewals' || back.startsWith('/renewals?') || isRenewalAnalysisLocation(back))
         ? back
         : '/renewals';
   const deadline = item?.isOpen ? deadlinePresentation(item.policy.endDate) : undefined;
@@ -132,6 +158,11 @@ function Detail({ id }: { id: string }) {
   const listKey: unknown = route.state?.listPositionKey;
   const listState =
     returnTo === back && typeof listKey === 'string' ? { listPositionKey: listKey } : undefined;
+  const returnAfter = (message: string) => {
+    if (!listState) return false;
+    void navigate(returnTo, { replace: true, state: { ...listState, renewalNotice: message } });
+    return true;
+  };
   return (
     <div
       ref={page}
@@ -154,7 +185,9 @@ function Detail({ id }: { id: string }) {
           ? 'Müşterinin poliçelerine dön'
           : historyReturn
             ? 'Müşteri geçmişine dön'
-            : 'Yenilemelere dön'}
+            : isRenewalAnalysisLocation(returnTo)
+              ? 'Analize dön'
+              : 'Yenilemelere dön'}
       </BackLink>
       {record.loading && <p role="status">Yenileme yükleniyor…</p>}
       {record.error && (
@@ -172,6 +205,55 @@ function Detail({ id }: { id: string }) {
           <PageHeader
             title={item.customer.displayName}
             description={item.policy.branchName + ' yenilemesi · ' + item.policy.number}
+            action={
+              !item.parentArchived && (
+                <div className="renewal-quick-actions">
+                  {item.isOpen && (
+                    <>
+                      <Button
+                        disabled={early || dirty || unresolved}
+                        onClick={() => {
+                          setActionsVisited(true);
+                          setSection('renew');
+                        }}
+                      >
+                        Poliçeyi yenile
+                      </Button>
+                      <Button
+                        variant="outline"
+                        disabled={dirty || unresolved}
+                        onClick={() => {
+                          setActionsVisited(true);
+                          setSection('lost');
+                        }}
+                      >
+                        Yenilenmedi olarak kaydet
+                      </Button>
+                    </>
+                  )}
+                  <Button asChild variant={item.isOpen && !early ? 'outline' : 'default'}>
+                    <Link
+                      to={'/policies/new?customerId=' + encodeURIComponent(item.customer.id)}
+                      state={{
+                        renewalOrigin: {
+                          customerId: item.customer.id,
+                          to: sourceUrl,
+                          state: { ...route.state, renewalDetailsPositionKey: listPositionKey },
+                        },
+                      }}
+                      data-list-return-target={id + ':new-policy'}
+                      aria-disabled={unresolved || undefined}
+                      onClick={(event) => {
+                        if (unresolved) event.preventDefault();
+                        else rememberPosition(event);
+                      }}
+                    >
+                      Poliçe ekle
+                    </Link>
+                  </Button>
+                </div>
+              )
+            }
             status={
               deadline ? (
                 <RenewalDeadlineStatus {...deadline} prominent />
@@ -180,6 +262,11 @@ function Detail({ id }: { id: string }) {
               )
             }
           />
+          {early && item.isOpen && (
+            <p className="renewal-window-message">
+              Bu poliçe için yenileme {storedPolicyDate(item.renewalAvailableOn!)} tarihinde açılır.
+            </p>
+          )}
           <div className="renewal-record-card">
             <dl className="customer-info-grid renewal-record-facts renewal-key-facts">
               <div>
@@ -291,7 +378,13 @@ function Detail({ id }: { id: string }) {
             </details>
           </div>
           {!item.isOpen && (
-            <p>Bu yenileme işlem için kapalıdır. Kayıtlı bilgileri inceleyebilirsiniz.</p>
+            <p className="renewal-record-card">
+              {item.state === 'WON'
+                ? 'Bu dönem için yeni poliçe kaydedildi. Sonraki dönem işlemleri yeni poliçe üzerinden yürür.'
+                : item.state === 'LOST'
+                  ? 'Bu dönem yenilenmedi olarak kapandı. Müşteri sonradan kararını değiştirirse bu yenilemeyi yeniden açabilirsiniz.'
+                  : 'Bu yenileme işlem için kapalıdır. Kayıtlı bilgileri inceleyebilirsiniz.'}
+            </p>
           )}
           {item.parentArchived || item.policy.status !== 'ACTIVE' ? (
             <div>
@@ -313,7 +406,7 @@ function Detail({ id }: { id: string }) {
               <div className="renewal-section-switch" role="group" aria-label="Yenileme bölümü">
                 <Button
                   variant="ghost"
-                  aria-pressed={section === 'communication'}
+                  aria-pressed={communication}
                   onClick={() => {
                     if (communicationVisited && section !== 'communication')
                       conversation.revalidate();
@@ -342,16 +435,6 @@ function Detail({ id }: { id: string }) {
                     >
                       Takip
                     </Button>
-                    <Button
-                      variant="ghost"
-                      aria-pressed={section === 'outcomes'}
-                      onClick={() => {
-                        setActionsVisited(true);
-                        setSection('outcomes');
-                      }}
-                    >
-                      Yenileme sonucu
-                    </Button>
                   </>
                 )}
               </div>
@@ -379,6 +462,7 @@ function Detail({ id }: { id: string }) {
                   renewalId={id}
                   customerId={item.customer.id}
                   active={section === 'quotes'}
+                  multiCompany
                   canOperate={() =>
                     item.isOpen &&
                     !risk.current.quote.dirty &&
@@ -424,7 +508,7 @@ function Detail({ id }: { id: string }) {
                   )}
                 </details>
               </div>
-              <div hidden={section !== 'communication'}>
+              <div hidden={!communication}>
                 <fieldset
                   className="renewal-operation-boundary"
                   disabled={
@@ -445,6 +529,12 @@ function Detail({ id }: { id: string }) {
                       recordName={`${item.customer.displayName} · ${item.policy.number}`}
                       readOnly={!item.isOpen}
                       initialHistory={conversation.data?.history ?? null}
+                      quickNote={section === 'note'}
+                      onQuickDone={(message) => {
+                        if (message && returnAfter(message)) return;
+                        if (message) setOperationMessage(message);
+                        setSection('communication');
+                      }}
                       followupTask={
                         followupTask && !followupTask.needsReassignment ? followupTask : undefined
                       }
@@ -455,10 +545,18 @@ function Detail({ id }: { id: string }) {
                 </fieldset>
               </div>
               {actionsVisited && item.isOpen && (
-                <div hidden={section !== 'outcomes' && section !== 'followup'}>
+                <div hidden={!isOutcome && section !== 'followup'}>
                   <RenewalActionWorkspace
                     renewalId={id}
                     showFollowup={section === 'followup'}
+                    directAction={
+                      section === 'renew' ? 'renew' : section === 'lost' ? 'lost' : undefined
+                    }
+                    lossCycleFrom={item.policy.endDate}
+                    onDismissRenewal={() => {
+                      setCommunicationVisited(true);
+                      setSection('communication');
+                    }}
                     onRisk={onActionRisk}
                     canOperate={() =>
                       item.isOpen &&
@@ -469,6 +567,7 @@ function Detail({ id }: { id: string }) {
                       risk.current.interaction === 'clean'
                     }
                     onApplied={(message) => {
+                      if (isOutcome && returnAfter(message)) return;
                       setOperationMessage(message);
                       if (section !== 'followup') setSection('quotes');
                       record.revalidate();

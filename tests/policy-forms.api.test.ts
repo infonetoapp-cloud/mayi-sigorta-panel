@@ -235,6 +235,66 @@ it('keeps create exact replay and renewal initialization idempotent without crea
       .first<{ n: number }>())!.n,
   ).toBe(1);
 });
+it('keeps the policy visible and its receipt successful if the renewal insert fails', async () => {
+  const date = (delta: number) =>
+    new Date(Date.now() + delta * 86400000).toISOString().slice(0, 10);
+  const body = {
+    ...base,
+    customerId: individual.id,
+    policyNumber: 'FORM-RENEWAL-PENDING',
+    startDate: date(-360),
+    endDate: date(5),
+  };
+  const key = crypto.randomUUID();
+  await f.db
+    .prepare(
+      `CREATE TRIGGER reject_probe_renewal BEFORE INSERT ON renewal_opportunities
+      WHEN EXISTS (SELECT 1 FROM policies WHERE id=NEW.expiring_policy_id
+        AND policy_number='FORM-RENEWAL-PENDING')
+      BEGIN SELECT RAISE(ABORT,'RENEWAL_PROBE_FAILURE'); END`,
+    )
+    .run();
+  let policyId: string;
+  try {
+    const created = await send('/api/policies', 'POST', body, ahmet, key);
+    expect(created.status).toBe(201);
+    const response = (await created.json()) as { data: PolicyDto; renewalPending?: boolean };
+    expect(response.renewalPending).toBe(true);
+    policyId = response.data.id;
+    const list = await data<{ items: PolicyDto[] }>(
+      await f.request(
+        `/api/policies?customerId=${individual.id}&sort=created_at_desc&includeLabels=true`,
+        'GET',
+        ahmet,
+      ),
+    );
+    expect(list.items[0]?.id).toBe(policyId);
+    expect(
+      (
+        await f.db
+          .prepare('SELECT count(*) AS count FROM renewal_opportunities WHERE expiring_policy_id=?')
+          .bind(policyId)
+          .first<{ count: number }>()
+      )?.count,
+    ).toBe(0);
+  } finally {
+    await f.db.prepare('DROP TRIGGER reject_probe_renewal').run();
+  }
+  const replay = await send('/api/policies', 'POST', body, ahmet, key);
+  expect(replay.status).toBe(201);
+  await expect(replay.json()).resolves.toMatchObject({
+    replayed: true,
+    data: { id: policyId },
+  });
+  expect(
+    (
+      await f.db
+        .prepare('SELECT count(*) AS count FROM renewal_opportunities WHERE expiring_policy_id=?')
+        .bind(policyId)
+        .first<{ count: number }>()
+    )?.count,
+  ).toBe(1);
+});
 it('edits only requested fields, preserves association, rejects stale CAS and safely replays PATCH', async () => {
   const path = '/api/policies/' + policy.id,
     key = crypto.randomUUID(),

@@ -64,7 +64,7 @@ export function CustomerReferenceField({
       <select
         id={id}
         name="referenceMembershipId"
-        value={manual ? 'manual' : membershipId}
+        value={!filtering && manual ? 'manual' : membershipId}
         onFocus={() => {
           if (!loaded) void load();
         }}
@@ -85,23 +85,25 @@ export function CustomerReferenceField({
             {person.displayName}
           </option>
         ))}
-        <option value="manual">{filtering ? 'İsme göre ara…' : 'Elle isim gir…'}</option>
+        {!filtering && <option value="manual">Elle isim gir…</option>}
       </select>
-      {manual && (
+      {(filtering || manual) && (
         <>
-          <label htmlFor={id + '-name'}>Referans kişinin adı soyadı</label>
+          <label htmlFor={id + '-name'}>
+            {filtering ? 'Referans adıyla ara' : 'Referans kişinin adı soyadı'}
+          </label>
           <input
             id={id + '-name'}
             name="referenceName"
             maxLength={120}
-            value={name}
+            value={filtering && membershipId ? '' : name}
             onChange={(event) => onChange('', event.target.value)}
           />
         </>
       )}
       <small id={id + '-help'}>
         {filtering
-          ? 'Listede yoksa “İsme göre ara”yı seçin.'
+          ? 'Çalışan seçin veya referansın adını yazın.'
           : 'Çalışan seçebilir veya listede olmayan birini elle girebilirsiniz.'}
       </small>
       {busy && <span role="status">Çalışanlar yükleniyor…</span>}

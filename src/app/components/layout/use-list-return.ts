@@ -9,12 +9,14 @@ export function useListReturn(
   requestIdentity?: string,
   returnTarget?: string,
   returnPositionKey?: string,
+  keepRowOnChange = false,
 ) {
   const location = useLocation();
   const positions = useWorkNavigation()?.listPositions;
   const listUrl = location.pathname + location.search;
   const identity = requestIdentity ?? listUrl;
   const from: unknown = returnPositionKey ?? location.state?.listPositionKey;
+  const queuePanelOpen = location.state?.followupQueueOpen === true;
   const position =
     positions?.get(location.key) ?? (typeof from === 'string' ? positions?.get(from) : undefined);
   const restored = useRef<string>(undefined);
@@ -29,14 +31,28 @@ export function useListReturn(
       restored.current = location.key;
       if (advanced.current && saved) advanced.current.open = saved.advancedOpen;
       const region = tableRegion.current;
-      const record = Array.from(
+      const records = Array.from(
         (page.current ?? region)?.querySelectorAll<HTMLElement>('[data-list-return-target]') ?? [],
-      ).find((element) => element.dataset.listReturnTarget === target);
+      );
+      const record =
+        records.find(
+          (element) =>
+            element.dataset.listReturnTarget === target &&
+            (!keepRowOnChange || !element.closest('details:not([open])')),
+        ) ??
+        saved?.alternatives
+          ?.map((candidate) =>
+            records.find((element) => element.dataset.listReturnTarget === candidate),
+          )
+          .find(Boolean);
       if (!record) {
-        page.current?.querySelector<HTMLElement>('[data-page-title]')?.focus();
+        page.current
+          ?.querySelector<HTMLElement>('[data-page-title]')
+          ?.focus({ preventScroll: keepRowOnChange });
+        if (keepRowOnChange && saved) scrollWorkspace(saved.pageScroll);
         return;
       }
-      record.focus({ preventScroll: true });
+      if (!queuePanelOpen) record.focus({ preventScroll: true });
       if (saved) {
         if (region) {
           region.scrollLeft = saved.tableScroll;
@@ -57,8 +73,8 @@ export function useListReturn(
         record.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     });
     return () => cancelAnimationFrame(frame);
-  }, [identity, location.key, position, ready, returnTarget]);
-  function rememberPosition(event: MouseEvent<HTMLElement>) {
+  }, [identity, keepRowOnChange, location.key, position, queuePanelOpen, ready, returnTarget]);
+  function rememberPosition(event: MouseEvent<HTMLElement>, anchor = event.currentTarget) {
     const target = event.currentTarget.dataset.listReturnTarget;
     if (
       !target ||
@@ -71,11 +87,20 @@ export function useListReturn(
       event.shiftKey
     )
       return false;
+    const row = keepRowOnChange ? anchor.closest('tr') : null;
+    const alternatives = [row, row?.nextElementSibling, row?.previousElementSibling].flatMap(
+      (item) => {
+        const neighbor = item?.querySelector<HTMLElement>('th [data-list-return-target]')?.dataset
+          .listReturnTarget;
+        return neighbor ? [neighbor] : [];
+      },
+    );
     positions.set(location.key, {
       url: identity,
       target,
+      alternatives,
       pageScroll: workspaceScrollTop(),
-      rowTop: event.currentTarget.getBoundingClientRect().top,
+      rowTop: anchor.getBoundingClientRect().top,
       tableScroll: tableRegion.current?.scrollLeft ?? 0,
       tableScrollTop: tableRegion.current?.scrollTop ?? 0,
       advancedOpen: advanced.current?.open ?? false,

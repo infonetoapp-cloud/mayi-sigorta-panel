@@ -4,6 +4,7 @@ import { SalesPricesSection, type PriceRisk } from './SalesPricesSection';
 import { OfferAmountForm } from './OfferAmountForm';
 import { SalesWriteError, verifySalesCommand, type SalesAttempt } from './sales-write';
 import { readCustomerResource, useCustomerResource } from '../customers/customer-resource';
+import { Plus } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 
 const caseSchema = z.object({
@@ -36,6 +37,7 @@ export function RenewalPriceWorkspace({
   onRisk,
   onContinue,
   readOnly = false,
+  multiCompany = false,
 }: {
   renewalId: string;
   customerId: string;
@@ -45,8 +47,11 @@ export function RenewalPriceWorkspace({
   onRisk: (risk: PriceRisk) => void;
   onContinue?: () => void;
   readOnly?: boolean;
+  multiCompany?: boolean;
 }) {
   const [visited, setVisited] = useState(active),
+    [adding, setAdding] = useState(false),
+    [lastSaved, setLastSaved] = useState(false),
     [savedCaseId, setSavedCaseId] = useState<string>(),
     [quickRisk, setQuickRisk] = useState(clean),
     [historyRisk, setHistoryRisk] = useState(clean),
@@ -162,19 +167,6 @@ export function RenewalPriceWorkspace({
           </Button>
         </div>
       )}
-      <OfferAmountForm
-        customerId={customerId}
-        enabled={!readOnly && !listError && (canStart || canEdit)}
-        canOperate={() => canOperate() && !historyRisk.dirty && !historyRisk.unresolved}
-        resolveCase={resolveCase}
-        onRisk={setQuickRisk}
-        onContinue={readOnly ? undefined : onContinue}
-        onSaved={(id) => {
-          setSavedCaseId(id);
-          setHistoryVersion((previous) => previous + 1);
-          detail.reload();
-        }}
-      />
       {needsCase && context.loading && <p role="status">Teklif kaydı hazırlanıyor…</p>}
       {needsCase && !context.loading && !canStart && (
         <p>Teklif kaydı için yenilemenin açık takibine erişim gerekiyor.</p>
@@ -205,6 +197,40 @@ export function RenewalPriceWorkspace({
           guardNavigation={false}
         />
       )}
+      {multiCompany && lastSaved && <p role="status">Teklif tutarı kaydedildi.</p>}
+      {!readOnly &&
+        (!multiCompany || adding || !caseId || quickRisk.unresolved ? (
+          <OfferAmountForm
+            companyRow={multiCompany}
+            defaultCompany={!multiCompany || !caseId}
+            customerId={customerId}
+            enabled={!readOnly && !listError && (canStart || canEdit)}
+            canOperate={() => canOperate() && !historyRisk.dirty && !historyRisk.unresolved}
+            resolveCase={resolveCase}
+            onRisk={setQuickRisk}
+            onContinue={readOnly ? undefined : onContinue}
+            onSaved={(id) => {
+              setSavedCaseId(id);
+              if (multiCompany) {
+                setAdding(false);
+                setLastSaved(true);
+              }
+              setHistoryVersion((previous) => previous + 1);
+              detail.reload();
+            }}
+          />
+        ) : (
+          <Button
+            variant="outline"
+            disabled={!canEdit || historyRisk.dirty || historyRisk.unresolved || !canOperate()}
+            onClick={() => {
+              setAdding(true);
+              setLastSaved(false);
+            }}
+          >
+            <Plus size={16} aria-hidden="true" /> Sigorta şirketi ekle
+          </Button>
+        ))}
     </section>
   );
 }

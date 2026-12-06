@@ -209,6 +209,42 @@ it('creates the actual policy and terminal result in one batch and replays the e
     ),
   ).rejects.toThrow('OPERATIONAL_RECOVERY_INVALID');
 });
+it('uses an accepted price after completing the follow-up and retains the historical task', async () => {
+  const s = await create();
+  const { selection } = await accepted(s);
+  await data(
+    await post(`/api/renewals/${s.renewalId}/tasks/${s.taskId}/complete`, {
+      expectedRenewalVersion: 1,
+      expectedTaskVersion: 1,
+    }),
+  );
+  expect((await options(s.renewalId)).options.map((option) => option.source)).toEqual([selection]);
+  const before = await f.db.prepare('SELECT * FROM tasks WHERE id=?').bind(s.taskId).first();
+  const payload = {
+    ...base(s),
+    expectedTaskVersion: 2,
+    completedFollowup: true,
+    acceptedPriceSource: selection,
+    result: { kind: 'CREATE_POLICY', policy: policyInput('completed-followup') },
+  };
+  const key = crypto.randomUUID();
+  const result = await data<RenewalWonResult>(await post(endpoint(s), payload, key), 201);
+  expect(result).toMatchObject({
+    state: 'WON',
+    previousCompletedTaskId: s.taskId,
+    taskVersion: 1,
+    acceptedPriceEvidence: { ...selection, policyId: result.createdPolicyId },
+  });
+  expect(result.primaryTaskId).not.toBe(s.taskId);
+  expect(await f.db.prepare('SELECT * FROM tasks WHERE id=?').bind(s.taskId).first()).toEqual(
+    before,
+  );
+  expect(await data(await post(endpoint(s), payload, key))).toEqual(result);
+  await expect(
+    verifyRenewalWonPriceRecovery(async (sql) => (await f.db.prepare(sql).all()).results),
+  ).resolves.toBeUndefined();
+});
+
 it('links an existing policy and requires a reason for actual premium differences', async () => {
   const s = await create(),
     { selection } = await accepted(s),

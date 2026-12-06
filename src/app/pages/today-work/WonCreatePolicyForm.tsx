@@ -1,5 +1,6 @@
+import { policyInstallmentRange } from '../../../shared/policy-payments';
 import { useEffect, useRef, useState } from 'react';
-import type { SelectableCatalogsDto, TodayTaskDto } from '../../../shared/types';
+import type { PolicyDetailDto, SelectableCatalogsDto, TodayTaskDto } from '../../../shared/types';
 import { Button } from '../../components/ui/button';
 import { parseMoneyInput, MONEY_INPUT_HELP } from '../../lib/monetary';
 import { readCustomerResource } from '../customers/customer-resource';
@@ -7,6 +8,9 @@ import {
   automaticPolicyProductHint,
   blankPolicyDraft,
   matchingPolicyProducts,
+  defaultPolicyEnd,
+  policyPaymentChoices,
+  policyPaymentFromQuote,
   NO_ACTIVE_POLICY_PRODUCT,
   premiumInput,
   premiumMinor,
@@ -64,6 +68,7 @@ export function WonCreatePolicyForm({
   onSubmit,
   rejectedPrice,
   newBusiness,
+  sourcePolicyId,
 }: {
   task: Pick<TodayTaskDto, 'customerId' | 'customerDisplayName' | 'assigneeMembershipId'> & {
     renewalId?: string;
@@ -74,11 +79,13 @@ export function WonCreatePolicyForm({
   onSubmit: (review: CreateReview) => void;
   rejectedPrice: number;
   newBusiness?: { caseId: string; branchId: string };
+  sourcePolicyId?: string;
 }) {
   const prices = useWonPriceOptions(
     masked ? undefined : task.renewalId,
     masked ? undefined : newBusiness?.caseId,
   );
+  const [sourcePolicy, setSourcePolicy] = useState<PolicyDetailDto | null>(null);
   const [draft, setDraft] = useState<PolicyDraft>({
       ...blankPolicyDraft,
       branchId: newBusiness?.branchId ?? '',
@@ -97,6 +104,7 @@ export function WonCreatePolicyForm({
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [confirmed, setConfirmed] = useState(false);
+  const endEdited = useRef(false);
   const epoch = useRef(0),
     lock = useRef(false),
     controllers = useRef(new Set<AbortController>()),
@@ -184,15 +192,30 @@ export function WonCreatePolicyForm({
       throw Error('INVALID_QUOTES');
     return h;
   }
+  async function loadSourcePolicy(signal: AbortSignal) {
+    if (!sourcePolicyId) return;
+    const source = await readCustomerResource<PolicyDetailDto>(
+      `/api/policies/${encodeURIComponent(sourcePolicyId)}`,
+      signal,
+    );
+    if (source.id !== sourcePolicyId || source.customerId !== task.customerId)
+      throw new Error('INVALID_SOURCE_POLICY');
+    setSourcePolicy(source);
+  }
   useEffect(() => {
     void work(async (signal) => {
-      const [catalogResult, quoteResult] = await Promise.allSettled([
+      const [catalogResult, quoteResult, sourceResult] = await Promise.allSettled([
         readCatalogs(signal),
         newBusiness ? null : readQuotes(signal),
+        loadSourcePolicy(signal),
       ]);
       if (signal.aborted) return;
       if (catalogResult.status === 'fulfilled') setCatalogs(catalogResult.value);
       else throw catalogResult.reason;
+      if (sourceResult.status === 'rejected') {
+        setError('Yenilenecek poliçe okunamadı. Poliçe bilgilerini yeniden yükleyin.');
+        return;
+      }
       if (quoteResult.status === 'rejected') {
         setError(
           'Kayıtlı teklifler okunamadı. Teklif seçimini tekrar yükleyebilir veya teklif kaydı olmadan devam edebilirsiniz.',
@@ -205,9 +228,12 @@ export function WonCreatePolicyForm({
     });
   }, []);
   function change(key: keyof PolicyDraft, value: string) {
+    if (key === 'endDate') endEdited.current = !!value;
+    const suggestEnd = key === 'startDate' && !endEdited.current;
     setDraft((d) => {
       if (d[key] === value) return d;
       const next = { ...d, [key]: value };
+      if (suggestEnd) next.endDate = defaultPolicyEnd(value);
       if (catalogs && (key === 'insurerId' || key === 'branchId'))
         next.productId = selectPolicyProduct(matchingPolicyProducts(catalogs, next));
       if (key === 'paymentMethodId') next.installmentCount = '';
@@ -236,7 +262,7 @@ export function WonCreatePolicyForm({
   }
   function snapshot(c: SelectableCatalogsDto): CreateReview | null {
     if (draft.installmentCount && Number(draft.installmentCount) > 9) {
-      setError('Taksit sayısını 2–9 aralığından seçin.');
+      setError('Taksit sayısını seçenekler arasından seçin.');
       return null;
     }
     const errors = validatePolicy(draft, c, true);
@@ -263,7 +289,9 @@ export function WonCreatePolicyForm({
         branchId: draft.branchId,
         productId: draft.productId,
         paymentMethodId: draft.paymentMethodId,
-        ...(task.assigneeMembershipId ? { assigneeMembershipId: task.assigneeMembershipId } : {}),
+        ...(!sourcePolicyId && task.assigneeMembershipId
+          ? { assigneeMembershipId: task.assigneeMembershipId }
+          : {}),
         policyNumber: draft.policyNumber.trim(),
         startDate: draft.startDate,
         endDate: draft.endDate,
@@ -287,8 +315,10 @@ export function WonCreatePolicyForm({
     ]);
   }
   const [reviewSignature, setReviewSignature] = useState('');
-  const method = catalogs?.paymentMethods.find((r) => r.id === draft.paymentMethodId),
-    blocked = disabled || busy;
+  const payments = policyPaymentChoices(catalogs?.paymentMethods ?? []);
+  const method = payments.find((r) => r.id === draft.paymentMethodId);
+  const range = method ? policyInstallmentRange(method.code, method.maxInstallments) : null;
+  const blocked = disabled || busy;
   const products = catalogs ? matchingPolicyProducts(catalogs, draft) : [];
   const branch = catalogs?.branches.find((row) => row.id === draft.branchId);
   const noProducts = !!draft.insurerId && !!draft.branchId && products.length === 0;
@@ -326,6 +356,11 @@ export function WonCreatePolicyForm({
       );
       return;
     }
+    if (
+      (q && q.version.id !== quote?.version.id) ||
+      (chosenPrice && priceOptionKey(chosenPrice) !== (price && priceOptionKey(price)))
+    )
+      endEdited.current = !!(q?.version.end_date ?? chosenPrice?.endDate);
     setQuote(q);
     setPrice(chosenPrice);
     setReason('');
@@ -334,7 +369,16 @@ export function WonCreatePolicyForm({
     setDraft((d) => {
       const next = { ...d };
       if (selected === 'NONE' && !next.insurerId) {
-        next.insurerId =
+        if (sourcePolicy) {
+          next.insurerId = catalogs.insurers.some(
+            (row) => row.id === sourcePolicy.insurerId && row.status === 'ACTIVE',
+          )
+            ? sourcePolicy.insurerId
+            : '';
+          next.branchId = sourcePolicy.branchId;
+          next.productId = sourcePolicy.productId;
+        }
+        next.insurerId ||=
           catalogs.insurers.find(
             (insurer) => insurer.id === catalogs.defaultInsurerId && insurer.status === 'ACTIVE',
           )?.id ?? '';
@@ -344,12 +388,15 @@ export function WonCreatePolicyForm({
           insurerId: v.insurer_id,
           branchId: v.branch_id,
           productId: v.product_id,
-          paymentMethodId: v.payment_method_id,
+          ...policyPaymentFromQuote(
+            catalogs.paymentMethods,
+            v.payment_method_id,
+            v.installment_count,
+          ),
           startDate: v.start_date,
           endDate: v.end_date,
           grossPremium: premiumInput(v.gross_premium_minor),
           currency: v.currency,
-          installmentCount: v.installment_count === null ? '' : String(v.installment_count),
         });
       } else if (chosenPrice && priceOptionKey(chosenPrice) !== (price && priceOptionKey(price))) {
         Object.assign(next, {
@@ -358,7 +405,9 @@ export function WonCreatePolicyForm({
           grossPremium: premiumInput(chosenPrice.amountMinor),
           currency: chosenPrice.currency,
           startDate: chosenPrice.startDate ?? d.startDate,
-          endDate: chosenPrice.endDate ?? d.endDate,
+          endDate:
+            chosenPrice.endDate ??
+            (chosenPrice.startDate ? defaultPolicyEnd(chosenPrice.startDate) : d.endDate),
         });
       }
       next.productId = selectPolicyProduct(matchingPolicyProducts(catalogs, next), next.productId);
@@ -575,6 +624,7 @@ export function WonCreatePolicyForm({
                       if (signal.aborted) return;
                       setCatalogs(c);
                     }
+                    if (sourcePolicyId && !sourcePolicy) await loadSourcePolicy(signal);
                     if (newBusiness) return;
                     const rows = await readQuotes(signal);
                     if (!signal.aborted) {
@@ -585,7 +635,11 @@ export function WonCreatePolicyForm({
                   })
                 }
               >
-                {newBusiness ? 'Poliçe seçeneklerini yenile' : 'Kayıtlı teklifleri yenile'}
+                {newBusiness
+                  ? 'Poliçe seçeneklerini yenile'
+                  : sourcePolicyId && !sourcePolicy
+                    ? 'Poliçe bilgilerini yeniden yükle'
+                    : 'Kayıtlı teklifleri yenile'}
               </Button>
             )}
             {(quoteCursor || quoteNext) && (
@@ -645,8 +699,8 @@ export function WonCreatePolicyForm({
               {field('grossPremium', 'Brüt prim')}
               <p className="issue-help">{MONEY_INPUT_HELP}</p>
               {field('currency', 'Para birimi')}
-              {select('paymentMethodId', 'Ödeme yöntemi', catalogs.paymentMethods)}
-              {method?.supportsInstallments && (
+              {select('paymentMethodId', 'Ödeme yöntemi', payments)}
+              {method?.supportsInstallments && range && (
                 <div>
                   <label htmlFor="issue-installments">Taksit sayısı *</label>
                   <select
@@ -658,8 +712,8 @@ export function WonCreatePolicyForm({
                   >
                     <option value="">Seçin</option>
                     {Array.from(
-                      { length: Math.max(0, Math.min(9, method.maxInstallments) - 1) },
-                      (_, i) => i + 2,
+                      { length: Math.max(0, Math.min(9, range.max) - range.min + 1) },
+                      (_, i) => i + range.min,
                     ).map((n) => (
                       <option key={n} value={n}>
                         {n} taksit
@@ -670,8 +724,8 @@ export function WonCreatePolicyForm({
               )}
             </div>
             <p className="issue-help">
-              Başlangıç ve bitişi gerçek poliçeye göre girin; bir yıllık dönem zorunlu değildir.
-              Prim örneği: 1250.50. Tek çekimde taksit kaydı oluşturulmaz.
+              Bitiş tarihi başlangıçtan bir yıl sonrası olarak önerilir. Poliçe dönemine göre
+              değiştirebilirsiniz.
             </p>
             {(quote || price) && differences().length > 0 && (
               <div className="issue-difference">
@@ -794,7 +848,9 @@ export function WonCreatePolicyForm({
               Geri
             </Button>
           )}
-          <Button type="submit">{step === 2 ? 'Poliçeyi kaydet' : 'Devam et'}</Button>
+          <Button type="submit" disabled={!!sourcePolicyId && !sourcePolicy}>
+            {step === 2 ? 'Poliçeyi kaydet' : 'Devam et'}
+          </Button>
         </div>
       </fieldset>
       {busy && <p role="status">Bilgiler doğrulanıyor…</p>}

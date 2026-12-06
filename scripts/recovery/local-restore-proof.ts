@@ -58,10 +58,22 @@ const moneySchema = z.record(
   z.string().regex(/^[A-Z]{3}$/u),
   z.string().regex(/^-?(0|[1-9][0-9]*)$/u),
 );
+export const LOCAL_RESTORE_SCHEMA_VERSION = '0044';
+const schemaVersion = z.enum(['0042', LOCAL_RESTORE_SCHEMA_VERSION]);
+
+export function restoreMigrationFiles(version: z.infer<typeof schemaVersion>) {
+  const last =
+    version === '0042' ? '0042_shared_customer_visibility.sql' : '0044_customer_demographics.sql';
+  return readdirSync('db/migrations')
+    .filter((name) => /^\d{4}_.+\.sql$/u.test(name) && name <= last)
+    .filter((name) => version !== '0042' || name !== '0042_renewal_internal_note.sql')
+    .sort();
+}
+
 const manifestSchema = z.strictObject({
   format: z.literal('mayi-local-restore-v1'),
   appVersion: z.literal('0.1.0'),
-  schemaVersion: z.literal('0042'),
+  schemaVersion,
   createdAt: z.iso.datetime({ precision: 3 }),
   bookmark: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/u),
   dbExportSha256: digest,
@@ -232,6 +244,19 @@ const historicalScanProofRequired = `(v.validation_version IS NULL
   OR EXISTS(SELECT 1 FROM document_scan_evidence history WHERE history.agency_id=v.agency_id
     AND history.document_version_id=v.id))`;
 
+const legacyPolicyPaymentCheck = `SELECT p.id FROM policies p WHERE NOT EXISTS(SELECT 1 FROM payment_methods m
+  WHERE m.agency_id=p.agency_id AND m.id=p.payment_method_id AND
+    ((m.supports_installments=0 AND p.installment_count IS NULL) OR
+     (m.supports_installments=1 AND p.installment_count BETWEEN 2 AND m.max_installments))) LIMIT 1`;
+const currentPolicyPaymentCheck = `SELECT p.id FROM policies p WHERE NOT EXISTS(SELECT 1 FROM payment_methods m
+    WHERE m.agency_id=p.agency_id AND m.id=p.payment_method_id AND
+      CASE
+        WHEN m.code IN ('CRM_VIRTUAL_POS','CRM_MAIL_ORDER') THEN COALESCE(p.single_installment_count,p.installment_count) BETWEEN 1 AND 9
+        WHEN m.code IN ('CRM_CASH_TRANSFER','CRM_OPEN_TERM') THEN p.single_installment_count IS NULL AND p.installment_count IS NULL
+        ELSE p.single_installment_count IS NULL AND ((m.supports_installments=0 AND p.installment_count IS NULL) OR
+          (m.supports_installments=1 AND p.installment_count BETWEEN 2 AND m.max_installments))
+      END) LIMIT 1`;
+
 // Read-only post-import domain checks; imported triggers do not retrospectively validate data.
 const domainQueries = [
   `SELECT c.id FROM company_contacts c JOIN customers p ON p.agency_id=c.agency_id AND p.id=c.customer_id WHERE p.type<>'COMPANY' LIMIT 1`,
@@ -245,10 +270,6 @@ const domainQueries = [
         OR julianday(j.completed_at)<julianday(r.completed_at)))) LIMIT 1`,
   `SELECT p.id FROM policies p JOIN insurance_products i ON i.agency_id=p.agency_id AND i.id=p.product_id
     WHERE i.insurer_id<>p.insurer_id OR i.branch_id<>p.branch_id LIMIT 1`,
-  `SELECT p.id FROM policies p WHERE NOT EXISTS(SELECT 1 FROM payment_methods m
-    WHERE m.agency_id=p.agency_id AND m.id=p.payment_method_id AND
-      ((m.supports_installments=0 AND p.installment_count IS NULL) OR
-       (m.supports_installments=1 AND p.installment_count IS NOT NULL AND p.installment_count BETWEEN 2 AND m.max_installments))) LIMIT 1`,
   `SELECT t.id FROM tasks t JOIN policies p ON p.agency_id=t.agency_id AND p.id=t.policy_id WHERE t.customer_id<>p.customer_id LIMIT 1`,
   `SELECT t.id FROM tasks t JOIN renewal_opportunities r ON r.agency_id=t.agency_id AND r.id=t.renewal_id
     JOIN policies p ON p.agency_id=r.agency_id AND p.id=r.expiring_policy_id
@@ -846,9 +867,7 @@ export async function runLocalRestoreProof(input: LocalRestoreInput): Promise<Re
       throw error;
     }
     dispose = platform.dispose;
-    for (const name of readdirSync('db/migrations')
-      .filter((n) => /^\d{4}_.+\.sql$/u.test(n))
-      .sort()) {
+    for (const name of restoreMigrationFiles(manifest.schemaVersion)) {
       for (const sql of readFileSync(resolve('db/migrations', name), 'utf8')
         .split('--> statement-breakpoint')
         .map((s) => s.trim())
@@ -873,6 +892,9 @@ export async function runLocalRestoreProof(input: LocalRestoreInput): Promise<Re
     report.checks.rows = true;
     if (canonicalizePayload(actual.money) !== canonicalizePayload(manifest.money))
       return fail('DB_MONEY_MISMATCH');
+    const paymentCheck =
+      manifest.schemaVersion === '0042' ? legacyPolicyPaymentCheck : currentPolicyPaymentCheck;
+    if ((await rows(db, paymentCheck)).length) return fail('DB_DOMAIN_FAILED');
     for (const sql of domainQueries)
       if ((await rows(db, sql)).length) return fail('DB_DOMAIN_FAILED');
     await verifyInspectionEvidence(db);

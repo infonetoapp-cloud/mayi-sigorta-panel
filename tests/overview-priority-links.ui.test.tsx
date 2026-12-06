@@ -1,26 +1,11 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
-import OverviewPage from '../src/app/pages/OverviewPage';
+import { FollowupQueueButton } from '../src/app/pages/today-work/FollowupQueueButton';
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-});
-it('keeps the owner’s operations link while removing the workload summary shortcut', () => {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(() => new Promise(() => {})),
-  );
-  render(
-    <MemoryRouter>
-      <OverviewPage owner />
-    </MemoryRouter>,
-  );
-  expect(screen.getByRole('link', { name: 'İşletim durumu' }).getAttribute('href')).toBe(
-    '/ops/readiness',
-  );
-  expect(screen.queryByRole('link', { name: 'İş yükü özeti' })).toBeNull();
 });
 it('opens the existing authorized workflow for each priority task type', async () => {
   const common = {
@@ -85,14 +70,15 @@ it('opens the existing authorized workflow for each priority task type', async (
     ),
   );
   render(
-    <MemoryRouter>
-      <OverviewPage owner={false} />
+    <MemoryRouter initialEntries={['/renewals']}>
+      <FollowupQueueButton owner={false} />
     </MemoryRouter>,
   );
-  const other = within(await screen.findByRole('region', { name: 'Bana atanan takipler' }));
-  expect(other.getByRole('link', { name: /Genel takip.*Görevi aç/ }).getAttribute('href')).toBe(
-    '/tasks/general%2Fone',
-  );
+  fireEvent.click(screen.getByRole('button', { name: 'Takip kuyruğu' }));
+  const other = within(await screen.findByRole('dialog', { name: 'Takip kuyruğu' }));
+  expect(
+    (await other.findByRole('link', { name: /Genel takip.*Görevi aç/ })).getAttribute('href'),
+  ).toBe('/tasks/general%2Fone');
 
   expect(
     other.getByRole('link', { name: /Teklif takibi.*Teklif çalışmasını aç/ }).getAttribute('href'),
@@ -101,8 +87,5 @@ it('opens the existing authorized workflow for each priority task type', async (
     other.getByRole('link', { name: /Yenileme takibi.*Görüşmeyi aç/ }).getAttribute('href'),
   ).toBe('/today-work?task=renewal%2Fone&queue=WORK&work=communication');
   expect(other.getAllByRole('listitem')).toHaveLength(3);
-  expect(screen.getByText('Bana atanan yenileme').nextElementSibling?.textContent).toBe('1');
-  expect(screen.getByText('Bana atanan takip').nextElementSibling?.textContent).toBe('3');
-  expect(screen.queryByRole('region', { name: 'Öncelikli yenilemeler' })).toBeNull();
   expect(screen.queryByRole('link', { name: 'İşletim durumu' })).toBeNull();
 });

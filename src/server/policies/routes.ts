@@ -41,9 +41,25 @@ import {
 import { IdempotencyConflictError } from '../mutations/idempotency';
 import { OptimisticConcurrencyError } from '../db/optimistic';
 import { renderPolicyIdentityVariantConfirmation, SECURE_CONFIRM_SCRIPT } from './secure-confirm';
-import { ensureRenewalForPolicy } from '../renewals/generation';
+import { ensureRenewalForPolicy, RenewalGenerationError } from '../renewals/generation';
 
 type E = { Bindings: Env };
+
+async function prepareSavedPolicyRenewal(db: D1Database, agencyId: string, policyId: string) {
+  try {
+    await ensureRenewalForPolicy(db, agencyId, policyId);
+    return {};
+  } catch (cause) {
+    // The policy and its receipt are already committed. The scheduled sweep can
+    // reconcile eligible renewals, and a replay can safely try again.
+    console.error({
+      event: 'POLICY_RENEWAL_GENERATION_FAILED',
+      code: cause instanceof RenewalGenerationError ? cause.code : 'UNEXPECTED_ERROR',
+    });
+    return { renewalPending: true as const };
+  }
+}
+
 export function registerPolicyRoutes(app: Hono<E>, dependencies: AppDependencies = {}) {
   const fail = (
     c: Context<E>,
@@ -243,9 +259,15 @@ export function registerPolicyRoutes(app: Hono<E>, dependencies: AppDependencies
       return fail(c, 403, 'FORBIDDEN', 'İşlem doğrulanamadı. Sayfayı yenileyip tekrar deneyin.');
     try {
       const r = await createPolicy(a.context, c.env.DB, await c.req.json(), key);
-      await ensureRenewalForPolicy(c.env.DB, r.data.agencyId, r.data.id);
+      const renewal = await prepareSavedPolicyRenewal(c.env.DB, r.data.agencyId, r.data.id);
       return c.json(
-        { success: true, data: r.data, replayed: r.replayed, timestamp: new Date().toISOString() },
+        {
+          success: true,
+          data: r.data,
+          replayed: r.replayed,
+          ...renewal,
+          timestamp: new Date().toISOString(),
+        },
         r.status as 201,
       );
     } catch (e) {
@@ -275,11 +297,12 @@ export function registerPolicyRoutes(app: Hono<E>, dependencies: AppDependencies
       return fail(c, 403, 'FORBIDDEN', 'İşlem doğrulanamadı. Sayfayı yenileyip tekrar deneyin.');
     try {
       const r = await updatePolicy(a.context, c.env.DB, c.req.param('id'), await c.req.json(), key);
-      await ensureRenewalForPolicy(c.env.DB, r.data.agencyId, r.data.id);
+      const renewal = await prepareSavedPolicyRenewal(c.env.DB, r.data.agencyId, r.data.id);
       return c.json({
         success: true,
         data: r.data,
         replayed: r.replayed,
+        ...renewal,
         timestamp: new Date().toISOString(),
       });
     } catch (e) {

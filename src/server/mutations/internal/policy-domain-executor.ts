@@ -1,3 +1,4 @@
+import { policyInstallmentStorage } from '../../policies/payment-storage';
 import { computePayloadHash } from '../canonical';
 import { computeEvidenceHash, canonicalizeTargetIds } from '../grants';
 import { buildSafeAuditRecord } from '../audit';
@@ -454,9 +455,9 @@ export async function executePolicyCommand(
       .prepare(
         `INSERT INTO policies
       (id,agency_id,customer_id,insurer_id,product_id,branch_id,payment_method_id,assignee_membership_id,
-       policy_number,normalized_policy_number,start_date,end_date,gross_premium_minor,currency,installment_count,status,
+       policy_number,normalized_policy_number,start_date,end_date,gross_premium_minor,currency,installment_count,single_installment_count,status,
        identity_variant,identity_variant_reason,version,created_at,updated_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,NULL,1,?,?)`,
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,NULL,1,?,?)`,
       )
       .bind(input.command.policyId, input.agencyId, ...input.command.values, now, now);
   } else if (input.command.kind === 'assign') {
@@ -481,7 +482,6 @@ export async function executePolicyCommand(
       ['endDate', 'end_date'],
       ['grossPremiumMinor', 'gross_premium_minor'],
       ['currency', 'currency'],
-      ['installmentCount', 'installment_count'],
       ['status', 'status'],
       ['insurerId', 'insurer_id'],
       ['productId', 'product_id'],
@@ -489,14 +489,17 @@ export async function executePolicyCommand(
       ['paymentMethodId', 'payment_method_id'],
     ];
     const selected = columns.filter(([key]) => key in command.changes);
-    if (selected.length === 0) throw new PolicyConstraintError('POLICY_UPDATE_EMPTY');
+    const installmentCount = command.changes.installmentCount;
+    if (selected.length === 0 && installmentCount === undefined)
+      throw new PolicyConstraintError('POLICY_UPDATE_EMPTY');
     business = input.db
       .prepare(
-        `UPDATE policies SET ${selected.map(([, column]) => `${column}=?`).join(',')},version=version+1,updated_at=?
+        `UPDATE policies SET ${[...selected.map(([, column]) => `${column}=?`), ...(installmentCount === undefined ? [] : ['installment_count=?', 'single_installment_count=?'])].join(',')},version=version+1,updated_at=?
       WHERE id=? AND agency_id=? AND version=? AND archived_at IS NULL`,
       )
       .bind(
         ...selected.map(([key]) => command.changes[key]),
+        ...(installmentCount === undefined ? [] : policyInstallmentStorage(installmentCount)),
         now,
         command.policyId,
         input.agencyId,
@@ -742,10 +745,10 @@ export async function executePolicyVariantCommand(
     .prepare(
       `INSERT INTO policies
     (id,agency_id,customer_id,insurer_id,product_id,branch_id,payment_method_id,assignee_membership_id,
-     policy_number,normalized_policy_number,start_date,end_date,gross_premium_minor,currency,installment_count,status,
+     policy_number,normalized_policy_number,start_date,end_date,gross_premium_minor,currency,installment_count,single_installment_count,status,
      identity_variant,identity_variant_reason,version,created_at,updated_at)
     SELECT ?,agency_id,customer_id,insurer_id,product_id,branch_id,payment_method_id,assignee_membership_id,
-      policy_number,normalized_policy_number,start_date,end_date,gross_premium_minor,currency,installment_count,status,
+      policy_number,normalized_policy_number,start_date,end_date,gross_premium_minor,currency,installment_count,single_installment_count,status,
       ?,?,1,?,? FROM policies WHERE agency_id=? AND id=? AND version=?`,
     )
     .bind(

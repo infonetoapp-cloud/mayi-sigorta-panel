@@ -264,9 +264,9 @@ export default function OperationsReadinessPage() {
   const checking = state?.revision !== revision;
   return (
     <div className="ops-page" aria-busy={checking}>
-      <BackLink to="/">Genel Bakış’a dön</BackLink>
+      <BackLink to="/agency-settings">Acente Ayarları’na dön</BackLink>
       <PageHeader
-        title="İşletim durumu"
+        title="İşletim Durumu"
         action={
           <Button variant="outline" disabled={checking} onClick={() => setRevision(revision + 1)}>
             <RefreshCw aria-hidden="true" /> Yeniden kontrol et

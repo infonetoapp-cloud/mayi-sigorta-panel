@@ -191,25 +191,25 @@ it('closes its real renewal and primary Task atomically, leaving another policy 
     )
     .bind(customerId)
     .run();
-  const c = await context(p.id);
+  const c = await context(p.id, 'cancel', member);
   expect(c.expectedRenewal).toBeTruthy();
-  expect(
-    (await f.request(`/api/policies/${p.id}/cancellation-context`, 'GET', member)).status,
-  ).toBe(403);
-  const r = await write(`/api/policies/${p.id}/cancel`, input(c));
+  const r = await write(`/api/policies/${p.id}/cancel`, input(c), crypto.randomUUID(), member);
   expect(r.status, await r.clone().text()).toBe(200);
   const result = (
     (await r.json()) as { data: { closedRenewalId: string; completedTaskId: string } }
   ).data;
   expect(
     await f.db
-      .prepare('SELECT state FROM renewal_opportunities WHERE id=?')
+      .prepare('SELECT state,closed_by_membership_id FROM renewal_opportunities WHERE id=?')
       .bind(result.closedRenewalId)
       .first(),
-  ).toMatchObject({ state: 'LOST' });
+  ).toMatchObject({ state: 'LOST', closed_by_membership_id: 'membership-cancel-member' });
   expect(
-    await f.db.prepare('SELECT status FROM tasks WHERE id=?').bind(result.completedTaskId).first(),
-  ).toMatchObject({ status: 'COMPLETED' });
+    await f.db
+      .prepare('SELECT status,completed_by_membership_id FROM tasks WHERE id=?')
+      .bind(result.completedTaskId)
+      .first(),
+  ).toMatchObject({ status: 'COMPLETED', completed_by_membership_id: 'membership-cancel-member' });
   expect(
     await f.db.prepare('SELECT status FROM tasks WHERE id=?').bind('cancel-general').first(),
   ).toMatchObject({ status: 'OPEN' });

@@ -2,6 +2,7 @@ import { ChevronRight, House, Menu } from 'lucide-react';
 import type { RefObject } from 'react';
 import { Link } from 'react-router';
 import { Button } from '../ui/button';
+import { RENEWALS_HOME } from './navigation';
 export function Header({
   mobileOpen,
   toggleRef,
@@ -16,7 +17,11 @@ export function Header({
   onToggle: () => void;
   section: string;
   sectionPath?: string;
-  sectionState?: { listPositionKey: string; followupQueueOpen?: boolean };
+  sectionState?: {
+    listPositionKey: string;
+    followupQueueOpen?: boolean;
+    followupQueueRestoreKey?: string;
+  };
   detail?: string;
 }) {
   return (
@@ -42,12 +47,12 @@ export function Header({
           height={175}
         />
         <nav className="header-workspace" aria-label="Bulunduğunuz bölüm">
-          <Link className="header-workspace-home" to="/" aria-label="Çalışma alanı">
+          <Link className="header-workspace-home" to={RENEWALS_HOME} aria-label="Çalışma alanı">
             <House size={15} aria-hidden="true" />
             <span>Çalışma alanı</span>
           </Link>
           <ChevronRight size={14} aria-hidden="true" />
-          {sectionPath && sectionPath !== '/' ? (
+          {sectionPath ? (
             <Link
               className="header-workspace-section"
               to={sectionPath}

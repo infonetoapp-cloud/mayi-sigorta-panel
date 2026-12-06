@@ -5,9 +5,15 @@ import { Sidebar } from './Sidebar';
 import { Header } from './Header';
 import { AccountMenu } from './AccountMenu';
 import { PageContainer } from './PageContainer';
-import { navigation, workspaceSection } from './navigation';
+import { ClientUpdateNotice } from './ClientUpdateNotice';
+import { AGENCY_OPERATIONS_PATH, navigation, workspaceSection } from './navigation';
 import { scrollWorkspace } from './workspace-scroll';
 import { useFollowupQueueReturn } from '../../pages/today-work/work-navigation';
+import {
+  isRecoveryAnalysisLocation,
+  isRenewalAnalysisLocation,
+  RENEWAL_ANALYSIS_PATH,
+} from '../../../shared/renewal-analysis';
 
 const detailTitles = [
   ['/customers/new', 'Yeni müşteri'],
@@ -15,12 +21,13 @@ const detailTitles = [
   ['/policies/new', 'Yeni poliçe'],
   ['/policies/:id/edit', 'Poliçeyi düzenle'],
   ['/policies/:id/*', 'Poliçe detayı'],
+  [RENEWAL_ANALYSIS_PATH, 'Yenileme Analizi'],
   ['/renewals/:id', 'Yenileme detayı'],
   ['/today-work/*', 'Takip kuyruğu'],
   ['/tasks/:taskId', 'Görev detayı'],
   ['/sales-cases/:caseId', 'Teklif çalışması'],
   ['/account/password', 'Şifremi değiştir'],
-  ['/ops/readiness', 'İşletim durumu'],
+  [AGENCY_OPERATIONS_PATH, 'İşletim Durumu'],
 ] as const;
 export function AppShell({
   session,
@@ -43,23 +50,33 @@ export function AppShell({
   const location = useLocation();
   const navigationType = useNavigationType();
   const queueReturn = useFollowupQueueReturn();
-  const currentSection = workspaceSection(location.pathname, location.state?.fromOverview === true);
-  const sectionLabel = navigation.find((item) => item.path === currentSection)?.label;
-  const detail =
-    currentSection !== location.pathname
-      ? detailTitles.find(([pattern]) => matchPath(pattern, location.pathname))?.[1]
-      : undefined;
+  const currentSection = workspaceSection(location.pathname);
   const origin =
     currentSection === '/renewals'
       ? location.state?.renewalList
       : currentSection === '/policies'
         ? location.state?.policyList
-        : undefined;
+        : currentSection === '/customers' &&
+            isRecoveryAnalysisLocation(location.state?.analysisCustomerList)
+          ? location.state.analysisCustomerList
+          : undefined;
+  const fromAnalysis =
+    (currentSection === '/renewals' && isRenewalAnalysisLocation(origin)) ||
+    (currentSection === '/customers' && isRecoveryAnalysisLocation(origin));
+  const sectionLabel = fromAnalysis
+    ? 'Yenileme Analizi'
+    : navigation.find((item) => item.path === currentSection)?.label;
+  const detail =
+    currentSection !== location.pathname
+      ? detailTitles.find(([pattern]) => matchPath(pattern, location.pathname))?.[1]
+      : undefined;
   const position = location.state?.listPositionKey;
   const parentPath =
     typeof origin === 'string' &&
     currentSection &&
-    (origin === currentSection || origin.startsWith(currentSection + '?'))
+    (origin === currentSection ||
+      origin.startsWith(currentSection + '?') ||
+      (fromAnalysis && isRenewalAnalysisLocation(origin)))
       ? origin
       : currentSection;
   const queueParent = queueReturn?.to.split('?')[0] === currentSection ? queueReturn : undefined;
@@ -161,6 +178,7 @@ export function AppShell({
             location.pathname === '/account/password' ? 'Hesabım' : (sectionLabel ?? 'Panel')
           }
         />
+        <ClientUpdateNotice />
         <main id="main-content" ref={mainRef} tabIndex={-1} className="app-main">
           <PageContainer>{children}</PageContainer>
         </main>

@@ -41,7 +41,7 @@ const columns = `c.id customer_id,p.branch_id,p.id policy_id,p.end_date,b.data_c
  t.id task_id,t.version task_version,t.assignee_membership_id task_assignee,t.status task_status,t.due_at,
  p.status policy_status,p.archived_at policy_archived_at,c.archived_at customer_archived_at`;
 
-/** Existing renewal/customer/policy scope resolvers, plus the hard MEMBER own-Task rule. */
+/** Link only the exact renewal follow-up after authorizing its customer, policy and renewal. */
 function gate(ctx: Context, renewalId: string, customerId: string, taskId: string) {
   const m = member(ctx);
   const predicate: Record<string, string> = {
@@ -50,14 +50,13 @@ function gate(ctx: Context, renewalId: string, customerId: string, taskId: strin
     'renewal.read': '(r.assignee_membership_id=m.id OR c.assignee_membership_id=m.id)',
     'quote.read': '(r.assignee_membership_id=m.id OR c.assignee_membership_id=m.id)',
     'quote.manage': '(r.assignee_membership_id=m.id OR c.assignee_membership_id=m.id)',
-    'task.read': 't.assignee_membership_id=m.id',
+    'task.read': '1=1',
   };
   return {
     sql: `r.agency_id=? AND r.id=? AND c.id=? AND t.id=?
       AND m.id=? AND m.user_id=? AND m.type=? AND m.permission_version=?
       AND m.status='ACTIVE' AND u.status='ACTIVE' AND a.status='ACTIVE'
       AND EXISTS(SELECT 1 FROM auth_identities ai WHERE ai.id=? AND ai.user_id=u.id AND ai.status='ACTIVE')
-      AND (m.type='OWNER' OR t.assignee_membership_id=m.id)
       AND ${Object.entries(predicate)
         .map(
           ([code, assigned]) =>
@@ -102,18 +101,27 @@ async function authorizedRow(
     policyAssigneeMembershipId: row.policy_assignee,
     taskAssigneeMembershipId: row.task_assignee,
     parentReadAuthorized: true,
+    sharedFollowup: true,
   };
-  for (const code of [
+  const actions = [
     'customer.read',
     'policy.read',
     'renewal.read',
     'quote.read',
     'quote.manage',
     'task.read',
-  ]) {
-    const decision = await evaluateAuthorization(db, { context: ctx, action: code, resource });
-    if (decision.decision !== 'ALLOW') throw new SalesError('FORBIDDEN', 403);
-  }
+  ];
+  const decisions = await Promise.all(
+    actions.map((action) =>
+      evaluateAuthorization(db, {
+        context: ctx,
+        action,
+        resource,
+      }),
+    ),
+  );
+  if (decisions.some((decision) => decision.decision !== 'ALLOW'))
+    throw new SalesError('FORBIDDEN', 403);
   return { row, g };
 }
 const storedReceipt = z.strictObject({

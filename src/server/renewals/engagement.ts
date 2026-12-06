@@ -1772,7 +1772,11 @@ export async function createRenewalInteraction(
   }
   const prior = await readReceipt(db, active, context.userId, key);
   if (prior) return replay(prior);
-  if (parent.customer_type === 'COMPANY' && !normalized.companyContactId)
+  if (
+    parent.customer_type === 'COMPANY' &&
+    !normalized.companyContactId &&
+    input.outcome !== 'NOTE'
+  )
     throw new RenewalCommandError('COMPANY_CONTACT_REQUIRED', 409);
   if (parent.customer_type === 'INDIVIDUAL' && normalized.companyContactId)
     throw new RenewalCommandError('COMPANY_CONTACT_NOT_ALLOWED', 409);

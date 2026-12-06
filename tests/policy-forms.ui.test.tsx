@@ -2,6 +2,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Link, MemoryRouter, Route, Routes } from 'react-router';
 import PolicyFormPage from '../src/app/pages/policies/PolicyFormPage';
+import PolicyDetailPage from '../src/app/pages/policies/PolicyDetailPage';
+import { WorkNavigationProvider } from '../src/app/pages/today-work/work-navigation';
 import { invalidateCsrfToken } from '../src/app/csrf';
 import { policyDetailFixture } from './support/policy-detail-fixture';
 const customer = (id = 'origin') => ({
@@ -244,6 +246,31 @@ it('preselects the exact authorized origin outside bounded search results and cr
     status: 'ACTIVE',
   });
   expect(fetcher.mock.calls.some(([url]) => url.includes('cursor='))).toBe(false);
+});
+it('links back to the pinned customer before and after saving a directly opened form', async () => {
+  fixture();
+  render(
+    <MemoryRouter initialEntries={['/policies/new?customerId=origin']}>
+      <WorkNavigationProvider>
+        <Routes>
+          <Route path="/policies/new" element={<PolicyFormPage />} />
+          <Route path="/policies/:policyId" element={<PolicyDetailPage />} />
+        </Routes>
+      </WorkNavigationProvider>
+    </MemoryRouter>,
+  );
+  await fill();
+  expect(
+    screen.getByRole('link', { name: 'Müşterinin poliçelerine dön' }).getAttribute('href'),
+  ).toBe('/customers/origin?section=policies');
+  expect(screen.getByRole('link', { name: 'Vazgeç' }).getAttribute('href')).toBe(
+    '/customers/origin?section=policies',
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Poliçeyi oluştur' }));
+  await screen.findByText('Poliçe kaydedildi ve güncel detay doğrulandı.');
+  expect(
+    screen.getByRole('link', { name: 'Müşterinin poliçelerine dön' }).getAttribute('href'),
+  ).toBe('/customers/origin?section=policies');
 });
 it('validates exact decimal premium, ISO currency and dependent product without making a write', async () => {
   const fetcher = fixture();

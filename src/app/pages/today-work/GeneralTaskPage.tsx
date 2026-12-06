@@ -1,16 +1,18 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { CalendarClock, ChevronRight } from 'lucide-react';
-import { Link, useLocation, useParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import {
   generalTaskContextSchema,
   generalTaskCommandResultSchema,
   type GeneralTaskCommandResult,
+  type GeneralTaskContext,
 } from '../../../shared/task-general';
 import type { ApiResponse } from '../../../shared/types';
 import { istanbulToday } from '../../../shared/customer-profile';
 import { Button } from '../../components/ui/button';
 import { RecordStatus } from '../../components/ui/record-status';
 import { BackLink } from '../../components/layout/BackLink';
+import { RENEWALS_HOME } from '../../components/layout/navigation';
 import { PageHeader } from '../../components/layout/PageContainer';
 import { RecordEditorLayout } from '../../components/layout/RecordEditorLayout';
 import { CustomerNumberGuard } from '../customers/CustomerNumberGuard';
@@ -20,12 +22,25 @@ import { canonicalOccurrence, localOccurrence } from './interaction-model';
 import { useWorkReturnTarget } from './work-navigation';
 import { WorkStatus } from './work-presentation';
 import { SalesIssueSection } from '../sales/SalesIssueSection';
+import { isRecoveryAnalysisLocation, RECOVERY_TASK_TITLE } from '../../../shared/renewal-analysis';
 
-type Kind = 'reschedule' | 'complete';
+type Kind = 'reschedule' | 'complete' | 'cancel';
 type Attempt = { kind: Kind; body: string; key: string; result?: GeneralTaskCommandResult };
 const labels = {
   reschedule: 'Takip zamanını değiştir',
   complete: 'Takibi tamamla',
+  cancel: 'Takibi iptal et',
+};
+const resultStatuses = { reschedule: 'OPEN', complete: 'COMPLETED', cancel: 'CANCELLED' } as const;
+const successMessages = {
+  reschedule: 'Takip zamanı güncellendi.',
+  complete: 'Müşteri takibi tamamlandı.',
+  cancel: 'Müşteri takibi iptal edildi.',
+};
+const saveLabels = {
+  reschedule: 'Takip zamanını kaydet',
+  complete: 'Tamamlandığını kaydet',
+  cancel: 'İptali kaydet',
 };
 const reasons = {
   reschedule: [
@@ -48,6 +63,7 @@ const date = (value: string) =>
   }).format(new Date(value));
 function GeneralTask({ id }: { id: string }) {
   const route = useLocation();
+  const navigate = useNavigate();
   const workReturn = useWorkReturnTarget();
   const editorId = useId();
   const record = useCustomerResource<unknown>(
@@ -63,8 +79,24 @@ function GeneralTask({ id }: { id: string }) {
           label: 'Teklif çalışmasına dön',
         }
       : undefined;
+  const recoveryOrigin = route.state?.recoveryTaskOrigin;
+  const recoveryReturn =
+    isRecoveryAnalysisLocation(recoveryOrigin?.to) &&
+    typeof recoveryOrigin.listPositionKey === 'string' &&
+    typeof recoveryOrigin.customerId === 'string' &&
+    (!current || current.customerId === recoveryOrigin.customerId)
+      ? {
+          to: recoveryOrigin.to,
+          label: 'Analize dön',
+          state: {
+            listPositionKey: recoveryOrigin.listPositionKey,
+            recoveryReturnCustomer: recoveryOrigin.customerId,
+          },
+        }
+      : undefined;
   const returnTarget = salesReturn ??
-    workReturn ?? { to: '/', label: 'Genel Bakış’a dön', state: undefined };
+    recoveryReturn ??
+    workReturn ?? { to: RENEWALS_HOME, label: 'Yenilemelere dön', state: undefined };
   const dueDay = current ? localOccurrence(current.dueAt).slice(0, 10) : '';
   const today = istanbulToday();
   const [mode, setMode] = useState<Kind | null>(null),
@@ -74,23 +106,26 @@ function GeneralTask({ id }: { id: string }) {
   const [pending, setPending] = useState<Attempt | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
-    [conflict, setConflict] = useState(false),
+    [conflict, setConflict] = useState<'unverified' | 'reviewed' | null>(null),
     [message, setMessage] = useState('');
   const [issueRisk, setIssueRisk] = useState({ dirty: false, unresolved: false });
   const [issuedPolicyId, setIssuedPolicyId] = useState<string | null>(null);
   const issueActive = issueRisk.dirty || issueRisk.unresolved;
   const writing = useRef(false),
+    conflictRead = useRef<AbortController | null>(null),
     live = useRef(true),
     errorRef = useRef<HTMLParagraphElement>(null),
     formHeading = useRef<HTMLHeadingElement>(null);
   const completeTrigger = useRef<HTMLButtonElement>(null);
   const rescheduleTrigger = useRef<HTMLButtonElement>(null);
+  const cancelTrigger = useRef<HTMLButtonElement>(null);
   const resultHeading = useRef<HTMLHeadingElement>(null);
   const returnFocus = useRef<Kind | null>(null);
   useEffect(() => {
     live.current = true;
     return () => {
       live.current = false;
+      conflictRead.current?.abort();
     };
   }, []);
   useEffect(() => {
@@ -100,12 +135,77 @@ function GeneralTask({ id }: { id: string }) {
     if (mode) formHeading.current?.focus();
   }, [mode]);
   const locked = busy || !!pending;
+  const needsReview = conflict === 'unverified';
+  const canSave =
+    mode === 'reschedule'
+      ? current?.canReschedule
+      : mode === 'complete'
+        ? current?.canComplete
+        : current?.canCancel;
   useEffect(() => {
     if (mode || locked || record.loading || !returnFocus.current) return;
-    const trigger = returnFocus.current === 'complete' ? completeTrigger : rescheduleTrigger;
+    const trigger =
+      returnFocus.current === 'complete'
+        ? completeTrigger
+        : returnFocus.current === 'cancel'
+          ? cancelTrigger
+          : rescheduleTrigger;
     (trigger.current ?? resultHeading.current)?.focus();
     returnFocus.current = null;
   }, [mode, locked, record.loading]);
+  function returnToAnalysis(task: GeneralTaskContext) {
+    if (task.title !== RECOVERY_TASK_TITLE || !isRecoveryAnalysisLocation(returnTarget.to))
+      return false;
+    void navigate(returnTarget.to, {
+      replace: true,
+      state: {
+        listPositionKey: recoveryReturn?.state.listPositionKey,
+        recoveryReturnCustomer: task.customerId,
+      },
+    });
+    return true;
+  }
+  async function refreshConflict(kind: Kind, review: boolean) {
+    const controller = new AbortController();
+    conflictRead.current?.abort();
+    conflictRead.current = controller;
+    try {
+      const update = await record.prepareUpdate(controller.signal);
+      if (!live.current || controller.signal.aborted) return false;
+      const latest = generalTaskContextSchema.safeParse(update.data);
+      if (!latest.success || latest.data.taskId !== id)
+        throw Error('Güncel takip bilgisi doğrulanamadı.');
+      const task = latest.data;
+      const closed = task.status !== 'OPEN';
+      if (closed && returnToAnalysis(task)) return true;
+      if (closed || review || kind === 'reschedule') {
+        update.apply();
+        setConflict(!closed && kind === 'reschedule' ? 'reviewed' : null);
+        setError('');
+        if (closed) {
+          returnFocus.current = kind;
+          setMode(null);
+          setDue('');
+          setNotes('');
+        }
+        return true;
+      }
+    } catch (cause) {
+      if (review && live.current && !controller.signal.aborted)
+        setError(cause instanceof Error ? cause.message : 'Güncel takip bilgisi doğrulanamadı.');
+    } finally {
+      if (conflictRead.current === controller) conflictRead.current = null;
+    }
+    return false;
+  }
+  async function reviewConflict() {
+    if (!mode || locked || writing.current) return;
+    writing.current = true;
+    setBusy(true);
+    await refreshConflict(mode, true);
+    writing.current = false;
+    if (live.current) setBusy(false);
+  }
   async function send(attempt: Attempt) {
     if (writing.current) return;
     writing.current = true;
@@ -133,13 +233,16 @@ function GeneralTask({ id }: { id: string }) {
           }
           if (response.status === 403) invalidateCsrfToken();
           const code = !json.success ? json.error.code : 'UNKNOWN';
-          if (
-            [400, 413, 415].includes(response.status) ||
-            (response.status === 409 && code !== 'IDEMPOTENCY_CONFLICT')
-          )
+          const failure = !json.success ? json.error.message : 'Takip yanıtı doğrulanamadı.';
+          if (response.status === 409 && code !== 'IDEMPOTENCY_CONFLICT') {
             setPending(null);
-          if (response.status === 409 && code !== 'IDEMPOTENCY_CONFLICT') setConflict(true);
-          throw Error(!json.success ? json.error.message : 'Takip yanıtı doğrulanamadı.');
+            setConflict('unverified');
+            const refreshed = await refreshConflict(attempt.kind, false);
+            if (!refreshed && live.current) setError(failure);
+            return;
+          }
+          if ([400, 413, 415].includes(response.status)) setPending(null);
+          throw Error(failure);
         }
         const result = generalTaskCommandResultSchema.parse(json.data);
         const command = JSON.parse(attempt.body) as {
@@ -149,7 +252,7 @@ function GeneralTask({ id }: { id: string }) {
         if (
           result.taskId !== id ||
           result.taskVersion !== command.expectedTaskVersion + 1 ||
-          result.status !== (attempt.kind === 'complete' ? 'COMPLETED' : 'OPEN') ||
+          result.status !== resultStatuses[attempt.kind] ||
           (attempt.kind === 'reschedule' && result.dueAt !== command.dueAt)
         )
           throw Error('İşlem yanıtı gönderilen takiple eşleşmedi.');
@@ -164,6 +267,8 @@ function GeneralTask({ id }: { id: string }) {
       );
       if (JSON.stringify(proof) !== JSON.stringify(result))
         throw Error('Kayıtlı işlem sonucu eşleşmedi.');
+      if (live.current && attempt.kind !== 'reschedule' && current && returnToAnalysis(current))
+        return;
       record.reload();
       if (live.current) {
         setPending(null);
@@ -171,10 +276,8 @@ function GeneralTask({ id }: { id: string }) {
         setMode(null);
         setDue('');
         setNotes('');
-        setConflict(false);
-        setMessage(
-          attempt.kind === 'complete' ? 'Müşteri takibi tamamlandı.' : 'Takip zamanı güncellendi.',
-        );
+        setConflict(null);
+        setMessage(successMessages[attempt.kind]);
       }
     } catch (e) {
       if (live.current) setError(e instanceof Error ? e.message : 'Takip doğrulanamadı.');
@@ -186,7 +289,7 @@ function GeneralTask({ id }: { id: string }) {
   function open(kind: Kind) {
     setMode(kind);
     setError('');
-    setConflict(false);
+    setConflict(null);
     setReason(kind === 'complete' ? 'COMPLETED' : 'CALL_AGAIN');
     setDue(kind === 'reschedule' && current ? localOccurrence(current.dueAt).slice(0, 16) : '');
     setNotes('');
@@ -199,7 +302,7 @@ function GeneralTask({ id }: { id: string }) {
   }
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!current || !mode || locked || conflict) return;
+    if (current?.status !== 'OPEN' || !mode || locked || needsReview || !canSave) return;
     const when = mode === 'reschedule' ? canonicalOccurrence(due) : null;
     if (mode === 'reschedule' && !when) {
       setError('Geçerli takip zamanı seçin.');
@@ -208,7 +311,7 @@ function GeneralTask({ id }: { id: string }) {
     const command = {
       expectedTaskVersion: current.taskVersion,
       notes: notes.trim() || null,
-      reasonCode: reason,
+      reasonCode: mode === 'cancel' ? 'NO_LONGER_NEEDED' : reason,
       ...(mode === 'reschedule' ? { dueAt: when } : {}),
     };
     const attempt = { kind: mode, body: JSON.stringify(command), key: crypto.randomUUID() };
@@ -236,6 +339,8 @@ function GeneralTask({ id }: { id: string }) {
               current &&
               (current.status === 'COMPLETED' ? (
                 <RecordStatus tone="success">Tamamlandı</RecordStatus>
+              ) : current.status === 'CANCELLED' ? (
+                <RecordStatus>İptal edildi</RecordStatus>
               ) : (
                 <WorkStatus
                   bucket={dueDay < today ? 'OVERDUE' : dueDay === today ? 'TODAY' : 'UPCOMING'}
@@ -308,6 +413,11 @@ function GeneralTask({ id }: { id: string }) {
                 {labels.reschedule} <ChevronRight aria-hidden="true" size={16} />
               </Button>
             )}
+            {current.canCancel && !issueActive && (
+              <Button ref={cancelTrigger} variant="outline" onClick={() => open('cancel')}>
+                {labels.cancel}
+              </Button>
+            )}
             <Button asChild variant="ghost">
               <Link to={`/customers/${encodeURIComponent(current.customerId)}`}>
                 Müşteri profilini aç <ChevronRight aria-hidden="true" size={16} />
@@ -358,22 +468,26 @@ function GeneralTask({ id }: { id: string }) {
             action={`/api/tasks/${encodeURIComponent(id)}/${mode}`}
             onSubmit={submit}
           >
-            {conflict && (
+            {needsReview && !busy && (
               <div className="policy-lifecycle-summary">
                 <p>Taslağınız korundu. Kaydetmeden önce güncel takibi kontrol edin.</p>
-                <Button
-                  variant="outline"
-                  disabled={locked}
-                  onClick={() => {
-                    record.reload();
-                    setConflict(false);
-                  }}
-                >
+                <Button variant="outline" disabled={locked} onClick={() => void reviewConflict()}>
                   Güncel takibi kontrol et
                 </Button>
               </div>
             )}
-            <fieldset disabled={locked || conflict}>
+            {mode === 'reschedule' && conflict === 'reviewed' && (
+              <div className="policy-lifecycle-summary" role="status">
+                <p>
+                  Kayıtlı takip zamanı · İstanbul{' '}
+                  <strong>
+                    <time dateTime={current.dueAt}>{date(current.dueAt)}</time>
+                  </strong>
+                </p>
+                <p>Girdiğiniz saat taslakta kaldı. Bu saati uygulamak için tekrar kaydedin.</p>
+              </div>
+            )}
+            <fieldset disabled={locked || needsReview}>
               <legend>Takip bilgileri</legend>
               {mode === 'reschedule' && (
                 <>
@@ -391,22 +505,24 @@ function GeneralTask({ id }: { id: string }) {
                   />
                 </>
               )}
-              <fieldset className="general-task-options">
-                <legend>{mode === 'complete' ? 'Tamamlama nedeni' : 'Takip nedeni'}</legend>
-                {reasons[mode].map(([value, label]) => (
-                  <label key={value}>
-                    <input
-                      type="radio"
-                      name="reasonCode"
-                      value={value}
-                      required
-                      checked={reason === value}
-                      onChange={() => setReason(value!)}
-                    />
-                    <span>{label}</span>
-                  </label>
-                ))}
-              </fieldset>
+              {mode !== 'cancel' && (
+                <fieldset className="general-task-options">
+                  <legend>{mode === 'complete' ? 'Tamamlama nedeni' : 'Takip nedeni'}</legend>
+                  {reasons[mode].map(([value, label]) => (
+                    <label key={value}>
+                      <input
+                        type="radio"
+                        name="reasonCode"
+                        value={value}
+                        required
+                        checked={reason === value}
+                        onChange={() => setReason(value!)}
+                      />
+                      <span>{label}</span>
+                    </label>
+                  ))}
+                </fieldset>
+              )}
               <label htmlFor="general-notes">Kısa not (isteğe bağlı)</label>
               <textarea
                 id="general-notes"
@@ -421,15 +537,21 @@ function GeneralTask({ id }: { id: string }) {
                 <p>
                   {mode === 'complete'
                     ? 'Bu müşteri takibi tamamlandı olarak kaydedilecek.'
-                    : canonicalOccurrence(due)
-                      ? 'Yeni takip: ' + date(canonicalOccurrence(due)!)
-                      : 'Yeni takip zamanını seçin.'}
+                    : mode === 'cancel'
+                      ? 'Bu takip açık kuyruktan kalkacak ve müşteri satırında “İptal edildi” yazacak.'
+                      : canonicalOccurrence(due)
+                        ? 'Yeni takip: ' + date(canonicalOccurrence(due)!)
+                        : 'Yeni takip zamanını seçin.'}
                 </p>
               </div>
             </fieldset>
             <div className="customer-form-actions record-editor-actions">
-              <Button type="submit" disabled={locked || conflict}>
-                {mode === 'complete' ? 'Tamamlandığını kaydet' : 'Takip zamanını kaydet'}
+              <Button
+                type="submit"
+                variant={mode === 'cancel' ? 'danger' : 'default'}
+                disabled={locked || needsReview || !canSave}
+              >
+                {saveLabels[mode]}
               </Button>
               <Button variant="outline" disabled={locked} onClick={close}>
                 Vazgeç

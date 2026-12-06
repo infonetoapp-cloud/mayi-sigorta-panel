@@ -47,6 +47,8 @@ export function OfferAmountForm({
   onContinue,
   setup,
   customerId,
+  companyRow = false,
+  defaultCompany = true,
 }: {
   enabled: boolean;
   canOperate: () => boolean;
@@ -56,6 +58,8 @@ export function OfferAmountForm({
   onContinue?: () => void;
   setup?: ReactNode;
   customerId?: string;
+  companyRow?: boolean;
+  defaultCompany?: boolean;
 }) {
   const id = useId();
   const [choice, setChoice] = useState(''),
@@ -71,7 +75,9 @@ export function OfferAmountForm({
     priceInsurersSchema,
   );
   const active = insurers.data?.filter((insurer) => insurer.status === 'ACTIVE') ?? [];
-  const preferred = findAnadoluInsurer(active) ?? active.find((insurer) => insurer.isDefault);
+  const preferred = defaultCompany
+    ? (findAnadoluInsurer(active) ?? active.find((insurer) => insurer.isDefault))
+    : undefined;
   const selected = active.find((insurer) => insurer.id === (choice || preferred?.id));
   const dirty = amount !== '';
   const locked = busy || pending !== null;
@@ -184,7 +190,9 @@ export function OfferAmountForm({
   );
   return (
     <form className="renewal-offer-form renewal-record-card" onSubmit={submit} aria-labelledby={id}>
-      <h3 id={id}>Teklif kaydı</h3>
+      <h3 id={id} className={companyRow ? 'sr-only' : undefined}>
+        Teklif kaydı
+      </h3>
       {enabled && customerId && <CustomerFormContext customerId={customerId} />}
       {saved && (
         <div className="sales-price-success today-next-step">
@@ -221,7 +229,7 @@ export function OfferAmountForm({
         <fieldset disabled={locked || !enabled || !canOperate()}>
           {setup}
           <div className="renewal-offer-entry">
-            {preferred && selected ? (
+            {!companyRow && preferred && selected ? (
               <div className="renewal-offer-default-company">
                 <span>Sigorta şirketi</span>
                 <p className="renewal-offer-insurer">{selected.name}</p>
@@ -247,7 +255,7 @@ export function OfferAmountForm({
               />
             </label>
           </div>
-          {preferred && active.length > 1 && (
+          {!companyRow && preferred && active.length > 1 && (
             <details>
               <summary>Sigorta şirketini değiştir</summary>
               {companyField}

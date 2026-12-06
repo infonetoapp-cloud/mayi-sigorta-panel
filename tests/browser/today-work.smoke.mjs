@@ -139,7 +139,7 @@ try {
     await page.getByRole('button', { name: 'Giriş Yap', exact: true }).click();
     console.info('CANONICAL_LOGIN_STATUS', index, (await loginResponse).status());
     mark('login-dashboard-' + index);
-    await page.getByRole('heading', { name: 'Genel Bakış', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Yenilemeler', exact: true }).waitFor();
     if (createOnly) {
       await legacy(page, index);
       if (!index) await application.seedTerminalTasks(demo.db);

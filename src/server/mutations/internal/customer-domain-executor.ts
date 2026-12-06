@@ -29,7 +29,12 @@
 import { z } from 'zod';
 import type { EncryptedIdentityEnvelope } from '../../security/identity-crypto';
 import { normalizePlate, type VehicleFields } from '../../../shared/vehicles';
-import { referenceSearchKey, validBirthDate } from '../../../shared/customer-profile';
+import {
+  MAX_CUSTOMER_OCCUPATION_LENGTH,
+  occupationSearchKey,
+  referenceSearchKey,
+  validBirthDate,
+} from '../../../shared/customer-profile';
 import { computePayloadHash } from '../canonical';
 import { IdempotencyConflictError } from '../idempotency';
 import { buildSafeAuditRecord } from '../audit';
@@ -62,6 +67,7 @@ export type CustomerDomainCommand =
       readonly identity?: EncryptedIdentityEnvelope;
       readonly insurerNumber?: { readonly insurerId: string; readonly customerNumber: string };
       readonly birthDate?: string | null;
+      readonly occupation?: string | null;
       readonly referenceMembershipId?: string | null;
       readonly referenceName?: string | null;
       readonly customerId: string;
@@ -79,6 +85,7 @@ export type CustomerDomainCommand =
   | {
       readonly kind: 'customer.update';
       readonly birthDate?: string | null;
+      readonly occupation?: string | null;
       readonly referenceMembershipId?: string | null;
       readonly referenceName?: string | null;
       readonly customerId: string;
@@ -296,7 +303,7 @@ function parseCustomerCreateReceiptDto(
 
   const dto = parsed as Record<string, unknown>;
   const keys = Object.keys(dto).sort();
-  const profileKeys = ['birthDate', 'referenceMembershipId', 'referenceName'];
+  const profileKeys = ['birthDate', 'occupation', 'referenceMembershipId', 'referenceName'];
   const expectedKeys = [
     ...CUSTOMER_CREATE_RECEIPT_KEYS,
     ...profileKeys.filter((key) => Object.hasOwn(dto, key)),
@@ -307,6 +314,10 @@ function parseCustomerCreateReceiptDto(
       (typeof dto.birthDate !== 'string' ||
         !validBirthDate(dto.birthDate) ||
         dto.type !== 'INDIVIDUAL')) ||
+    (dto.occupation !== undefined &&
+      dto.occupation !== null &&
+      (dto.type !== 'INDIVIDUAL' ||
+        !isCanonicalTrimmedString(dto.occupation, MAX_CUSTOMER_OCCUPATION_LENGTH))) ||
     (dto.referenceMembershipId !== undefined &&
       !isNullableCanonicalTrimmedString(dto.referenceMembershipId, 128)) ||
     (dto.referenceName !== undefined &&
@@ -1069,9 +1080,9 @@ async function planCommand(
           `INSERT INTO customers (
              id, agency_id, type, display_name, first_name, last_name, company_title,
              email, phone, address, assignee_membership_id, version, created_at, updated_at,
-             birth_date, reference_membership_id, reference_name, reference_search_key,
+             birth_date, occupation, occupation_search_key, reference_membership_id, reference_name, reference_search_key,
              identity_type, identity_ciphertext, identity_iv, identity_tag, identity_search_hash, identity_key_version
-           ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+           ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
              WHERE EXISTS(SELECT 1 FROM insurers WHERE agency_id=? AND id=? AND status='ACTIVE') AND (? IS NULL OR EXISTS(SELECT 1 FROM agency_memberships m JOIN users u ON u.id=m.user_id WHERE m.agency_id=? AND m.id=? AND m.status='ACTIVE' AND u.status='ACTIVE' AND u.display_name=?))`,
         )
         .bind(
@@ -1089,6 +1100,8 @@ async function planCommand(
           now,
           now,
           command.birthDate ?? null,
+          command.occupation ?? null,
+          command.occupation ? occupationSearchKey(command.occupation) : null,
           command.referenceMembershipId ?? null,
           command.referenceName ?? null,
           command.referenceName ? referenceSearchKey(command.referenceName) : null,
@@ -1159,6 +1172,15 @@ async function planCommand(
       if (command.address !== undefined) updates.push({ col: 'address', val: command.address });
       if (command.birthDate !== undefined)
         updates.push({ col: 'birth_date', val: command.birthDate });
+      if (command.occupation !== undefined) {
+        updates.push(
+          { col: 'occupation', val: command.occupation },
+          {
+            col: 'occupation_search_key',
+            val: command.occupation ? occupationSearchKey(command.occupation) : null,
+          },
+        );
+      }
       if (command.referenceMembershipId !== undefined)
         updates.push({ col: 'reference_membership_id', val: command.referenceMembershipId });
       if (command.referenceName !== undefined) {

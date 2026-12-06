@@ -29,6 +29,8 @@ export interface RenewalBrowseItem {
   };
   readonly isOpen: boolean;
   readonly parentArchived: boolean;
+  readonly renewalAvailableOn?: string;
+  readonly nextFollowup?: { dueAt: string; caseId: string };
 }
 export interface RenewalBrowseDetail extends RenewalBrowseItem {
   readonly phone: string | null;

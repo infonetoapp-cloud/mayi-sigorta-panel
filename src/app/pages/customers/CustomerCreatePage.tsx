@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { taxNumberSchema, manualCustomerNumberSchema } from '../../../shared/customer-registration';
 import { istanbulToday, validBirthDate } from '../../../shared/customer-profile';
 import { CustomerReferenceField } from './CustomerReferenceField';
+import { CustomerOccupationField } from './CustomerOccupationField';
 import type { ApiResponse, CustomerDto, CustomerType } from '../../../shared/types';
 import { getCsrfToken, invalidateCsrfToken, parseAppError } from '../../App';
 import { PageHeader } from '../../components/layout/PageContainer';
@@ -19,6 +20,7 @@ const initial = {
   insurerId: '',
   customerNumber: '',
   birthDate: '',
+  occupation: '',
   referenceName: '',
   referenceMembershipId: '',
   firstName: '',
@@ -294,6 +296,7 @@ export default function CustomerCreatePage() {
       phone: values.phone || null,
       address: values.address || null,
       ...(type === 'INDIVIDUAL' && values.birthDate ? { birthDate: values.birthDate } : {}),
+      ...(type === 'INDIVIDUAL' && values.occupation ? { occupation: values.occupation } : {}),
       ...(values.referenceMembershipId
         ? { referenceMembershipId: values.referenceMembershipId }
         : {}),
@@ -450,6 +453,10 @@ export default function CustomerCreatePage() {
                     {field('firstName', 'Ad', 100)}
                     {field('lastName', 'Soyad', 100)}
                     {field('birthDate', 'Doğum tarihi', undefined, 'date')}
+                    <CustomerOccupationField
+                      value={draft.occupation}
+                      onChange={(occupation) => setDraft((old) => ({ ...old, occupation }))}
+                    />
                   </>
                 ) : (
                   <>

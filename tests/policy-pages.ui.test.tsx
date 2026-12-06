@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { Link, MemoryRouter, Route, Routes, useNavigate } from 'react-router';
+import { Link, MemoryRouter, Route, Routes, useNavigate, type InitialEntry } from 'react-router';
 import PolicyListPage from '../src/app/pages/policies/PolicyListPage';
 import PolicyDetailPage from '../src/app/pages/policies/PolicyDetailPage';
 import PolicyLegacyPage from '../src/app/pages/policies/PolicyLegacyPage';
@@ -51,7 +51,7 @@ function HistoryBack() {
   const navigate = useNavigate();
   return <button onClick={() => void navigate(-1)}>Tarayıcı geri</button>;
 }
-function mount(path = '/policies') {
+function mount(path: InitialEntry = '/policies') {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <WorkNavigationProvider>
@@ -546,4 +546,41 @@ it('returns from policy detail to the same customer policy page and row', async 
   const url = urls.find((url) => url.startsWith('/api/policies?'))!;
   expect(url).toContain('pageSize=20');
   expect(url).not.toContain('limit=');
+});
+
+it('returns from a newly saved policy to the latest page of the originating customer', async () => {
+  const urls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      urls.push(url);
+      if (url === '/api/policies/a') return response(policy());
+      if (url.startsWith('/api/policies?'))
+        return response({ items: [policy()], hasMore: false, nextCursor: null });
+      if (url.includes('/renewals')) return response({ items: [], nextCursor: null });
+      return response(customerDetailFixture('customer', { displayName: 'Yetkili Müşteri' }));
+    }),
+  );
+  mount({
+    pathname: '/policies/a',
+    state: {
+      customerProfileUrl:
+        '/customers/customer?section=policies&after=old&policiesAfter=new&renewalsAfter=keep',
+      listPositionKey: 'old-page',
+      policyCreated: 'a',
+      policySaved: 'a',
+      renewalPending: true,
+    },
+  });
+  expect(
+    await screen.findByText('Poliçe kaydedildi. Yenileme kaydı henüz doğrulanamadı.'),
+  ).toBeTruthy();
+  const back = await screen.findByRole('link', { name: 'Müşterinin poliçelerine dön' });
+  expect(back.getAttribute('href')).toBe('/customers/customer?section=policies&renewalsAfter=keep');
+  fireEvent.click(back);
+  const row = await screen.findByRole('link', { name: /Birleşik Kasko.*POL-a/ });
+  await waitFor(() => expect(document.activeElement).toBe(row));
+  const url = urls.find((item) => item.startsWith('/api/policies?'))!;
+  expect(url).toContain('sort=created_at_desc');
+  expect(url).not.toContain('cursor=');
 });

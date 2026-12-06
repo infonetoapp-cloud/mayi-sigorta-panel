@@ -1,19 +1,38 @@
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import miniflare from 'miniflare';
 import { z } from 'zod';
 import { canonicalizePayload } from '../../src/server/mutations/canonical';
-import { RESTORE_LIMITS } from './local-restore-proof';
+import {
+  LOCAL_RESTORE_SCHEMA_VERSION,
+  RESTORE_LIMITS,
+  restoreMigrationFiles,
+} from './local-restore-proof';
 import { orderedD1Import, OrderedImportFailure } from './ordered-d1-import';
 import { verifyOperationalRecovery } from './operational-data-proof';
 
 // Offline SYNTHETIC proof only: no caller-supplied target, account, remote binding or credentials.
-export const AUTH_RESTORE_SCHEMA_HASH =
-  '3543294fcc612f150b81e96d8eff550502ac049a378b0127d5f94f897279a453';
+const acceptedSchemas = {
+  '0042': {
+    last: '0042_shared_customer_visibility.sql',
+    historyCount: 43,
+    indexCount: 245,
+    hash: '3543294fcc612f150b81e96d8eff550502ac049a378b0127d5f94f897279a453',
+  },
+  '0044': {
+    last: '0044_customer_demographics.sql',
+    historyCount: 46,
+    indexCount: 247,
+    hash: '821e67c5f746eeb10e348d65d5ab2483fca7a59292761268d3212853c9623490',
+  },
+} as const;
+const currentSchema = acceptedSchemas[LOCAL_RESTORE_SCHEMA_VERSION];
+type AuthSchemaVersion = keyof typeof acceptedSchemas;
+export const AUTH_RESTORE_SCHEMA_HASH = currentSchema.hash;
 const SOURCE_ID = 'synthetic-local-auth-source';
 const ISO = '2026-09-01T00:00:00.000Z';
 export const SYNTHETIC_AUTH_TIME = Date.parse(ISO);
@@ -36,7 +55,7 @@ const artifactSchema = z.strictObject({
 });
 type Artifact = z.infer<typeof artifactSchema>;
 export type AuthBackupArtifact = Artifact;
-const manifestSchema = z.strictObject({
+const manifestBase = z.strictObject({
   format: z.literal('mayi-local-auth-manifest-v1'),
   classification: z.literal('SYNTHETIC/LOCAL'),
   createdBy: z.literal('local-auth-restore-proof'),
@@ -44,23 +63,32 @@ const manifestSchema = z.strictObject({
   appVersion: z.literal('0.1.0'),
   createdAt: z.literal(ISO),
   bookmark: z.literal('synthetic-paused-native-export'),
-  schemaVersion: z.literal('0042'),
-  highestMigration: z.literal('0042_shared_customer_visibility.sql'),
-  history: z
-    .array(z.strictObject({ id: z.number().int(), name: z.string(), sourceSha256: digest }))
-    .length(43),
-  counts: z.strictObject({
-    table: z.literal(64),
-    index: z.literal(245),
-    trigger: z.literal(247),
-    view: z.literal(3),
-  }),
   schemaHash: digest,
   rowCounts: z.record(identifier, z.number().int().nonnegative()),
   fingerprints: z.record(identifier, digest),
   artifactSha256: digest,
   completion: z.literal('COMPLETE'),
 });
+function manifestForSchema<Version extends AuthSchemaVersion>(version: Version) {
+  const schema = acceptedSchemas[version];
+  return manifestBase.extend({
+    schemaVersion: z.literal(version),
+    highestMigration: z.literal(schema.last),
+    history: z
+      .array(z.strictObject({ id: z.number().int(), name: z.string(), sourceSha256: digest }))
+      .length(schema.historyCount),
+    counts: z.strictObject({
+      table: z.literal(64),
+      index: z.literal(schema.indexCount),
+      trigger: z.literal(247),
+      view: z.literal(3),
+    }),
+  });
+}
+const manifestSchema = z.discriminatedUnion('schemaVersion', [
+  manifestForSchema('0042'),
+  manifestForSchema(LOCAL_RESTORE_SCHEMA_VERSION),
+]);
 export type AuthRestoreManifest = z.infer<typeof manifestSchema>;
 export interface SyntheticAuthBackup {
   artifactJson: string;
@@ -69,12 +97,8 @@ export interface SyntheticAuthBackup {
 }
 const SCHEMA_SQL =
   "SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE name NOT LIKE '_cf_%' AND name<>'sqlite_sequence' ORDER BY type,name";
-const files = () =>
-  readdirSync('db/migrations')
-    .filter((n) => /^\d{4}_.+\.sql$/.test(n))
-    .sort();
-const migrations = () =>
-  files().map((name, i) => ({
+const migrations = (version: AuthSchemaVersion) =>
+  restoreMigrationFiles(version).map((name, i) => ({
     id: i + 1,
     name,
     sourceSha256: sha(readFileSync(resolve('db/migrations', name), 'utf8')),
@@ -117,10 +141,12 @@ export function authSchemaHash(schema: Artifact['schema']) {
   rows.sort((a, b) => lexical(a[0], b[0]) || lexical(a[1], b[1]));
   return sha(JSON.stringify(rows));
 }
-function referenceSchema() {
+function referenceSchema(version: AuthSchemaVersion) {
   const ref = new DatabaseSync(':memory:');
   try {
-    for (const name of files()) ref.exec(readFileSync(resolve('db/migrations', name), 'utf8'));
+    for (const name of restoreMigrationFiles(version)) {
+      ref.exec(readFileSync(resolve('db/migrations', name), 'utf8'));
+    }
     // Exact installed official runner ledger; it is recovery history, not an application migration.
     ref.exec(
       'CREATE TABLE IF NOT EXISTS "d1_migrations"(\n\t\tid         INTEGER PRIMARY KEY AUTOINCREMENT,\n\t\tname       TEXT UNIQUE,\n\t\tapplied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL\n);',
@@ -167,10 +193,10 @@ function manifestFor(artifact: Artifact, artifactJson: string): AuthRestoreManif
     appVersion: '0.1.0',
     createdAt: ISO,
     bookmark: 'synthetic-paused-native-export',
-    schemaVersion: '0042',
-    highestMigration: '0042_shared_customer_visibility.sql',
-    history: migrations(),
-    counts: { table: 64, index: 245, trigger: 247, view: 3 },
+    schemaVersion: LOCAL_RESTORE_SCHEMA_VERSION,
+    highestMigration: currentSchema.last,
+    history: migrations(LOCAL_RESTORE_SCHEMA_VERSION),
+    counts: { table: 64, index: currentSchema.indexCount, trigger: 247, view: 3 },
     schemaHash: authSchemaHash(artifact.schema),
     ...summary(artifact),
     artifactSha256: sha(artifactJson),
@@ -652,11 +678,12 @@ export async function restoreSyntheticAuthBackup(input: SyntheticAuthBackup) {
   assert(sha(input.artifactJson) === manifest.artifactSha256, 'ARTIFACT_HASH_MISMATCH');
   const artifact = artifactSchema.parse(JSON.parse(input.artifactJson));
   assert(encode(artifact) === input.artifactJson, 'EXPORT_NOT_CANONICAL');
-  const reference = referenceSchema();
-  assert(authSchemaHash(reference) === AUTH_RESTORE_SCHEMA_HASH, 'LOCAL_REFERENCE_DRIFT');
+  const reference = referenceSchema(manifest.schemaVersion);
+  const expectedSchemaHash = acceptedSchemas[manifest.schemaVersion].hash;
+  assert(authSchemaHash(reference) === expectedSchemaHash, 'LOCAL_REFERENCE_DRIFT');
   assert(
-    authSchemaHash(artifact.schema) === AUTH_RESTORE_SCHEMA_HASH &&
-      manifest.schemaHash === AUTH_RESTORE_SCHEMA_HASH,
+    authSchemaHash(artifact.schema) === expectedSchemaHash &&
+      manifest.schemaHash === expectedSchemaHash,
     'SCHEMA_MISMATCH',
   );
   const schemaIdentity = (rows: Artifact['schema']) =>
@@ -664,8 +691,9 @@ export async function restoreSyntheticAuthBackup(input: SyntheticAuthBackup) {
       rows.map((r) => [r.type, r.name, r.tbl_name, r.sql === null ? null : sqlTokens(r.sql)]),
     );
   assert(schemaIdentity(artifact.schema) === schemaIdentity(reference), 'SCHEMA_MISMATCH');
+  const migrationHistory = migrations(manifest.schemaVersion);
   assert(
-    canonicalizePayload(manifest.history) === canonicalizePayload(migrations()),
+    canonicalizePayload(manifest.history) === canonicalizePayload(migrationHistory),
     'MIGRATION_HISTORY_MISMATCH',
   );
   const ledger = artifact.data.d1_migrations;
@@ -673,7 +701,7 @@ export async function restoreSyntheticAuthBackup(input: SyntheticAuthBackup) {
     ledger &&
       canonicalizePayload(
         ledger.map((r) => ({ id: r.id, name: r.name })).sort((a, b) => Number(a.id) - Number(b.id)),
-      ) === canonicalizePayload(migrations().map(({ id, name }) => ({ id, name }))),
+      ) === canonicalizePayload(migrationHistory.map(({ id, name }) => ({ id, name }))),
     'MIGRATION_HISTORY_MISMATCH',
   );
   const expectedTables = reference

@@ -255,14 +255,14 @@ it('loads the saved prices in parallel while authorization of the case detail is
 it('saves the first Anadolu quote amount directly and opens the linked case in the background', async () => {
   const requests = setup(false, false, true, true);
   const form = within(await screen.findByRole('form', { name: 'Teklif kaydı' }));
-  await form.findByText('Anadolu Sigorta', { selector: 'p' });
+  expect(await form.findByLabelText('Sigorta şirketi')).toHaveProperty('value', 'i1');
   expect(screen.queryByRole('button', { name: 'Teklif çalışmasını aç' })).toBeNull();
   expect(requests.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
   fireEvent.change(form.getByLabelText('Teklif tutarı (TL)'), { target: { value: '15.620,50' } });
   fireEvent.click(form.getByRole('button', { name: 'Tutarı kaydet' }));
   await form.findByRole('alert');
   fireEvent.click(form.getByRole('button', { name: 'Kaydı doğrula' }));
-  await form.findByText('Teklif tutarı kaydedildi.');
+  await screen.findByText('Teklif tutarı kaydedildi.');
   await screen.findByText('15.620,50 ₺');
   expect(
     requests.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => url),
@@ -270,11 +270,16 @@ it('saves the first Anadolu quote amount directly and opens the linked case in t
 });
 it('records the next Anadolu amount as a new revision of the existing price', async () => {
   const requests = setup();
+  const add = await screen.findByRole('button', { name: 'Sigorta şirketi ekle' });
+  await waitFor(() => expect((add as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(add);
   const form = within(await screen.findByRole('form', { name: 'Teklif kaydı' }));
-  await form.findByText('Anadolu Sigorta', { selector: 'p' });
+  const insurer = await form.findByLabelText('Sigorta şirketi');
+  await form.findByRole('option', { name: 'Anadolu Sigorta' });
+  fireEvent.change(insurer, { target: { value: 'i1' } });
   fireEvent.change(form.getByLabelText('Teklif tutarı (TL)'), { target: { value: '15.620,50' } });
   fireEvent.click(form.getByRole('button', { name: 'Tutarı kaydet' }));
-  await form.findByText('Teklif tutarı kaydedildi.');
+  await screen.findByText('Teklif tutarı kaydedildi.');
   await screen.findByText('15.620,50 ₺');
   expect(
     requests.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => url),

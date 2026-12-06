@@ -47,11 +47,26 @@ afterAll(async () => {
   await f?.mf.dispose();
 });
 
-it('same agency primitive sends five statements once, preserves exact replay and rejects conflicts without auth effects', async () => {
+it('provisions default payment methods in one batch, preserving replay and auth isolation', async () => {
   const db = (await remote.openRemoteAdminDatabase(target, env, fetch)) as D1Database;
   const first = await provisionInitialAgency(db, target);
   const firstBatch = calls[0]!.batch!;
-  expect(firstBatch).toHaveLength(5);
+  expect(firstBatch).toHaveLength(9);
+  const paymentRows = [
+    {
+      code: 'CRM_CASH_TRANSFER',
+      name: 'Havale / Nakit',
+      supports_installments: 0,
+      max_installments: 9,
+    },
+    { code: 'CRM_MAIL_ORDER', name: 'Mail Order', supports_installments: 1, max_installments: 9 },
+    { code: 'CRM_OPEN_TERM', name: 'Açık vade', supports_installments: 0, max_installments: 9 },
+    { code: 'CRM_VIRTUAL_POS', name: 'Sanal POS', supports_installments: 1, max_installments: 9 },
+  ];
+  const paymentStatements = firstBatch.filter((statement) =>
+    /INSERT INTO payment_methods/.test(statement.sql),
+  );
+  expect(paymentStatements).toHaveLength(paymentRows.length);
   expect(calls).toHaveLength(1);
   expect(firstBatch.filter((s) => /INSERT INTO agencies/.test(s.sql))).toHaveLength(1);
   expect(firstBatch.filter((s) => /INSERT INTO system_audit_events/.test(s.sql))).toHaveLength(1);
@@ -70,6 +85,16 @@ it('same agency primitive sends five statements once, preserves exact replay and
     provisionInitialAgency(db, { ...target, operationKey: 'conflicting-operation' }),
   ).rejects.toThrow();
   expect(calls).toHaveLength(4); // one request per explicit operation, no retry
+  expect(
+    (
+      await f.db
+        .prepare(
+          'SELECT code,name,supports_installments,max_installments FROM payment_methods WHERE agency_id=? ORDER BY code',
+        )
+        .bind(target.agencyId)
+        .all()
+    ).results,
+  ).toEqual(paymentRows);
   for (const table of [
     'users',
     'agency_memberships',

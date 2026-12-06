@@ -594,7 +594,7 @@ async function authenticate(page, user, password) {
   );
   await page.getByRole('button', { name: 'Giriş Yap', exact: true }).click();
   assert.equal((await response).status(), 200);
-  await page.getByRole('heading', { name: 'Genel Bakış', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Yenilemeler', exact: true }).waitFor();
   const auth = await page.evaluate(async () => {
     const r = await fetch('/api/auth/session', { cache: 'no-store' });
     const j = await r.json();
