@@ -1,0 +1,87 @@
+.followup-queue-panel {
+  display: grid;
+  gap: var(--space-4);
+}
+.followup-queue-panel form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2);
+}
+.followup-queue-views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.followup-queue-views [aria-pressed='true'] {
+  color: var(--selected-text);
+  background: var(--selected-surface);
+  border-color: var(--ring);
+}
+.followup-queue-panel > :is(p, [role='alert']) {
+  margin: 0;
+  color: var(--muted-foreground);
+}
+.followup-queue-rows {
+  padding: 0;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  list-style: none;
+}
+.followup-queue-rows li + li {
+  border-block-start: 1px solid var(--border);
+}
+.followup-queue-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-2);
+  min-block-size: var(--target-touch);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius);
+  color: var(--foreground);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.followup-queue-row:hover {
+  background: var(--table-hover);
+}
+.followup-queue-row:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.followup-queue-row-name {
+  display: grid;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  font-size: var(--text-body);
+}
+.followup-queue-row-name strong {
+  font-weight: 690;
+}
+.followup-queue-row-name span,
+.followup-queue-row-time {
+  color: var(--muted-foreground);
+  font-size: var(--text-small);
+}
+.followup-queue-row-time,
+.followup-queue-row-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.followup-queue-row-action {
+  justify-self: start;
+  min-height: 2.375rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--foreground);
+  padding-inline: var(--space-3);
+  font-size: var(--text-small);
+  font-weight: 650;
+}
+.followup-queue-row-action svg {
+  flex: none;
+}

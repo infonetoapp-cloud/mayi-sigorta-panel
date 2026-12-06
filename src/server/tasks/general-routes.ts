@@ -103,7 +103,7 @@ export function registerGeneralTaskRoutes(app: Hono<E>, dependencies: AppDepende
       },
     );
   }
-  for (const kind of ['reschedule', 'complete', 'assign'] as const)
+  for (const kind of ['reschedule', 'complete', 'cancel', 'assign'] as const)
     app.post(`/api/tasks/:id/${kind}`, async (c) => {
       c.header('Cache-Control', 'private, no-store');
       const a = await auth(c);

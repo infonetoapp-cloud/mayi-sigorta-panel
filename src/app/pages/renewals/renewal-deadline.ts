@@ -28,6 +28,10 @@ export function shiftDeadlineDay(day: string, amount: number | undefined) {
     : new Date(Date.parse(day + 'T00:00:00Z') + amount * dayMs).toISOString().slice(0, 10);
 }
 
+export function isEarlyForRenewal(availableOn: string | undefined, today = istanbulDay()) {
+  return !!availableOn && today < availableOn;
+}
+
 export function deadlinePresentation(date: string, today = istanbulDay()) {
   const value = new Date(date + 'T00:00:00Z');
   if (!Number.isFinite(value.valueOf()) || value.toISOString().slice(0, 10) !== date)

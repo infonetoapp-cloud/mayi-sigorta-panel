@@ -85,7 +85,7 @@ try {
     await page.getByLabel('E-posta', { exact: true }).fill(user.email);
     await page.getByLabel('Şifre', { exact: true }).fill(passwords[actorIndex]);
     await button('Giriş Yap').click();
-    await page.getByRole('heading', { name: 'Genel Bakış', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Yenilemeler', exact: true }).waitFor();
     stage = `${user.id}:${width}:task-return`;
     await page.goto(origin + '/today-work');
     await page.locator('.today-task-row').first().click();

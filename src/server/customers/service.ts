@@ -30,6 +30,10 @@ import {
   istanbulToday,
   validBirthDate,
   referenceSearchKey,
+  occupationSearchKey,
+  birthDateCutoffForAge,
+  MAX_CUSTOMER_AGE_FILTER,
+  MAX_CUSTOMER_OCCUPATION_LENGTH,
   type CustomerReferenceOptions,
 } from '../../shared/customer-profile';
 import type { AuthenticatedUserContext } from '../auth/identity';
@@ -95,6 +99,7 @@ export class ValidationError extends Error {
 // ---------------------- ZOD DOĞRULAMA ŞEMALARI (STRICT) ----------------------
 
 const customerEmail = z.string().trim().max(254).email('Geçerli bir e-posta giriniz');
+const occupationLabel = z.string().trim().min(1).max(MAX_CUSTOMER_OCCUPATION_LENGTH);
 const profileFields = {
   birthDate: z
     .string()
@@ -106,6 +111,7 @@ const profileFields = {
     .optional(),
   referenceMembershipId: z.string().trim().min(1).max(128).nullable().optional(),
   referenceName: z.string().trim().min(1).max(120).nullable().optional(),
+  occupation: occupationLabel.nullable().optional(),
 };
 
 export const CreateCustomerSchema = z
@@ -258,6 +264,7 @@ export function decodeCursor(
 
 export interface RawCustomerRow {
   birth_date?: string | null;
+  occupation?: string | null;
   reference_membership_id?: string | null;
   reference_name?: string | null;
   id: string;
@@ -305,6 +312,7 @@ export function toCustomerDto(row: RawCustomerRow): CustomerDto {
   const hasIdentity = Boolean(row.identity_ciphertext);
   return {
     birthDate: row.birth_date ?? null,
+    occupation: row.occupation ?? null,
     referenceMembershipId: row.reference_membership_id ?? null,
     referenceName: row.reference_name ?? null,
     id: row.id,
@@ -363,12 +371,16 @@ async function resolveProfileFields(
 ) {
   if (type !== 'INDIVIDUAL' && data.birthDate != null)
     throw new ValidationError('Doğum tarihi yalnız bireysel müşteriler içindir.');
+  if (type !== 'INDIVIDUAL' && data.occupation != null)
+    throw new ValidationError('Meslek yalnız bireysel müşteriler içindir.');
   const profile: {
     birthDate?: string | null;
+    occupation?: string | null;
     referenceMembershipId?: string | null;
     referenceName?: string | null;
   } = {};
   if (data.birthDate !== undefined) profile.birthDate = data.birthDate;
+  if (data.occupation !== undefined) profile.occupation = data.occupation;
   if (data.referenceMembershipId !== undefined || data.referenceName !== undefined) {
     profile.referenceMembershipId = data.referenceMembershipId ?? null;
     profile.referenceName = data.referenceName ?? null;
@@ -692,7 +704,12 @@ export async function updateCustomer(
       : (finalCompanyTitle ?? existing.display_name));
 
   const changedFields: string[] = [];
-  for (const field of ['birthDate', 'referenceMembershipId', 'referenceName'] as const) {
+  for (const field of [
+    'birthDate',
+    'occupation',
+    'referenceMembershipId',
+    'referenceName',
+  ] as const) {
     const old = toCustomerDto(existing)[field] ?? null;
     if (profile[field] !== undefined && profile[field] !== old) changedFields.push(field);
   }
@@ -724,6 +741,7 @@ export async function updateCustomer(
   const hasIdentity = Boolean(existing.identity_ciphertext);
   const updatedDto: CustomerDto = {
     birthDate: existing.birth_date ?? null,
+    occupation: existing.occupation ?? null,
     referenceMembershipId: existing.reference_membership_id ?? null,
     referenceName: existing.reference_name ?? null,
     ...profile,
@@ -834,12 +852,23 @@ export async function getCustomer(
 export interface ListCustomersQuery {
   referenceMembershipId?: string;
   reference?: string;
+  occupation?: string;
+  occupationSearch?: string;
+  ageMin?: string;
+  ageMax?: string;
   limit?: number | string;
   cursor?: string;
   sort?: string;
   order?: string;
   type?: string;
   search?: string;
+}
+
+function parseAgeFilter(value: string | undefined) {
+  if (value === undefined) return undefined;
+  if (!/^\d{1,4}$/.test(value) || Number(value) > MAX_CUSTOMER_AGE_FILTER)
+    throw new ValidationError('Yaş sıfır veya pozitif bir tam sayı olmalıdır.');
+  return Number(value);
 }
 
 export async function listCustomers(
@@ -932,6 +961,30 @@ export async function listCustomers(
       throw new ValidationError('Geçersiz referans araması.');
     conditions.push('instr(reference_search_key, ?) > 0');
     params.push(referenceSearchKey(query.reference));
+  }
+  if (query.occupation !== undefined || query.occupationSearch !== undefined) {
+    const label = occupationLabel.safeParse(query.occupation ?? query.occupationSearch);
+    if (!label.success || (query.occupation !== undefined && query.occupationSearch !== undefined))
+      throw new ValidationError('Geçersiz meslek filtresi.');
+    conditions.push(
+      query.occupation !== undefined
+        ? 'occupation_search_key = ?'
+        : 'instr(occupation_search_key, ?) > 0',
+    );
+    params.push(occupationSearchKey(label.data));
+  }
+  const ageMin = parseAgeFilter(query.ageMin);
+  const ageMax = parseAgeFilter(query.ageMax);
+  if (ageMin !== undefined || ageMax !== undefined) {
+    if (ageMin !== undefined && ageMax !== undefined && ageMin > ageMax)
+      throw new ValidationError('En küçük yaş en büyük yaştan fazla olamaz.');
+    const today = istanbulToday();
+    conditions.push("type = 'INDIVIDUAL'", "birth_date >= '0001-01-01'", 'birth_date <= ?');
+    params.push(birthDateCutoffForAge(today, ageMin ?? 0));
+    if (ageMax !== undefined) {
+      conditions.push('birth_date > ?');
+      params.push(birthDateCutoffForAge(today, ageMax + 1));
+    }
   }
 
   const term = typeof query.search === 'string' ? query.search.trim() : '';

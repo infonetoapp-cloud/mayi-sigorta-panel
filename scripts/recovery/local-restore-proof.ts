@@ -247,8 +247,12 @@ const domainQueries = [
     WHERE i.insurer_id<>p.insurer_id OR i.branch_id<>p.branch_id LIMIT 1`,
   `SELECT p.id FROM policies p WHERE NOT EXISTS(SELECT 1 FROM payment_methods m
     WHERE m.agency_id=p.agency_id AND m.id=p.payment_method_id AND
-      ((m.supports_installments=0 AND p.installment_count IS NULL) OR
-       (m.supports_installments=1 AND p.installment_count IS NOT NULL AND p.installment_count BETWEEN 2 AND m.max_installments))) LIMIT 1`,
+      CASE
+        WHEN m.code IN ('CRM_VIRTUAL_POS','CRM_MAIL_ORDER') THEN COALESCE(p.single_installment_count,p.installment_count) BETWEEN 1 AND 9
+        WHEN m.code IN ('CRM_CASH_TRANSFER','CRM_OPEN_TERM') THEN p.single_installment_count IS NULL AND p.installment_count IS NULL
+        ELSE p.single_installment_count IS NULL AND ((m.supports_installments=0 AND p.installment_count IS NULL) OR
+          (m.supports_installments=1 AND p.installment_count BETWEEN 2 AND m.max_installments))
+      END) LIMIT 1`,
   `SELECT t.id FROM tasks t JOIN policies p ON p.agency_id=t.agency_id AND p.id=t.policy_id WHERE t.customer_id<>p.customer_id LIMIT 1`,
   `SELECT t.id FROM tasks t JOIN renewal_opportunities r ON r.agency_id=t.agency_id AND r.id=t.renewal_id
     JOIN policies p ON p.agency_id=r.agency_id AND p.id=r.expiring_policy_id

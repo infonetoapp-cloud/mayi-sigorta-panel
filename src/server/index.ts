@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { API_PREFIX } from '../shared/constants';
+import { API_PREFIX, CLIENT_VERSION_PATH } from '../shared/constants';
 import { parseCsrfConfig, parseServerConfig } from './config';
 import {
   createLocalSessionVerifier,
@@ -426,7 +426,7 @@ export function createWorker(
         return applySecurityHeaders(response, {
           appEnv,
           isHttps,
-          isApi: isHtml,
+          isApi: isHtml || canonicalPath === CLIENT_VERSION_PATH,
           allowTurnstile: isHtml && typeof env.TURNSTILE_SITE_KEY === 'string',
         });
       }

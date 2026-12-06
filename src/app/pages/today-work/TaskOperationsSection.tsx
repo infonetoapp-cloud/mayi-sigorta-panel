@@ -35,6 +35,7 @@ interface Props {
   recordName?: string;
   followupOnly?: boolean;
   allowCompleteOnly?: boolean;
+  planningReasons?: boolean;
   planOnly?: boolean;
   historyAction?: 'reschedule' | 'cancel' | 'restore';
   task: TaskOperationTarget;
@@ -766,7 +767,7 @@ export function TaskOperationsSection(props: Props) {
                             )}
                             {op.planFollowup && (
                               <>
-                                {!embeddedPlan && (
+                                {(!embeddedPlan || (props.planningReasons && !rescheduleOnly)) && (
                                   <>
                                     <label htmlFor="followup-reason">
                                       Poliçelendirme neden bekliyor?

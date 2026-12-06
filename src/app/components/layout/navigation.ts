@@ -1,24 +1,21 @@
 import {
   CalendarRange,
   FolderOpen,
-  LayoutDashboard,
   Users,
   FileCheck2,
   Library,
   Settings2,
   UserCog,
+  type LucideIcon,
 } from 'lucide-react';
 import type { workspacePageImports } from '../../workspace-page-imports';
 
+export const RENEWALS_HOME = '/renewals';
+export const AGENCY_OPERATIONS_PATH = '/agency-settings/operations';
+
 export const navigation = [
   {
-    path: '/',
-    label: 'Genel Bakış',
-    icon: LayoutDashboard,
-    description: 'Gününüzü planlayın, çalışma alanınıza hızlıca geçin.',
-  },
-  {
-    path: '/renewals',
+    path: RENEWALS_HOME,
     label: 'Yenilemeler',
     icon: CalendarRange,
     description: 'Açık ve tamamlanan müşteri yenilemeleri.',
@@ -65,16 +62,14 @@ export const navigation = [
 ] satisfies Array<{
   path: keyof typeof workspacePageImports;
   label: string;
-  icon: typeof LayoutDashboard;
+  icon: LucideIcon;
   description: string;
   ownerOnly?: boolean;
 }>;
 
-export function workspaceSection(pathname: string, fromOverview = false) {
-  if (pathname.startsWith('/today-work')) return fromOverview ? '/' : '/renewals';
-  if (pathname.startsWith('/tasks/') || pathname === '/ops/readiness') return '/';
+export function workspaceSection(pathname: string) {
+  if (pathname.startsWith('/today-work') || pathname.startsWith('/tasks/')) return RENEWALS_HOME;
+  if (pathname === '/ops/readiness') return '/agency-settings';
   if (pathname.startsWith('/sales-cases/')) return '/customers';
-  return navigation.find(
-    ({ path }) => pathname === path || (path !== '/' && pathname.startsWith(path + '/')),
-  )?.path;
+  return navigation.find(({ path }) => pathname === path || pathname.startsWith(path + '/'))?.path;
 }

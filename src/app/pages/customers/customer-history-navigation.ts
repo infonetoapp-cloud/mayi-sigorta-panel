@@ -49,6 +49,10 @@ export function customerPoliciesReturn(state: unknown, customerId: string | unde
   return profileReturn(state, customerId, 'policies');
 }
 
+export function customerPoliciesUrl(customerId: string) {
+  return `/customers/${encodeURIComponent(customerId)}?section=policies`;
+}
+
 export function customerManagementReturn(state: unknown, customerId: string | undefined) {
   return profileReturn(state, customerId, 'management');
 }

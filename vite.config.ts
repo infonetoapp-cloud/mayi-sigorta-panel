@@ -2,6 +2,27 @@ import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { resolve } from 'node:path';
+import type { Plugin } from 'vite';
+import { CLIENT_VERSION_PATH } from './src/shared/constants';
+
+function clientVersionPlugin(): Plugin {
+  return {
+    name: 'client-version',
+    apply: 'build',
+    generateBundle(_, bundle) {
+      const entry = Object.values(bundle).find(
+        (item) =>
+          item.type === 'chunk' && item.isEntry && item.facadeModuleId?.endsWith('/index.html'),
+      );
+      if (!entry) this.error('Client HTML entry is missing.');
+      this.emitFile({
+        type: 'asset',
+        fileName: CLIENT_VERSION_PATH.slice(1),
+        source: JSON.stringify({ entry: '/' + entry.fileName }),
+      });
+    },
+  };
+}
 
 // Vite sınır denetleme eklentisi: İstemci derlemesine sunucu kodlarının sızmasını derleme anında engeller.
 function serverBoundaryPlugin() {
@@ -35,7 +56,7 @@ function serverBoundaryPlugin() {
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), serverBoundaryPlugin()],
+  plugins: [react(), tailwindcss(), serverBoundaryPlugin(), clientVersionPlugin()],
   envPrefix: ['VITE_'],
   build: {
     outDir: 'dist/client',

@@ -99,7 +99,7 @@ async function create(who = 'cycle-owner') {
     ),
     201,
   );
-  return { renewalId: r, taskId: t, caseId: c.caseId };
+  return { renewalId: r, taskId: t, caseId: c.caseId, policyId: p };
 }
 function body(s: { taskId: string; caseId: string }) {
   return {
@@ -242,6 +242,77 @@ it('rolls back both domains when the final renewal audit fails', async () => {
     await f.db.prepare('SELECT status,version FROM tasks WHERE id=?').bind(s.taskId).first(),
   ).toEqual({ status: 'OPEN', version: 1 });
 });
+
+it('lists the archived outcome and only shows a successor to its assigned reader', async () => {
+  const s = await create('cycle-staff');
+  const command = body(s);
+  const before = await counts();
+  const sameDay = {
+    ...command,
+    salesCycle: {
+      ...command.salesCycle,
+      nextCycle: { ...command.salesCycle.nextCycle, dueAt: '2028-02-28T21:00:00.000Z' },
+    },
+  };
+  const lateReminder = await post(url(s), sameDay, crypto.randomUUID(), 'cycle-staff');
+  expect(lateReminder.status).toBe(400);
+  expect(await lateReminder.json()).toMatchObject({ error: { code: 'NEXT_CYCLE_DATE_INVALID' } });
+  expect(await counts()).toEqual(before);
+  const result = await data<RenewalLostResult>(
+    await post(url(s), command, crypto.randomUUID(), 'cycle-staff'),
+  );
+  const readList = async (view: string, who = 'cycle-staff') =>
+    data<{ items: { id: string; nextFollowup?: { caseId: string; dueAt: string } }[] }>(
+      await f.request('/api/renewals?view=' + view, 'GET', cookies[who]),
+    );
+  expect((await readList('OPEN')).items.some((item) => item.id === s.renewalId)).toBe(false);
+  expect((await readList('LOST')).items.find((item) => item.id === s.renewalId)).toMatchObject({
+    state: 'LOST',
+  });
+  expect(
+    (await readList('NEXT&from=2028-01-30&to=2028-01-30')).items.find(
+      (item) => item.id === s.renewalId,
+    ),
+  ).toMatchObject({
+    nextFollowup: {
+      caseId: result.salesCycle?.followup?.caseId,
+      dueAt: command.salesCycle.nextCycle.dueAt,
+    },
+  });
+  expect(
+    (await readList('NEXT', 'cycle-other')).items.some((item) => item.id === s.renewalId),
+  ).toBe(false);
+});
+
+it('does not open a duplicate successor when the same vehicle already has next-period coverage', async () => {
+  const s = await create();
+  const replacement = crypto.randomUUID();
+  const details = JSON.stringify({ plate: '34 TK 1234' });
+  await f.db.batch([
+    f.db
+      .prepare(
+        "INSERT INTO customer_vehicles(id,agency_id,customer_id,details_json,normalized_plate) VALUES('cycle-vehicle','agency-auth-test','cycle-c',?,'34TK1234')",
+      )
+      .bind(details),
+    f.db
+      .prepare(
+        "INSERT INTO policies(id,agency_id,customer_id,insurer_id,product_id,branch_id,payment_method_id,assignee_membership_id,policy_number,normalized_policy_number,start_date,end_date,gross_premium_minor,currency) VALUES(?,'agency-auth-test','cycle-c','cycle-i','cycle-p','cycle-b','cycle-pay','membership-cycle-owner',?,?,'2027-01-20','2028-03-01',12345,'TRY')",
+      )
+      .bind(replacement, replacement, replacement),
+    ...[s.policyId, replacement].map((policyId) =>
+      f.db
+        .prepare(
+          "INSERT INTO policy_vehicle_snapshots(policy_id,agency_id,customer_id,vehicle_id,vehicle_version,details_json) VALUES(?,'agency-auth-test','cycle-c','cycle-vehicle',1,?)",
+        )
+        .bind(policyId, details),
+    ),
+  ]);
+  const before = await counts();
+  const response = await post(url(s), body(s));
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({ error: { code: 'NEXT_CYCLE_ALREADY_COVERED' } });
+  expect(await counts()).toEqual(before);
+});
 it('rejects stale case versions, cross-case identity and invalid next dates without partial closure', async () => {
   const s = await create(),
     other = await create(),
@@ -259,9 +330,61 @@ it('rejects stale case versions, cross-case identity and invalid next dates with
     },
   ])
     expect([400, 404, 409]).toContain((await post(url(s), bad)).status);
-  expect([403, 404]).toContain((await post(url(s), b, crypto.randomUUID(), 'cycle-staff')).status);
+  expect(
+    (await post(url(s), { ...b, expectedTaskVersion: 9 }, crypto.randomUUID(), 'cycle-staff'))
+      .status,
+  ).toBe(409);
   expect(await counts()).toEqual(before);
 });
+it('allows an agency-authorized colleague to select a current reason and close without taking assignment', async () => {
+  const s = await create();
+  const context = await data(
+    await f.request(
+      `/api/renewals/${s.renewalId}/cycle-context?mode=close`,
+      'GET',
+      cookies['cycle-staff'],
+    ),
+  );
+  expect(context).toMatchObject({
+    taskId: s.taskId,
+    lossReasons: [{ id: 'cycle-loss', status: 'ACTIVE', version: 1 }],
+    salesCycle: { caseId: s.caseId, canCreateFollowup: true },
+  });
+  const stale = await post(
+    url(s),
+    { ...body(s), expectedLossReasonVersion: 2 },
+    crypto.randomUUID(),
+    'cycle-staff',
+  );
+  expect(stale.status).toBe(409);
+  expect(await stale.json()).toMatchObject({ error: { code: 'LOSS_REASON_VERSION_CONFLICT' } });
+
+  const b = { ...body(s), expectedLossReasonVersion: 1 };
+  const key = crypto.randomUUID();
+  const result = await data<RenewalLostResult>(await post(url(s), b, key, 'cycle-staff'));
+  const proof = await data(
+    await f.request(
+      `/api/sales-cases/${s.caseId}/loss-operations/${result.salesCycle!.operationId}`,
+      'GET',
+      cookies['cycle-staff'],
+    ),
+  );
+  expect(proof).toEqual(result.salesCycle);
+  expect(await data(await post(url(s), b, key, 'cycle-staff'))).toEqual(result);
+  expect(
+    await f.db
+      .prepare(
+        'SELECT status, assignee_membership_id, completed_by_membership_id FROM tasks WHERE id=?',
+      )
+      .bind(s.taskId)
+      .first(),
+  ).toEqual({
+    status: 'COMPLETED',
+    assignee_membership_id: 'membership-cycle-owner',
+    completed_by_membership_id: 'membership-cycle-staff',
+  });
+});
+
 it('permits an explicit documented exception without task.create and keeps that separate from legacy OTHER-note rules', async () => {
   const s = await create('cycle-staff'),
     b = body(s);

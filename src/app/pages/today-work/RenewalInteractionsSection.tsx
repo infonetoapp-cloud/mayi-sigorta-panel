@@ -136,6 +136,8 @@ export function RenewalInteractionsSection({
   initialHistory,
   recordName,
   readOnly = false,
+  quickNote = false,
+  onQuickDone,
 }: {
   renewalId: string;
   onRiskChange: (risk: InteractionRisk) => void;
@@ -145,6 +147,8 @@ export function RenewalInteractionsSection({
   initialHistory?: InteractionHistory | null;
   recordName?: string;
   readOnly?: boolean;
+  quickNote?: boolean;
+  onQuickDone?: (message?: string) => void;
 }) {
   const url = `/api/renewals/${encodeURIComponent(renewalId)}/interactions`;
   const editorId = useId();
@@ -183,6 +187,21 @@ export function RenewalInteractionsSection({
     captureButton = useRef<HTMLButtonElement>(null),
     feedback = useRef<HTMLParagraphElement>(null),
     restoreFocus = useRef(false);
+  const quickStarted = useRef(false);
+  useEffect(() => {
+    if (!quickNote) {
+      quickStarted.current = false;
+      return;
+    }
+    if (readOnly || !data || blocked || quickStarted.current) return;
+    quickStarted.current = true;
+    setOutcome('NOTE');
+    setChannel('OTHER');
+    setPlanFollowup(false);
+    setContact('');
+    setOccurred(localOccurrence(new Date().toISOString()));
+    setOpened(true);
+  }, [blocked, data, quickNote, readOnly]);
   const risk: InteractionRisk = needsRead
     ? 'saved-unread'
     : pending || (busy && opened)
@@ -290,6 +309,7 @@ export function RenewalInteractionsSection({
         restoreFocus.current = true;
         onRiskChange('clean');
         if (plan) onFollowupSaved?.(message);
+        if (quickNote) onQuickDone?.('Not kaydedildi.');
       } else if (mode === 'refresh' && opened) {
         if (planFollowup) {
           const current = await readCustomerResource(
@@ -433,11 +453,15 @@ export function RenewalInteractionsSection({
     event.preventDefault();
     if (locked || saving.current || !data) return;
     const timestamp = canonicalOccurrence(occurred),
-      companyContactId = data.customerType === 'COMPANY' ? contact : null;
+      companyContactId = data.customerType === 'COMPANY' && !quickNote ? contact : null;
     if (!outcome) return setError('Görüşme sonucunu seçin.');
     if (!channel) return setError('İletişim kanalını seçin.');
     if (!timestamp) return setError('Geçerli bir tarih ve saat girin (İstanbul saati).');
-    if (data.customerType === 'COMPANY' && !data.companyContacts.some((row) => row.id === contact))
+    if (
+      data.customerType === 'COMPANY' &&
+      !quickNote &&
+      !data.companyContacts.some((row) => row.id === contact)
+    )
       return setError('Aktif bir irtibat kişisi seçin.');
     if (note.trim().length > 1000) return setError('Not en fazla 1000 karakter olabilir.');
     if (outcome === 'NOTE' && (!note.trim() || note.trim().length > 1000 || channel !== 'OTHER'))
@@ -488,6 +512,7 @@ export function RenewalInteractionsSection({
     setError('');
     restoreFocus.current = true;
     onRiskChange('clean');
+    if (quickNote) onQuickDone?.();
   }
   return (
     <section
@@ -585,21 +610,21 @@ export function RenewalInteractionsSection({
           {opened && (
             <RecordEditorLayout
               id={editorId}
-              title="İletişim kaydı ekle"
+              title={quickNote ? 'Not ekle' : 'İletişim kaydı ekle'}
               titleRef={editorHeading}
-              back="Görüşmelere dön"
+              back={quickNote ? 'Notu kapat' : 'Görüşmelere dön'}
               onBack={closeEditor}
               locked={busy || !!pending || needsRead}
               context={<p>{recordName ?? 'Yenileme görüşmesi'}</p>}
             >
               <form
                 className="interaction-form interaction-capture"
-                aria-label="Yeni iletişim kaydı"
+                aria-label={quickNote ? 'Yeni not' : 'Yeni iletişim kaydı'}
                 noValidate
                 onSubmit={submit}
               >
                 <fieldset disabled={locked}>
-                  <div className="interaction-field">
+                  <div className="interaction-field" hidden={quickNote}>
                     <label htmlFor="interaction-outcome">Görüşme sonucu</label>
                     <select
                       id="interaction-outcome"
@@ -619,7 +644,7 @@ export function RenewalInteractionsSection({
                       ))}
                     </select>
                   </div>
-                  {data.customerType === 'COMPANY' && (
+                  {data.customerType === 'COMPANY' && !quickNote && (
                     <div className="interaction-field">
                       <label htmlFor="interaction-contact">İrtibat kişisi</label>
                       <select
@@ -664,7 +689,11 @@ export function RenewalInteractionsSection({
                       }}
                     />
                   </div>
-                  <details className="interaction-settings" open={comparison || undefined}>
+                  <details
+                    hidden={quickNote}
+                    className="interaction-settings"
+                    open={comparison || undefined}
+                  >
                     <summary>
                       <span>
                         {outcome === 'NOTE'
@@ -775,7 +804,7 @@ export function RenewalInteractionsSection({
                 </fieldset>
                 <div className="interaction-actions record-editor-actions">
                   <Button type="submit" disabled={locked}>
-                    İletişim kaydını kaydet
+                    {quickNote ? 'Notu kaydet' : 'İletişim kaydını kaydet'}
                   </Button>
                   <Button
                     variant="outline"

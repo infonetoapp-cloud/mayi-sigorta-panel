@@ -84,6 +84,7 @@ function fixture(
         renewalVersion: 3,
         taskId: 't',
         taskVersion: 7,
+        lossReasons: [{ id: 'price', code: 'PRICE', name: 'Fiyat', status: 'ACTIVE', version: 1 }],
         salesCycle: { caseId: 'case', expectedCaseVersion: 1, canCreateFollowup: true },
       });
     if (u.includes('/loss-operations/')) return response(cycleResult);

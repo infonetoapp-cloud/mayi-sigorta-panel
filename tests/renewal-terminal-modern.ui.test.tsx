@@ -153,6 +153,40 @@ async function open() {
   await screen.findByRole('option', { name: 'Fiyat' });
 }
 
+it('shows immediate loading feedback and retries the scoped loss reasons after a connection failure', async () => {
+  let attempts = 0;
+  let finishLoad!: (r: Response) => void;
+  const f = fixture(
+    (url) => {
+      if (!url.endsWith('cycle-context?mode=close')) return;
+      if (++attempts === 1) return response(null, 503);
+      return new Promise<Response>((resolve) => {
+        finishLoad = resolve;
+      });
+    },
+    () => true,
+    true,
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Yenilenmedi olarak sonuçlandır' }));
+  await screen.findByText(/Kapatma seçenekleri yüklenemedi/);
+  expect(screen.queryByLabelText('Kayıp nedeni')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Seçenekleri tekrar yükle' }));
+  expect(screen.getByText('Kapatma seçenekleri yükleniyor…')).toBeTruthy();
+  finishLoad(
+    response({
+      renewalId: 'r',
+      renewalVersion: 3,
+      taskId: 't',
+      taskVersion: 7,
+      salesCycle: { caseId: 'case', expectedCaseVersion: 1, canCreateFollowup: true },
+      lossReasons: [reason()],
+    }),
+  );
+  await screen.findByRole('option', { name: 'Fiyat' });
+  expect(f.fetcher.mock.calls.some(([url]) => url === '/api/catalogs/selectable')).toBe(false);
+});
+
 function submit(id = 'price') {
   fireEvent.change(within(form()).getByLabelText('Kayıp nedeni'), { target: { value: id } });
 
@@ -773,6 +807,9 @@ it('saves renewal loss and the selected next-cycle date in one POST and reads ex
 
           taskVersion: 7,
 
+          lossReasons: [
+            { id: 'price', code: 'PRICE', name: 'Fiyat', status: 'ACTIVE', version: 1 },
+          ],
           salesCycle: { caseId: 'case', expectedCaseVersion: 2, canCreateFollowup: true },
         });
 

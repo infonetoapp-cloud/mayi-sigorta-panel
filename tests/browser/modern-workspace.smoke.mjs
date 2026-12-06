@@ -146,7 +146,7 @@ try {
   await page.getByLabel('E-posta', { exact: true }).fill(user.email);
   await page.getByLabel('Şifre', { exact: true }).fill(passwords[index]);
   await button('Giriş Yap').click();
-  await page.getByRole('heading', { name: 'Genel Bakış', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Yenilemeler', exact: true }).waitFor();
   await page.goto(origin + '/today-work');
   let selectedId = await selectFirst();
   if (!before && !preview) {

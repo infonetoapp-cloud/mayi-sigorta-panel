@@ -26,6 +26,8 @@ const item = z.object({
   }),
   isOpen: z.boolean(),
   parentArchived: z.boolean(),
+  renewalAvailableOn: z.iso.date().optional(),
+  nextFollowup: z.object({ dueAt: z.iso.datetime(), caseId: text }).optional(),
 });
 
 export const renewalBrowsePageSchema = z.object({

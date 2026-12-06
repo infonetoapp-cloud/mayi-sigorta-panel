@@ -10,10 +10,11 @@ import type {
   RenewalBrowsePage,
 } from '../../shared/renewal-browsing';
 import { vehicleFieldsSchema } from '../../shared/vehicles';
+import { nextCycleCovered } from '../sales/next-cycle-coverage';
 const key = z.string().regex(/^[A-Za-z0-9_.:-]{1,128}$/);
 export const renewalBrowseQuery = z
   .object({
-    view: z.enum(['OPEN', 'CLOSED', 'ALL']).default('OPEN'),
+    view: z.enum(['OPEN', 'CLOSED', 'LOST', 'NEXT', 'ALL']).default('OPEN'),
     q: z.string().trim().max(80).default(''),
     customerId: key.optional(),
     from: z.string().refine(isCanonicalDateOnly).optional(),
@@ -36,6 +37,7 @@ interface Row {
   policy_number: string;
   start_date: string;
   end_date: string;
+  renewal_available_on: string;
   insurer_name: string;
   branch_name: string;
   gross_premium_minor: number;
@@ -43,6 +45,8 @@ interface Row {
   customer_archived_at: string | null;
   policy_archived_at: string | null;
   policy_status: 'ACTIVE' | 'CANCELLED' | 'VOIDED';
+  next_due_at?: string;
+  next_case_id?: string;
   phone: string | null;
   email: string | null;
   reference_name: string | null;
@@ -52,7 +56,7 @@ interface Row {
   details_json: string | null;
 }
 /** Common records only. Never joins, filters by, returns or guesses another employee's Task. */
-async function selection(
+export async function renewalReadSelection(
   context: AuthenticatedUserContext,
   db: D1Database,
   renewalRead?: RenewalReadAuthorization,
@@ -112,8 +116,8 @@ async function selection(
     health: health.decision === 'ALLOW' ? health.effectiveScope : null,
   };
 }
-const columns = `r.id,r.state,r.version,r.closed_at,p.customer_id,c.display_name,p.id AS policy_id,p.policy_number,p.start_date,p.end_date,i.name AS insurer_name,b.name AS branch_name,p.gross_premium_minor,p.currency,c.archived_at AS customer_archived_at,p.archived_at AS policy_archived_at,p.status AS policy_status`;
-const from = `FROM renewal_opportunities r JOIN policies p ON p.agency_id=r.agency_id AND p.id=r.expiring_policy_id JOIN customers c ON c.agency_id=p.agency_id AND c.id=p.customer_id JOIN insurers i ON i.agency_id=p.agency_id AND i.id=p.insurer_id JOIN insurance_branches b ON b.agency_id=p.agency_id AND b.id=p.branch_id JOIN agency_memberships m ON m.agency_id=r.agency_id JOIN users u ON u.id=m.user_id JOIN agencies a ON a.id=m.agency_id`;
+const columns = `r.id,r.state,r.version,r.closed_at,p.customer_id,c.display_name,p.id AS policy_id,p.policy_number,p.start_date,p.end_date,date(p.end_date,printf('-%d days',COALESCE(settings.renewal_window_days,30))) AS renewal_available_on,i.name AS insurer_name,b.name AS branch_name,p.gross_premium_minor,p.currency,c.archived_at AS customer_archived_at,p.archived_at AS policy_archived_at,p.status AS policy_status`;
+export const renewalReadFrom = `FROM renewal_opportunities r JOIN policies p ON p.agency_id=r.agency_id AND p.id=r.expiring_policy_id JOIN customers c ON c.agency_id=p.agency_id AND c.id=p.customer_id JOIN insurers i ON i.agency_id=p.agency_id AND i.id=p.insurer_id JOIN insurance_branches b ON b.agency_id=p.agency_id AND b.id=p.branch_id JOIN agency_memberships m ON m.agency_id=r.agency_id JOIN users u ON u.id=m.user_id JOIN agencies a ON a.id=m.agency_id LEFT JOIN agency_settings settings ON settings.agency_id=r.agency_id`;
 function item(row: Row): RenewalBrowseItem {
   return {
     id: row.id,
@@ -138,6 +142,10 @@ function item(row: Row): RenewalBrowseItem {
       !row.customer_archived_at &&
       !row.policy_archived_at,
     parentArchived: !!row.customer_archived_at || !!row.policy_archived_at,
+    renewalAvailableOn: row.renewal_available_on,
+    ...(row.next_due_at && row.next_case_id
+      ? { nextFollowup: { dueAt: row.next_due_at, caseId: row.next_case_id } }
+      : {}),
   };
 }
 export async function browseRenewals(
@@ -145,21 +153,42 @@ export async function browseRenewals(
   db: D1Database,
   query: Query,
 ): Promise<RenewalBrowsePage> {
-  const scope = await selection(context, db),
+  const scope = await renewalReadSelection(context, db),
     { where, values } = scope;
   if (query.view === 'OPEN')
     where.push(open, 'c.archived_at IS NULL', 'p.archived_at IS NULL', "p.status='ACTIVE'");
   if (query.view === 'CLOSED') where.push("r.state IN ('WON','LOST','VOIDED')");
+  const nextCycle = query.view === 'NEXT';
+  if (query.view === 'LOST' || nextCycle) where.push("r.state='LOST'");
+  if (nextCycle) {
+    // The successor is a private GENERAL task. Only its assignee with current read access can read it here.
+    where.push(
+      'c.archived_at IS NULL',
+      "t.status='OPEN' AND t.kind='GENERAL' AND t.assignee_membership_id=m.id",
+      "(m.type='OWNER' OR EXISTS(SELECT 1 FROM membership_permissions x WHERE x.membership_id=m.id AND x.permission_code='task.read' AND x.scope IN ('AGENCY','ASSIGNED')))",
+      "(m.type='OWNER' OR EXISTS(SELECT 1 FROM membership_permissions x WHERE x.membership_id=m.id AND x.permission_code='quote.read' AND (x.scope='AGENCY' OR (x.scope='ASSIGNED' AND c.assignee_membership_id=m.id))))",
+      `NOT ${nextCycleCovered('p', 'r', 'coalesce(n.cycle_date,substr(t.due_at,1,10))')}`,
+    );
+  }
+  const cycleFrom = nextCycle
+    ? ` JOIN sales_cases s ON s.agency_id=r.agency_id AND s.renewal_id=r.id
+    JOIN sales_case_result_revisions v ON v.agency_id=s.agency_id AND v.case_id=s.id AND v.id=s.current_result_id AND v.kind='LOST'
+    JOIN sales_cases n ON n.agency_id=v.agency_id AND n.id=v.followup_case_id AND n.origin_result_revision_id=v.id AND n.result='OPEN'
+    JOIN tasks t ON t.agency_id=n.agency_id AND t.id=n.active_task_id AND t.customer_id=c.id
+    JOIN sales_case_tasks link ON link.agency_id=n.agency_id AND link.case_id=n.id AND link.task_id=t.id AND link.purpose='NEXT_CYCLE'`
+    : '';
+  const sortColumn = nextCycle ? 't.due_at' : 'p.end_date';
+  const filterDate = nextCycle ? "date(t.due_at,'+3 hours')" : 'p.end_date';
   if (query.customerId) {
     where.push('c.id=?');
     values.push(query.customerId);
   }
   if (query.from) {
-    where.push('p.end_date>=?');
+    where.push(`${filterDate}>=?`);
     values.push(query.from);
   }
   if (query.to) {
-    where.push('p.end_date<=?');
+    where.push(`${filterDate}<=?`);
     values.push(query.to);
   }
   if (query.q) {
@@ -184,7 +213,7 @@ export async function browseRenewals(
     try {
       cursor = z
         .object({
-          date: z.string().refine(isCanonicalDateOnly),
+          date: nextCycle ? z.iso.datetime() : z.string().refine(isCanonicalDateOnly),
           id: key,
           binding: z.string().length(64),
         })
@@ -194,12 +223,12 @@ export async function browseRenewals(
       throw new RenewalCommandError('INVALID_CURSOR', 400);
     }
     if (cursor.binding !== binding) throw new RenewalCommandError('INVALID_CURSOR', 400);
-    where.push('(p.end_date>? OR (p.end_date=? AND r.id>?))');
+    where.push(`(${sortColumn}>? OR (${sortColumn}=? AND r.id>?))`);
     values.push(cursor.date, cursor.date, cursor.id);
   }
   const rows = await db
     .prepare(
-      `SELECT ${columns} ${from} WHERE ${where.join(' AND ')} ORDER BY p.end_date,r.id LIMIT ?`,
+      `SELECT ${columns}${nextCycle ? ',t.due_at AS next_due_at,n.id AS next_case_id' : ''} ${renewalReadFrom}${cycleFrom} WHERE ${where.join(' AND ')} ORDER BY ${sortColumn},r.id LIMIT ?`,
     )
     .bind(...values, query.limit + 1)
     .all<Row>();
@@ -210,7 +239,7 @@ export async function browseRenewals(
     items: current.map(item),
     nextCursor:
       rows.results.length > query.limit && last
-        ? btoa(JSON.stringify({ date: last.end_date, id: last.id, binding }))
+        ? btoa(JSON.stringify({ date: last.next_due_at ?? last.end_date, id: last.id, binding }))
         : null,
   };
 }
@@ -221,14 +250,14 @@ export async function readRenewal(
   renewalRead?: RenewalReadAuthorization,
 ): Promise<RenewalBrowseDetail> {
   if (!key.safeParse(id).success) throw new RenewalCommandError('NOT_FOUND', 404);
-  const { where, values } = await selection(context, db, renewalRead);
+  const { where, values } = await renewalReadSelection(context, db, renewalRead);
   where.push('r.id=?');
   values.push(id);
   const row = await db
     .prepare(
       `SELECT ${columns},c.phone,c.email,c.reference_name,
  (SELECT CASE WHEN count(*)=1 THEN min(e.external_key) ELSE NULL END FROM external_customer_references e WHERE e.agency_id=c.agency_id AND e.customer_id=c.id AND e.source_namespace='insurer:'||p.insurer_id) AS insurer_number,
- s.vehicle_id,s.vehicle_version,s.details_json ${from} LEFT JOIN policy_vehicle_snapshots s ON s.agency_id=p.agency_id AND s.policy_id=p.id WHERE ${where.join(' AND ')} LIMIT 1`,
+ s.vehicle_id,s.vehicle_version,s.details_json ${renewalReadFrom} LEFT JOIN policy_vehicle_snapshots s ON s.agency_id=p.agency_id AND s.policy_id=p.id WHERE ${where.join(' AND ')} LIMIT 1`,
     )
     .bind(...values)
     .first<Row>();

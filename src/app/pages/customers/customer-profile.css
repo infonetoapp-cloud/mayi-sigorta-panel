@@ -47,6 +47,26 @@
   font-size: 0.875rem;
   color: var(--muted-foreground);
 }
+.customer-profile-demographics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1rem;
+  margin: 0.5rem 0 0;
+  font-size: 0.875rem;
+}
+.customer-profile-demographics > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.45rem;
+  min-inline-size: 0;
+}
+.customer-profile-demographics dt {
+  color: var(--muted-foreground);
+}
+.customer-profile-demographics dd {
+  margin: 0;
+  font-weight: 650;
+}
 
 .customer-profile-nav {
   display: flex;

@@ -6,10 +6,14 @@ import { buildSafeAuditRecord } from '../mutations/audit';
 import {
   generalRescheduleSchema,
   generalCompleteSchema,
+  generalCancelSchema,
+  generalRestoreSchema,
   generalAssignSchema,
   generalTaskCommandResultSchema,
   generalTaskReceiptSchema,
 } from '../../shared/task-general';
+import { RECOVERY_TASK_TITLE } from '../../shared/renewal-analysis';
+import { generalTaskCancelled, generalTaskCancellationAuditAction } from './renewal-plan-source';
 
 export class GeneralTaskError extends Error {
   constructor(
@@ -20,8 +24,22 @@ export class GeneralTaskError extends Error {
   }
 }
 type Ctx = AuthenticatedUserContext;
-type Kind = 'reschedule' | 'complete' | 'assign';
+const commandSchemas = {
+  reschedule: generalRescheduleSchema,
+  complete: generalCompleteSchema,
+  cancel: generalCancelSchema,
+  restore: generalRestoreSchema,
+  assign: generalAssignSchema,
+};
+type Kind = keyof typeof commandSchemas;
 type Result = z.infer<typeof generalTaskCommandResultSchema>;
+const resultStatuses = {
+  reschedule: 'OPEN',
+  complete: 'COMPLETED',
+  cancel: 'CANCELLED',
+  restore: 'OPEN',
+  assign: 'OPEN',
+} as const;
 interface Row {
   taskId: string;
   taskVersion: number;
@@ -42,6 +60,7 @@ interface Row {
   health: number;
   canUpdate: number;
   canAssign: number;
+  cancelled: number;
 }
 function membership(ctx: Ctx) {
   const m = ctx.memberships[0];
@@ -60,10 +79,11 @@ const joins = `FROM tasks t JOIN customers c ON c.agency_id=t.agency_id AND c.id
  LEFT JOIN sales_case_tasks l ON l.agency_id=t.agency_id AND l.task_id=t.id
  LEFT JOIN sales_cases s ON s.agency_id=l.agency_id AND s.id=l.case_id
  LEFT JOIN insurance_branches b ON b.agency_id=s.agency_id AND b.id=s.branch_id`;
-function readGate(ctx: Ctx, taskId: string) {
+export function generalTaskReadSelection(ctx: Ctx) {
   const m = membership(ctx);
   return {
-    sql: `t.agency_id=? AND t.id=? AND t.kind='GENERAL' AND t.renewal_id IS NULL
+    from: joins,
+    sql: `t.agency_id=? AND t.kind='GENERAL' AND t.renewal_id IS NULL
       AND m.id=? AND m.user_id=? AND m.type=? AND m.permission_version=?
       AND m.status='ACTIVE' AND u.status='ACTIVE' AND a.status='ACTIVE'
       AND EXISTS(SELECT 1 FROM auth_identities ai WHERE ai.id=? AND ai.user_id=u.id AND ai.status='ACTIVE')
@@ -71,8 +91,12 @@ function readGate(ctx: Ctx, taskId: string) {
       AND ${scope('m', 'customer.read', 'c.assignee_membership_id=m.id')}
       AND (p.id IS NULL OR ${scope('m', 'policy.read', 'p.assignee_membership_id=m.id OR c.assignee_membership_id=m.id')})
       AND (s.id IS NULL OR ${scope('m', 'quote.read', 'c.assignee_membership_id=m.id')}) AND ${sensitive('m')}`,
-    args: [m.agencyId, taskId, m.id, ctx.userId, m.type, m.permissionVersion, ctx.identityId],
+    args: [m.agencyId, m.id, ctx.userId, m.type, m.permissionVersion, ctx.identityId],
   };
+}
+function readGate(ctx: Ctx, taskId: string) {
+  const { sql, args } = generalTaskReadSelection(ctx);
+  return { sql: `${sql} AND t.id=?`, args: [...args, taskId] };
 }
 const updateGate = `${scope('m', 'task.update', '1=1')} AND ${sensitive('m', true)}`;
 const assignGate = `m.type='OWNER' AND ${sensitive('m', true)}`;
@@ -86,7 +110,8 @@ async function load(db: D1Database, ctx: Ctx, taskId: string) {
      c.archived_at customerArchivedAt,p.archived_at policyArchivedAt,c.assignee_membership_id customerAssignee,
      p.assignee_membership_id policyAssignee,s.result caseResult,s.active_task_id caseActiveTask,
      CASE WHEN ${health} THEN 1 ELSE 0 END health,
-     CASE WHEN ${updateGate} THEN 1 ELSE 0 END canUpdate,CASE WHEN ${assignGate} THEN 1 ELSE 0 END canAssign
+     CASE WHEN ${updateGate} THEN 1 ELSE 0 END canUpdate,CASE WHEN ${assignGate} THEN 1 ELSE 0 END canAssign,
+     CASE WHEN ${generalTaskCancelled('t')} THEN 1 ELSE 0 END cancelled
      ${joins} WHERE ${g.sql}`,
       )
       .bind(...g.args),
@@ -171,9 +196,12 @@ export async function readGeneralTask(db: D1Database, ctx: Ctx, taskId: string) 
     caseId: row.caseId,
     dueAt: row.dueAt,
     assigneeMembershipId: row.assigneeMembershipId,
-    status: row.status,
+    status: row.cancelled ? ('CANCELLED' as const) : row.status,
     canReschedule: writable && !row.caseId && allowedUpdate,
     canComplete: writable && !row.caseId && allowedUpdate,
+    ...(row.title === RECOVERY_TASK_TITLE
+      ? { canCancel: writable && !row.caseId && allowedUpdate }
+      : {}),
     canAssign:
       writable &&
       allowedAssign &&
@@ -272,7 +300,7 @@ async function proof(db: D1Database, ctx: Ctx, taskId: string, operationId: stri
      ${joins} JOIN operation_receipts o ON o.agency_id=t.agency_id
      JOIN audit_events ae ON ae.agency_id=o.agency_id AND ae.correlation_id=o.id AND ae.action=o.action AND ae.target_type='tasks' AND ae.target_id=t.id
        AND ae.actor_user_id=o.actor_user_id AND ae.actor_membership_id=o.actor_membership_id AND ae.idempotency_key=o.idempotency_key AND ae.outcome='SUCCESS'
-     WHERE ${g.sql} AND o.id=? AND o.status='COMPLETED' AND o.action IN ('task.general.reschedule','task.general.complete','task.general.assign')
+     WHERE ${g.sql} AND o.id=? AND o.status='COMPLETED' AND o.action IN ('task.general.reschedule','task.general.complete','task.general.assign','task.general.restore','${generalTaskCancellationAuditAction}')
      AND json_extract(o.response_body,'$.targetId')=t.id`,
       )
       .bind(...g.args, operationId),
@@ -281,14 +309,8 @@ async function proof(db: D1Database, ctx: Ctx, taskId: string, operationId: stri
   const o = results[0]!.results[0]!,
     saved = generalTaskReceiptSchema.parse(JSON.parse(o.response_body)),
     r = saved.result;
-  const operationKind = o.action.slice('task.general.'.length);
-  const command = (
-    operationKind === 'reschedule'
-      ? generalRescheduleSchema
-      : operationKind === 'complete'
-        ? generalCompleteSchema
-        : generalAssignSchema
-  ).parse(saved.command);
+  const operationKind = o.action.slice('task.general.'.length) as Kind;
+  const command = commandSchemas[operationKind].parse(saved.command);
   if (
     r.operationId !== operationId ||
     r.taskId !== taskId ||
@@ -296,7 +318,8 @@ async function proof(db: D1Database, ctx: Ctx, taskId: string, operationId: stri
     o.response_status !== 200 ||
     r.taskVersion !== saved.command.expectedTaskVersion + 1 ||
     row.taskVersion < r.taskVersion ||
-    (operationKind === 'complete' ? r.status !== 'COMPLETED' : r.status !== 'OPEN') ||
+    r.status !== resultStatuses[operationKind] ||
+    (operationKind === 'cancel' && row.taskVersion === r.taskVersion && !row.cancelled) ||
     ('dueAt' in command && r.dueAt !== command.dueAt) ||
     ('assigneeMembershipId' in command &&
       r.assigneeMembershipId !== command.assigneeMembershipId) ||
@@ -322,14 +345,10 @@ export async function writeGeneralTask(
   kind: Kind,
   raw: unknown,
   key: string,
+  restoreRestriction?: D1PreparedStatement,
 ): Promise<{ data: Result; replayed: boolean }> {
-  const input = (
-      kind === 'reschedule'
-        ? generalRescheduleSchema
-        : kind === 'complete'
-          ? generalCompleteSchema
-          : generalAssignSchema
-    ).parse(raw),
+  if (kind === 'restore' && !restoreRestriction) throw new GeneralTaskError('FORBIDDEN', 403);
+  const input = commandSchemas[kind].parse(raw),
     m = membership(ctx),
     action = `task.general.${kind}`,
     hash = await computePayloadHash({ action, targetId: taskId, input });
@@ -367,9 +386,11 @@ export async function writeGeneralTask(
   }
   const { row, g } = await load(db, ctx, taskId);
   if (kind !== 'assign' && row.caseId) throw new GeneralTaskError('CASE_ACTION_REQUIRED');
+  if ((kind === 'cancel' || kind === 'restore') && row.title !== RECOVERY_TASK_TITLE)
+    throw new GeneralTaskError('NOT_FOUND', 404);
   await authorize(db, ctx, row, kind);
   if (
-    row.status !== 'OPEN' ||
+    (kind === 'restore' ? !row.cancelled : row.status !== 'OPEN') ||
     row.taskVersion !== input.expectedTaskVersion ||
     row.customerArchivedAt ||
     (row.caseId && (row.caseResult !== 'OPEN' || row.caseActiveTask !== taskId))
@@ -380,7 +401,7 @@ export async function writeGeneralTask(
   const dueAt = 'dueAt' in input ? input.dueAt : row.dueAt,
     assignee =
       'assigneeMembershipId' in input ? input.assigneeMembershipId : row.assigneeMembershipId,
-    status = kind === 'complete' ? 'COMPLETED' : 'OPEN',
+    closesTask = kind === 'complete' || kind === 'cancel',
     now = new Date().toISOString(),
     operationId = crypto.randomUUID();
   const data = generalTaskCommandResultSchema.parse({
@@ -389,7 +410,7 @@ export async function writeGeneralTask(
     taskVersion: input.expectedTaskVersion + 1,
     dueAt,
     assigneeMembershipId: assignee,
-    status,
+    status: resultStatuses[kind],
   });
   const statements: D1PreparedStatement[] = [
     db
@@ -408,28 +429,32 @@ export async function writeGeneralTask(
         )
         .bind(crypto.randomUUID(), ...g.args, assignee),
     );
+  if (restoreRestriction) statements.push(restoreRestriction);
   const shape =
     kind === 'assign'
       ? "(s.id IS NULL OR (s.result='OPEN' AND s.active_task_id=t.id))"
-      : 's.id IS NULL';
+      : kind === 'restore'
+        ? `s.id IS NULL AND ${generalTaskCancelled('t')}`
+        : 's.id IS NULL';
   statements.push(
     db
       .prepare(
         `UPDATE tasks SET due_at=?,assignee_membership_id=?,status=?,completed_at=?,completed_by_membership_id=?,version=version+1,updated_at=?
-     WHERE agency_id=? AND id=? AND version=? AND kind='GENERAL' AND renewal_id IS NULL AND status='OPEN'
+     WHERE agency_id=? AND id=? AND version=? AND kind='GENERAL' AND renewal_id IS NULL AND status=?
      AND EXISTS(SELECT 1 ${joins} WHERE ${g.sql} AND t.version=? AND t.due_at=? AND t.assignee_membership_id IS ?
        AND c.archived_at IS NULL AND ${shape})`,
       )
       .bind(
         dueAt,
         assignee,
-        status,
-        kind === 'complete' ? now : null,
-        kind === 'complete' ? m.id : null,
+        closesTask ? 'COMPLETED' : 'OPEN',
+        closesTask ? now : null,
+        closesTask ? m.id : null,
         now,
         m.agencyId,
         taskId,
         input.expectedTaskVersion,
+        kind === 'restore' ? 'COMPLETED' : 'OPEN',
         ...g.args,
         input.expectedTaskVersion,
         row.dueAt,
@@ -472,9 +497,11 @@ export async function writeGeneralTask(
       changedFields:
         kind === 'assign'
           ? ['assigneeMembershipId']
-          : kind === 'complete'
-            ? ['status', 'completedAt']
-            : ['dueAt'],
+          : closesTask
+            ? ['status', kind === 'cancel' ? 'cancelledAt' : 'completedAt']
+            : kind === 'restore'
+              ? ['status', 'cancelledAt']
+              : ['dueAt'],
     },
     createdAt: now,
   });
@@ -519,7 +546,7 @@ export async function writeGeneralTask(
         )
         .bind(m.agencyId, ctx.userId, key)
         .first();
-      if (committed) return writeGeneralTask(db, ctx, taskId, kind, raw, key);
+      if (committed) return writeGeneralTask(db, ctx, taskId, kind, raw, key, restoreRestriction);
       throw new GeneralTaskError('CONFLICT');
     }
     throw error;

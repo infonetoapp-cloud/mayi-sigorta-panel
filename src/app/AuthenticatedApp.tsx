@@ -1,11 +1,11 @@
 import { Component, lazy, Suspense, type ReactNode } from 'react';
-import { ArrowRight, CircleAlert, FileQuestion, ShieldAlert } from 'lucide-react';
+import { Activity, ArrowRight, CircleAlert, FileQuestion, ShieldAlert } from 'lucide-react';
 import { Link, Navigate, Route, Routes, useNavigate } from 'react-router';
 import type { AuthSessionDto } from './AuthShell';
 import type { TabType } from './App';
 import { AppShell } from './components/layout/AppShell';
 import { PageHeader, WorkspaceFeedback } from './components/layout/PageContainer';
-import { navigation } from './components/layout/navigation';
+import { AGENCY_OPERATIONS_PATH, navigation, RENEWALS_HOME } from './components/layout/navigation';
 import { BackLink } from './components/layout/BackLink';
 import { Button } from './components/ui/button';
 import { WorkNavigationProvider } from './pages/today-work/work-navigation';
@@ -13,7 +13,6 @@ import { CustomerListContextProvider } from './pages/customers/customer-list-con
 import { workspacePageImports } from './workspace-page-imports';
 
 const CompatibilityPage = lazy(workspacePageImports['/catalogs']);
-const OverviewPage = lazy(workspacePageImports['/']);
 const CustomerListPage = lazy(workspacePageImports['/customers']);
 const CustomerProfilePage = lazy(() => import('./pages/customers/CustomerProfilePage'));
 const CustomerCreatePage = lazy(() => import('./pages/customers/CustomerCreatePage'));
@@ -24,6 +23,7 @@ const PolicyFormPage = lazy(() => import('./pages/policies/PolicyFormPage'));
 const TodayWorkPage = lazy(workspacePageImports['/today-work']);
 const RenewalListPage = lazy(workspacePageImports['/renewals']);
 const RenewalDetailPage = lazy(() => import('./pages/renewals/RenewalDetailPage'));
+const RenewalAnalysisPage = lazy(() => import('./pages/renewals/RenewalAnalysisPage'));
 const ClaimsPage = lazy(workspacePageImports['/claims']);
 const SalesCasePage = lazy(() => import('./pages/sales/SalesCases'));
 const GeneralTaskPage = lazy(() => import('./pages/today-work/GeneralTaskPage'));
@@ -69,8 +69,8 @@ function DeniedPage() {
       description="Bu bölümü yalnız acente sahibi açabilir."
     >
       <Button asChild>
-        <Link to="/">
-          <ArrowRight aria-hidden="true" size={17} /> Genel Bakış’a dön
+        <Link to={RENEWALS_HOME}>
+          <ArrowRight aria-hidden="true" size={17} /> Yenilemelere dön
         </Link>
       </Button>
     </WorkspaceFeedback>
@@ -80,9 +80,9 @@ function PasswordPage({ renderPassword }: { renderPassword: (done: () => void) =
   const navigate = useNavigate();
   return (
     <>
-      <BackLink to="/">Genel Bakış’a dön</BackLink>
+      <BackLink to={RENEWALS_HOME}>Yenilemelere dön</BackLink>
       {renderPassword(() => {
-        void navigate('/');
+        void navigate(RENEWALS_HOME);
       })}
     </>
   );
@@ -141,17 +141,9 @@ export function AuthenticatedApp({
                 </PageBoundary>
               }
             />
-            <Route path="/finance/*" element={<Navigate to="/" replace />} />
-            <Route
-              path="/"
-              element={
-                <PageBoundary resetKey="overview">
-                  <Suspense fallback={<p role="status">Genel bakış yükleniyor…</p>}>
-                    <OverviewPage owner={session.isOwner} />
-                  </Suspense>
-                </PageBoundary>
-              }
-            />
+            {['/', '/overview', '/finance/*', '/workload'].map((path) => (
+              <Route key={path} path={path} element={<Navigate to={RENEWALS_HOME} replace />} />
+            ))}
             <Route
               path="/today-work"
               element={
@@ -167,11 +159,21 @@ export function AuthenticatedApp({
             />
             <Route path="/today-work/legacy" element={<Navigate to="/today-work" replace />} />
             <Route
-              path="/renewals"
+              path={RENEWALS_HOME}
               element={
                 <PageBoundary resetKey="renewals">
                   <Suspense fallback={<p role="status">Sayfa yükleniyor…</p>}>
                     <RenewalListPage owner={session.isOwner} />
+                  </Suspense>
+                </PageBoundary>
+              }
+            />
+            <Route
+              path="/renewals/analysis"
+              element={
+                <PageBoundary resetKey="renewal-analysis">
+                  <Suspense fallback={<p role="status">Sayfa yükleniyor…</p>}>
+                    <RenewalAnalysisPage owner={session.isOwner} />
                   </Suspense>
                 </PageBoundary>
               }
@@ -262,7 +264,9 @@ export function AuthenticatedApp({
             {navigation
               .filter(
                 (item) =>
-                  item.path !== '/' && item.path !== '/customers' && item.path !== '/policies',
+                  item.path === '/agency-settings' ||
+                  item.path === '/catalogs' ||
+                  item.path === '/personnel',
               )
               .map((item) => (
                 <Route
@@ -274,7 +278,19 @@ export function AuthenticatedApp({
                     ) : (
                       <>
                         {item.path !== '/personnel' && item.path !== '/catalogs' && (
-                          <PageHeader title={item.label} description={item.description} />
+                          <PageHeader
+                            title={item.label}
+                            description={item.description}
+                            action={
+                              session.isOwner && (
+                                <Button asChild variant="outline">
+                                  <Link to={AGENCY_OPERATIONS_PATH}>
+                                    <Activity aria-hidden="true" /> İşletim Durumu
+                                  </Link>
+                                </Button>
+                              )
+                            }
+                          />
                         )}
                         <PageBoundary resetKey={item.path}>
                           <Suspense fallback={<p role="status">Sayfa yükleniyor…</p>}>
@@ -292,6 +308,10 @@ export function AuthenticatedApp({
               ))}
             <Route
               path="/ops/readiness"
+              element={<Navigate to={AGENCY_OPERATIONS_PATH} replace />}
+            />
+            <Route
+              path={AGENCY_OPERATIONS_PATH}
               element={
                 session.isOwner ? (
                   <PageBoundary resetKey="operations-readiness">
@@ -308,7 +328,6 @@ export function AuthenticatedApp({
               path="/account/password"
               element={<PasswordPage renderPassword={renderPassword} />}
             />
-            <Route path="/workload" element={<Navigate to="/" replace />} />
             <Route
               path="*"
               element={
@@ -318,8 +337,8 @@ export function AuthenticatedApp({
                   description="Bu bağlantı artık geçerli olmayabilir."
                 >
                   <Button asChild>
-                    <Link to="/">
-                      <ArrowRight aria-hidden="true" size={17} /> Genel Bakış’a dön
+                    <Link to={RENEWALS_HOME}>
+                      <ArrowRight aria-hidden="true" size={17} /> Yenilemelere dön
                     </Link>
                   </Button>
                 </WorkspaceFeedback>

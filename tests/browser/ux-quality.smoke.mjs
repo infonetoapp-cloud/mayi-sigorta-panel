@@ -72,7 +72,7 @@ try {
       await page.getByLabel('E-posta', { exact: true }).fill(user.email);
       await page.getByLabel('Şifre', { exact: true }).fill(passwords[index]);
       await page.getByRole('button', { name: 'Giriş Yap', exact: true }).click();
-      await page.getByRole('heading', { name: 'Genel Bakış', exact: true }).waitFor();
+      await page.getByRole('heading', { name: 'Yenilemeler', exact: true }).waitFor();
       await page.goto(origin + '/today-work');
       await page.locator('.today-task-row').first().click();
       const shot = async (name) => {

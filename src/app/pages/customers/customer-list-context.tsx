@@ -1,10 +1,14 @@
 import { createContext, useContext, useRef, type ReactNode } from 'react';
-interface CustomerListContext {
+export interface CustomerListFilters {
   search: string;
   type: string;
   reference: string;
   referenceMembershipId: string;
-  filter: { search: string; type: string; reference: string; referenceMembershipId: string };
+  occupation: string;
+  age: { mode: string; min: string; max: string };
+}
+interface CustomerListContext extends CustomerListFilters {
+  filter: CustomerListFilters;
   cursors: Array<string | null>;
 }
 type Memory = { current: CustomerListContext | null; entries: Map<string, CustomerListContext> };

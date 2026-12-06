@@ -42,6 +42,7 @@ const customerDetailSchema = z.object({
   hasIdentity: z.boolean(),
   identityMasked: nullableText,
   birthDate: nullableText.optional(),
+  occupation: nullableText.optional(),
   referenceMembershipId: nullableText.optional(),
   referenceName: nullableText.optional(),
   contacts: z.array(contactSchema).optional(),

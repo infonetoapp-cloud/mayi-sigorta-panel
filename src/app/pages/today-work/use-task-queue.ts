@@ -25,7 +25,10 @@ interface State {
   authority: number;
 }
 const initial: State = { data: null, failures: {}, loading: null, authority: 0 };
-export function useTaskQueue(owner: boolean, bookmark?: WorkBookmark) {
+type QueueBookmark = Pick<WorkBookmark, 'queue' | 'pageUrls' | 'appliedSearch'> &
+  Partial<Pick<WorkBookmark, 'taskId' | 'returnFocus'>>;
+
+export function useTaskQueue(owner: boolean, bookmark?: QueueBookmark) {
   const boot = useRef(bookmark);
   const [view, setView] = useState<WorkQueue>(bookmark?.queue ?? 'WORK'),
     [searchTerm, setSearchTerm] = useState(bookmark?.appliedSearch ?? ''),
@@ -231,19 +234,24 @@ export function useTaskQueue(owner: boolean, bookmark?: WorkBookmark) {
     (searchTerm ? '&q=' + encodeURIComponent(searchTerm) : '');
   useEffect(() => {
     const saved = boot.current;
-    boot.current = undefined;
+    let active = true;
     const urls = saved?.pageUrls.length ? saved.pageUrls.slice(0, 10) : [base];
     void restorePages(
       urls.map((url) =>
-        owner && (saved?.queue ?? 'WORK') === 'WORK' && !url.includes('unified=')
+        owner && (saved?.queue ?? view) === 'WORK' && !url.includes('unified=')
           ? url + '&unified=true'
           : url,
       ),
       saved?.queue ?? view,
       false,
       saved?.returnFocus === 'closed-task' ? undefined : saved?.taskId,
-    );
-    return cancel;
+    ).finally(() => {
+      if (active) boot.current = undefined;
+    });
+    return () => {
+      active = false;
+      cancel();
+    };
   }, [base, view, owner, restorePages, cancel]);
   const failure =
     state.failures[view] ?? (!state.data ? Object.values(state.failures).find(Boolean) : undefined);
@@ -254,6 +262,7 @@ export function useTaskQueue(owner: boolean, bookmark?: WorkBookmark) {
     search(value: string) {
       const next = value.trim();
       if (next === searchTerm) return;
+      boot.current = undefined;
       cancel();
       setSearchTerm(next);
     },
@@ -379,6 +388,7 @@ export function useTaskQueue(owner: boolean, bookmark?: WorkBookmark) {
         (next === 'REASSIGNMENT' && !capabilities.reassignment)
       )
         return;
+      boot.current = undefined;
       cancel();
       setState((old) => ({
         ...old,

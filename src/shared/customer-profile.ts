@@ -18,6 +18,20 @@ export function referenceSearchKey(value: string): string {
   return value.normalize('NFC').trim().toLocaleLowerCase('tr-TR').replace(/\s+/gu, ' ');
 }
 
+export const MAX_CUSTOMER_OCCUPATION_LENGTH = 80;
+export const MAX_CUSTOMER_AGE_FILTER = 9999;
+
+export function occupationSearchKey(value: string): string {
+  return referenceSearchKey(value);
+}
+
+export function birthDateCutoffForAge(today: string, age: number): string {
+  const year = Number(today.slice(0, 4)) - age;
+  if (year < 1) return '0000-12-31';
+  const candidate = String(year).padStart(4, '0') + today.slice(4);
+  return validBirthDate(candidate) ? candidate : candidate.slice(0, 8) + '28';
+}
+
 export interface CustomerReferenceOption {
   membershipId: string;
   displayName: string;

@@ -111,7 +111,7 @@ async function verifyShell(page, role) {
   stage = `${role}-desktop-shell`;
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(origin);
-  await page.getByRole('heading', { name: 'Genel Bakış', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Yenilemeler', exact: true }).waitFor();
   const titleTop = await page
     .locator('main h1')
     .evaluate((heading) => heading.getBoundingClientRect().top);
@@ -326,7 +326,7 @@ try {
     await page.getByLabel('E-posta', { exact: true }).fill(user.email);
     await page.getByLabel('Şifre', { exact: true }).fill(passwords[index]);
     await login.click();
-    await page.getByRole('heading', { name: 'Genel Bakış' }).waitFor();
+    await page.getByRole('heading', { name: 'Yenilemeler' }).waitFor();
     for (const [name, route, detail] of mode === 'interactions' ? [] : pages) {
       screen = name;
       stage = `${role}-${screen}`;

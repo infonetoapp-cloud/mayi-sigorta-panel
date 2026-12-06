@@ -14,6 +14,7 @@ import { useCustomerResource } from '../customers/customer-resource';
 import {
   customerHistoryReturn,
   customerPoliciesReturn,
+  customerPoliciesUrl,
   renewalRecordReturn,
 } from '../customers/customer-history-navigation';
 import { policyDetailFor } from './policy-read-schemas';
@@ -68,6 +69,15 @@ function PolicyPage({ id }: { id: string }) {
   const listState =
     returnTo === back && typeof listKey === 'string' ? { listPositionKey: listKey } : undefined;
   const profileReturn = customerPoliciesReturn(location.state, policy?.customer.id);
+  const createdForCustomer = !!policy && location.state?.policyCreated === id;
+  let profileUrl =
+    profileReturn?.to ?? (createdForCustomer ? customerPoliciesUrl(policy.customer.id) : undefined);
+  if (profileUrl && createdForCustomer) {
+    const url = new URL(profileUrl, 'https://panel.invalid');
+    url.searchParams.delete('after');
+    url.searchParams.delete('policiesAfter');
+    profileUrl = url.pathname + url.search;
+  }
   const historyReturn = customerHistoryReturn(location.state, policy?.customer.id);
   const renewalReturn = renewalRecordReturn(location.state, id, 'policyId');
   const otherSection = otherSections.some(([key]) => section === key);
@@ -85,8 +95,15 @@ function PolicyPage({ id }: { id: string }) {
   }
   return (
     <div className="customer-modern policy-modern policy-detail">
-      {profileReturn ? (
-        <BackLink to={profileReturn.to} state={profileReturn.state}>
+      {profileUrl ? (
+        <BackLink
+          to={profileUrl}
+          state={
+            createdForCustomer
+              ? { ...profileReturn?.state, listPositionKey: undefined, savedPolicyId: id }
+              : profileReturn?.state
+          }
+        >
           Müşterinin poliçelerine dön
         </BackLink>
       ) : historyReturn ? (
@@ -134,7 +151,11 @@ function PolicyPage({ id }: { id: string }) {
             )}
           </div>
           {location.state?.policySaved === policy.id && (
-            <p role="status">Poliçe kaydedildi ve güncel detay doğrulandı.</p>
+            <p role="status">
+              {location.state.renewalPending === true
+                ? 'Poliçe kaydedildi. Yenileme kaydı henüz doğrulanamadı.'
+                : 'Poliçe kaydedildi ve güncel detay doğrulandı.'}
+            </p>
           )}
           {policy.archivedAt && (
             <p className="customer-legacy-hint">

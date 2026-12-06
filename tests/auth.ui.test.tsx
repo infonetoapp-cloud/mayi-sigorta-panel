@@ -164,7 +164,7 @@ it('restricted loader renders only forced password replacement and logout then r
     target: { value: 'synthetic replacement phrase' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Şifreyi kaydet' }));
-  await screen.findByRole('heading', { name: 'Genel Bakış' });
+  await screen.findByRole('heading', { name: 'Yenilemeler' });
   expect(screen.queryByRole('menuitem', { name: 'Çıkış Yap' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Hesap menüsü' })).toBeTruthy();
 });

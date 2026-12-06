@@ -6,7 +6,11 @@ import { BackLink } from '../../components/layout/BackLink';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { useCustomerResource } from '../customers/customer-resource';
-import { customerPoliciesReturn } from '../customers/customer-history-navigation';
+import {
+  customerPoliciesReturn,
+  customerPoliciesUrl,
+  renewalProfileReturn,
+} from '../customers/customer-history-navigation';
 import { PolicyReadNotice } from './policy-display';
 import { PolicyForm } from './PolicyForm';
 import {
@@ -159,6 +163,8 @@ export default function PolicyFormPage() {
   const origin = params.get('customerId');
   const location = useLocation();
   const profileReturn = customerPoliciesReturn(location.state, origin ?? undefined);
+  const renewalReturn = renewalProfileReturn(location.state, origin ?? undefined);
+  const profileUrl = profileReturn?.to ?? (origin ? customerPoliciesUrl(origin) : undefined);
   return (
     <div className="customer-modern policy-modern">
       <PageHeader
@@ -169,15 +175,17 @@ export default function PolicyFormPage() {
         to={
           policyId
             ? `/policies/${encodeURIComponent(policyId)}`
-            : (profileReturn?.to ?? '/policies')
+            : (renewalReturn?.to ?? profileUrl ?? '/policies')
         }
-        state={policyId ? location.state : profileReturn?.state}
+        state={policyId ? location.state : (renewalReturn?.state ?? profileReturn?.state)}
       >
         {policyId
           ? 'Poliçeye dön'
-          : profileReturn
-            ? 'Müşterinin poliçelerine dön'
-            : 'Poliçe listesine dön'}
+          : renewalReturn
+            ? 'Yenilemeye dön'
+            : profileUrl
+              ? 'Müşterinin poliçelerine dön'
+              : 'Poliçe listesine dön'}
       </BackLink>
       {policyId ? (
         <EditPolicy key={policyId} id={policyId} />

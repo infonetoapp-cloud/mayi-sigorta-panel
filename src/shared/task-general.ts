@@ -20,6 +20,14 @@ export const generalCompleteSchema = z.strictObject({
   ...common,
   reasonCode: z.enum(['COMPLETED', 'DUPLICATE', 'NO_FURTHER_CONTACT']),
 });
+export const generalCancelSchema = z.strictObject({
+  ...common,
+  reasonCode: z.literal('NO_LONGER_NEEDED'),
+});
+export const generalRestoreSchema = z.strictObject({
+  ...common,
+  reasonCode: z.literal('RESTORED'),
+});
 export const generalAssignSchema = z.strictObject({
   ...common,
   reasonCode: z.literal('REASSIGN'),
@@ -29,13 +37,19 @@ export const generalTaskCommandResultSchema = z.strictObject({
   operationId: z.string().uuid(),
   taskId: id,
   taskVersion: version,
-  status: z.enum(['OPEN', 'COMPLETED']),
+  status: z.enum(['OPEN', 'COMPLETED', 'CANCELLED']),
   dueAt: utcDate,
   assigneeMembershipId: id.nullable(),
 });
 export const generalTaskReceiptSchema = z.strictObject({
   result: generalTaskCommandResultSchema,
-  command: z.union([generalRescheduleSchema, generalCompleteSchema, generalAssignSchema]),
+  command: z.union([
+    generalRescheduleSchema,
+    generalCompleteSchema,
+    generalCancelSchema,
+    generalRestoreSchema,
+    generalAssignSchema,
+  ]),
   targetId: id,
 });
 export const generalTaskContextSchema = z.strictObject({
@@ -49,9 +63,10 @@ export const generalTaskContextSchema = z.strictObject({
   caseId: id.nullable(),
   dueAt: utcDate,
   assigneeMembershipId: id.nullable(),
-  status: z.enum(['OPEN', 'COMPLETED']),
+  status: z.enum(['OPEN', 'COMPLETED', 'CANCELLED']),
   canReschedule: z.boolean(),
   canComplete: z.boolean(),
+  canCancel: z.boolean().optional(),
   canAssign: z.boolean(),
 });
 export const generalAssignmentOptionsSchema = z.strictObject({

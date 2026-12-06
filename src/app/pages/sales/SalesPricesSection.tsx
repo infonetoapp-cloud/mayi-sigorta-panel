@@ -579,136 +579,207 @@ export function SalesPricesSection({
                     <thead>
                       <tr>
                         <th scope="col">Sigorta şirketi</th>
-                        <th scope="col">Fiyat</th>
-                        <th scope="col">Bilgi</th>
-                        <th scope="col">İşlem</th>
+                        <th scope="col">{renewalHistory ? 'Teklif tutarı' : 'Fiyat'}</th>
+                        {!renewalHistory && (
+                          <>
+                            <th scope="col">Bilgi</th>
+                            <th scope="col">İşlem</th>
+                          </>
+                        )}
                       </tr>
                     </thead>
                     <tbody role="rowgroup">
-                      {page.data.items.map((row) => (
-                        <tr
-                          role="row"
-                          key={
-                            row.source === 'PRICE_REVISION'
-                              ? `price:${row.priceId}`
-                              : `quote:${row.quoteId}`
-                          }
-                        >
-                          <th scope="row" role="rowheader">
-                            <strong>{row.insurerName}</strong>
-                            <span className="sales-price-source">
-                              {row.source === 'PRICE_REVISION' ? 'Fiyat kaydı' : 'Kayıtlı teklif'}
-                            </span>
-                          </th>
-                          <td role="cell" data-label="Fiyat" className="sales-price-value">
-                            <strong className="sales-price-amount">
-                              {formatMoneyMinor(row.amountMinor, row.currency)}
-                            </strong>
-                          </td>
-                          <td
-                            role="cell"
-                            data-label="Durum ve koşullar"
-                            className="sales-price-information"
+                      {page.data.items.map((row) =>
+                        renewalHistory ? (
+                          <tr
+                            key={
+                              row.source === 'PRICE_REVISION'
+                                ? 'price:' + row.priceId
+                                : 'quote:' + row.quoteId
+                            }
                           >
-                            {row.source === 'QUOTE_VERSION' ? (
-                              <span
-                                className="record-status"
-                                data-tone={
-                                  row.quoteStatus === 'ACCEPTED'
-                                    ? 'success'
-                                    : row.quoteStatus === 'REJECTED'
-                                      ? 'danger'
-                                      : undefined
-                                }
-                              >
-                                {quoteStatus[row.quoteStatus]}
+                            <th scope="row">
+                              <strong>{row.insurerName}</strong>
+                            </th>
+                            <td data-label="Teklif tutarı">
+                              <div className="renewal-price-row">
+                                <strong>{formatMoneyMinor(row.amountMinor, row.currency)}</strong>
+                                {row.source === 'PRICE_REVISION' && (
+                                  <div className="sales-price-actions">
+                                    {page.data.canManage && (
+                                      <Button
+                                        variant="outline"
+                                        disabled={
+                                          !!draft || locked || eventBlocked || !canOperate()
+                                        }
+                                        data-price-action={row.priceId + ':edit'}
+                                        onClick={(event) => {
+                                          rememberAction(event.currentTarget);
+                                          open(row);
+                                        }}
+                                      >
+                                        Fiyatı güncelle
+                                      </Button>
+                                    )}
+                                    <details className="sales-price-extra-actions">
+                                      <summary>Teklif ayrıntıları</summary>
+                                      {row.eventState && row.eventState !== 'NOT_SHARED' && (
+                                        <p>{salesPriceEventLabels[row.eventState]}</p>
+                                      )}
+                                      <Button
+                                        variant="outline"
+                                        disabled={locked || eventBlocked}
+                                        data-price-action={row.priceId + ':history'}
+                                        onClick={(event) => {
+                                          rememberAction(event.currentTarget);
+                                          setHistory(row);
+                                        }}
+                                      >
+                                        Fiyat geçmişi
+                                      </Button>
+                                      <Button
+                                        variant="outline"
+                                        disabled={!!draft || locked || eventBlocked}
+                                        data-price-action={row.priceId + ':events'}
+                                        onClick={(event) => {
+                                          rememberAction(event.currentTarget);
+                                          setEventPrice(row);
+                                          setHistory(null);
+                                        }}
+                                      >
+                                        Durum kaydı
+                                      </Button>
+                                    </details>
+                                  </div>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        ) : (
+                          <tr
+                            role="row"
+                            key={
+                              row.source === 'PRICE_REVISION'
+                                ? `price:${row.priceId}`
+                                : `quote:${row.quoteId}`
+                            }
+                          >
+                            <th scope="row" role="rowheader">
+                              <strong>{row.insurerName}</strong>
+                              <span className="sales-price-source">
+                                {row.source === 'PRICE_REVISION' ? 'Fiyat kaydı' : 'Kayıtlı teklif'}
                               </span>
-                            ) : (
-                              <>
+                            </th>
+                            <td role="cell" data-label="Fiyat" className="sales-price-value">
+                              <strong className="sales-price-amount">
+                                {formatMoneyMinor(row.amountMinor, row.currency)}
+                              </strong>
+                            </td>
+                            <td
+                              role="cell"
+                              data-label="Durum ve koşullar"
+                              className="sales-price-information"
+                            >
+                              {row.source === 'QUOTE_VERSION' ? (
                                 <span
                                   className="record-status"
                                   data-tone={
-                                    row.eventState === 'CUSTOMER_ACCEPTED'
+                                    row.quoteStatus === 'ACCEPTED'
                                       ? 'success'
-                                      : row.eventState === 'ACCEPTANCE_REVOKED'
-                                        ? 'waiting'
+                                      : row.quoteStatus === 'REJECTED'
+                                        ? 'danger'
                                         : undefined
                                   }
                                 >
-                                  {row.eventState && row.eventState !== 'NOT_SHARED'
-                                    ? salesPriceEventLabels[row.eventState]
-                                    : 'Kaydedildi'}
+                                  {quoteStatus[row.quoteStatus]}
                                 </span>
-                                <small className="sales-price-source">
-                                  Fiyat kaydı: {when(row.createdAt)}
-                                </small>
-                              </>
-                            )}
-                            {row.termsNote && <p>{row.termsNote}</p>}
-                            {row.source === 'PRICE_REVISION' && row.offeredPeriod && (
-                              <p>
-                                {date(row.offeredPeriod.startDate)} –{' '}
-                                {date(row.offeredPeriod.endDate)}
-                              </p>
-                            )}
-                          </td>
-                          <td role="cell" data-label="İşlem" className="sales-price-controls">
-                            <div className="sales-price-actions">
-                              {row.source === 'PRICE_REVISION' ? (
-                                <>
-                                  {page.data.canManage && (
-                                    <Button
-                                      variant="outline"
-                                      disabled={
-                                        !!draft ||
-                                        locked ||
-                                        eventBlocked ||
-                                        quickBlocked ||
-                                        !canOperate()
-                                      }
-                                      data-price-action={row.priceId + ':edit'}
-                                      onClick={(event) => {
-                                        rememberAction(event.currentTarget);
-                                        open(row);
-                                      }}
-                                    >
-                                      Fiyatı güncelle
-                                    </Button>
-                                  )}
-                                  <Button
-                                    variant="outline"
-                                    disabled={locked || eventBlocked}
-                                    data-price-action={row.priceId + ':history'}
-                                    onClick={(event) => {
-                                      rememberAction(event.currentTarget);
-                                      setHistory(row);
-                                    }}
-                                  >
-                                    Fiyat geçmişi
-                                  </Button>
-                                  <details className="sales-price-extra-actions">
-                                    <summary>Diğer işlemler</summary>
-                                    <Button
-                                      variant="outline"
-                                      disabled={!!draft || locked || eventBlocked}
-                                      data-price-action={row.priceId + ':events'}
-                                      onClick={(event) => {
-                                        rememberAction(event.currentTarget);
-                                        setEventPrice(row);
-                                        setHistory(null);
-                                      }}
-                                    >
-                                      Durum kaydı
-                                    </Button>
-                                  </details>
-                                </>
                               ) : (
-                                <span>Kayıtlı teklifin onay ve poliçe bağlantısı korunur.</span>
+                                <>
+                                  <span
+                                    className="record-status"
+                                    data-tone={
+                                      row.eventState === 'CUSTOMER_ACCEPTED'
+                                        ? 'success'
+                                        : row.eventState === 'ACCEPTANCE_REVOKED'
+                                          ? 'waiting'
+                                          : undefined
+                                    }
+                                  >
+                                    {row.eventState && row.eventState !== 'NOT_SHARED'
+                                      ? salesPriceEventLabels[row.eventState]
+                                      : 'Kaydedildi'}
+                                  </span>
+                                  <small className="sales-price-source">
+                                    Fiyat kaydı: {when(row.createdAt)}
+                                  </small>
+                                </>
                               )}
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
+                              {row.termsNote && <p>{row.termsNote}</p>}
+                              {row.source === 'PRICE_REVISION' && row.offeredPeriod && (
+                                <p>
+                                  {date(row.offeredPeriod.startDate)} –{' '}
+                                  {date(row.offeredPeriod.endDate)}
+                                </p>
+                              )}
+                            </td>
+                            <td role="cell" data-label="İşlem" className="sales-price-controls">
+                              <div className="sales-price-actions">
+                                {row.source === 'PRICE_REVISION' ? (
+                                  <>
+                                    {page.data.canManage && (
+                                      <Button
+                                        variant="outline"
+                                        disabled={
+                                          !!draft ||
+                                          locked ||
+                                          eventBlocked ||
+                                          quickBlocked ||
+                                          !canOperate()
+                                        }
+                                        data-price-action={row.priceId + ':edit'}
+                                        onClick={(event) => {
+                                          rememberAction(event.currentTarget);
+                                          open(row);
+                                        }}
+                                      >
+                                        Fiyatı güncelle
+                                      </Button>
+                                    )}
+                                    <Button
+                                      variant="outline"
+                                      disabled={locked || eventBlocked}
+                                      data-price-action={row.priceId + ':history'}
+                                      onClick={(event) => {
+                                        rememberAction(event.currentTarget);
+                                        setHistory(row);
+                                      }}
+                                    >
+                                      Fiyat geçmişi
+                                    </Button>
+                                    <details className="sales-price-extra-actions">
+                                      <summary>Diğer işlemler</summary>
+                                      <Button
+                                        variant="outline"
+                                        disabled={!!draft || locked || eventBlocked}
+                                        data-price-action={row.priceId + ':events'}
+                                        onClick={(event) => {
+                                          rememberAction(event.currentTarget);
+                                          setEventPrice(row);
+                                          setHistory(null);
+                                        }}
+                                      >
+                                        Durum kaydı
+                                      </Button>
+                                    </details>
+                                  </>
+                                ) : (
+                                  <span>Kayıtlı teklifin onay ve poliçe bağlantısı korunur.</span>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        ),
+                      )}
                     </tbody>
                   </table>
                 </div>

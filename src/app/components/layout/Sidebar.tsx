@@ -23,7 +23,7 @@ export function Sidebar({
   account?: ReactNode;
 }) {
   const route = useLocation();
-  const currentSection = workspaceSection(route.pathname, route.state?.fromOverview === true);
+  const currentSection = workspaceSection(route.pathname);
   const link = (item: (typeof navigation)[number]) => (
     <Link
       key={item.path}

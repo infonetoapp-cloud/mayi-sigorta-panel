@@ -109,6 +109,7 @@ export const policyFormCatalogsSchema = z.object({
   products: z.array(catalog.extend({ insurerId: id, branchId: id })),
   paymentMethods: z.array(
     catalog.extend({
+      code: z.string().optional(),
       supportsInstallments: z.boolean(),
       maxInstallments: z.number().int().positive(),
     }),

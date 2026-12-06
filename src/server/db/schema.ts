@@ -924,6 +924,8 @@ export const customers = sqliteTable(
     lastName: text('last_name'),
     companyTitle: text('company_title'),
     birthDate: text('birth_date'),
+    occupation: text('occupation'),
+    occupationSearchKey: text('occupation_search_key'),
     referenceMembershipId: text('reference_membership_id'),
     referenceName: text('reference_name'),
     referenceSearchKey: text('reference_search_key'),
@@ -969,6 +971,8 @@ export const customers = sqliteTable(
       .onUpdate('restrict'),
     uniqueIndex('customers_agency_id_id_uq').on(table.agencyId, table.id),
     index('customers_agency_type_idx').on(table.agencyId, table.type),
+    index('customers_agency_birth_date_idx').on(table.agencyId, table.type, table.birthDate),
+    index('customers_agency_occupation_idx').on(table.agencyId, table.occupationSearchKey),
     index('customers_agency_reference_idx').on(table.agencyId, table.referenceMembershipId),
     index('customers_agency_reference_search_idx').on(table.agencyId, table.referenceSearchKey),
     index('customers_agency_assignee_idx').on(table.agencyId, table.assigneeMembershipId),
@@ -1314,6 +1318,7 @@ export const policies = sqliteTable(
     grossPremiumMinor: integer('gross_premium_minor').notNull(),
     currency: text('currency').notNull(),
     installmentCount: integer('installment_count'),
+    singleInstallmentCount: integer('single_installment_count'),
     status: text('status', { enum: ['ACTIVE', 'CANCELLED', 'VOIDED'] })
       .notNull()
       .default('ACTIVE'),
@@ -1348,6 +1353,10 @@ export const policies = sqliteTable(
     check(
       'policies_identity_variant_reason_consistent',
       sql`(${table.identityVariant} = 0 AND ${table.identityVariantReason} IS NULL) OR (${table.identityVariant} > 0 AND length(trim(${table.identityVariantReason})) >= 3)`,
+    ),
+    check(
+      'policies_single_installment',
+      sql`${table.singleInstallmentCount} IS NULL OR (${table.singleInstallmentCount} = 1 AND ${table.installmentCount} IS NULL)`,
     ),
     check(
       'policies_installment_range',

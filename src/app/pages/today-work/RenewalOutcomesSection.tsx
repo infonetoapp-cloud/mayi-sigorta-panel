@@ -1,7 +1,14 @@
 import { salesLossResultSchema } from '../../../shared/sales-loss';
 import { renewalLossCycleSchema } from '../../../shared/renewal-loss-cycle';
+import { validBirthDate } from '../../../shared/customer-profile';
+import { shiftDeadlineDay } from '../renewals/renewal-deadline';
 import { canonicalOccurrence } from './interaction-model';
-import { readCloseCycle } from './renewal-cycle-context';
+import {
+  estimateNextRenewalDate,
+  prepareCloseCycle,
+  readCloseCycle,
+  suggestRenewalReminder,
+} from './renewal-cycle-context';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type { ApiResponse, LossReasonDto, TodayTaskDto } from '../../../shared/types';
 import { Button } from '../../components/ui/button';
@@ -15,12 +22,17 @@ import { WonPolicyOperation } from './WonPolicyOperation';
 interface Props {
   task: TodayTaskDto;
   cycleEnabled?: boolean;
+  lossCycleFrom?: string;
+  directAction?: 'renew' | 'lost' | 'manage';
+  completedFollowup?: boolean;
+  onDismissRenewal?: () => void;
   read: (signal: AbortSignal) => Promise<TaskReadback>;
   canOperate: () => boolean;
   onRisk: (risk: TaskOperationRisk) => void;
   onApplied: (message: string, policyId?: string) => void;
 }
 type Kind = 'LOST' | 'VOIDED';
+type LossReasonOption = Pick<LossReasonDto, 'id' | 'code' | 'name' | 'status' | 'version'>;
 const voidReasons = {
   TECHNICAL_ERROR: 'Teknik hata — yanlış veya hatalı oluşturulmuş yenileme kaydı.',
   DUPLICATE: 'Mükerrer kayıt — aynı yenileme işi zaten başka bir kayıtta izleniyor.',
@@ -152,10 +164,11 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
   const [target, setTarget] = useState<TodayTaskDto | null>(null),
     [reason, setReason] = useState(''),
     [notes, setNotes] = useState(''),
-    [reasons, setReasons] = useState<LossReasonDto[] | null>(null),
-    [chosen, setChosen] = useState<LossReasonDto | null>(null),
+    [reasons, setReasons] = useState<LossReasonOption[] | null>(null),
+    [chosen, setChosen] = useState<LossReasonOption | null>(null),
     [confirmed, setConfirmed] = useState(false),
     [busy, setBusy] = useState(false),
+    [loadingOptions, setLoadingOptions] = useState(false),
     [pending, setPending] = useState<Attempt | null>(null),
     [accepted, setAccepted] = useState<Accepted | null>(null),
     [needsCompare, setNeedsCompare] = useState(false),
@@ -168,8 +181,10 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
   const [nextMode, setNextMode] = useState('FOLLOW_UP'),
     [nextDue, setNextDue] = useState(''),
     [cycleDate, setCycleDate] = useState(''),
+    [estimatedCycleDate, setEstimatedCycleDate] = useState(''),
     [exception, setException] = useState(''),
     [cycleNotes, setCycleNotes] = useState('');
+  const effectiveCycleDate = cycleDate || estimatedCycleDate;
   const cycleRequired = kind === 'LOST' && props.cycleEnabled;
   const cycleMatches =
     cycleContext &&
@@ -178,6 +193,7 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
     cycleContext.taskId === target.taskId &&
     cycleContext.renewalVersion === target.renewalVersion &&
     cycleContext.taskVersion === target.taskVersion;
+  const admission = useRef<import('../sales/sales-write').SalesAttempt | null>(null);
   const lock = useRef(false),
     epoch = useRef(0),
     controllers = useRef(new Set<AbortController>()),
@@ -194,40 +210,63 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
   useEffect(() => {
     if (target) heading.current?.focus();
   }, [target]);
-  async function refreshCatalog() {
+  async function lossOptions(renewalId: string, signal: AbortSignal) {
+    const cycle = cycleRequired ? await readCloseCycle(renewalId, signal) : null;
+    const rows = cycle ? cycle.lossReasons : await catalog(signal);
+    return { rows, cycle };
+  }
+  async function refreshCatalog(suggestFor?: string) {
     if (lock.current || pending || accepted) return;
     const e = epoch.current,
       c = new AbortController();
     controllers.current.add(c);
     lock.current = true;
     setBusy(true);
+    setLoadingOptions(true);
+    setError('');
     setConfirmed(false);
     try {
-      const [rows, cycle] = await Promise.all([
-        catalog(c.signal),
-        cycleRequired ? readCloseCycle(props.task.renewalId, c.signal) : null,
-      ]);
-      if (alive(e, c)) setCycleContext(cycle);
+      const { rows, cycle } = await lossOptions(props.task.renewalId, c.signal);
       if (!alive(e, c)) return;
+      setCycleContext(cycle);
+      const referenceDate = suggestFor ?? (!nextDue ? effectiveCycleDate : '');
+      if (referenceDate && cycle)
+        setNextDue(suggestRenewalReminder(referenceDate, cycle.renewalWindowDays));
       setReasons(rows);
-      setError('');
-    } catch {
+      if (!rows.length) setError('Katalogda aktif kayıp nedeni bulunmuyor.');
+      if (chosen && !rows.some((row) => row.id === chosen.id && row.version === chosen.version)) {
+        setReason('');
+        setChosen(null);
+      }
+    } catch (cause) {
       if (alive(e, c)) {
         setReasons(null);
         setError(
-          'Kayıp nedenleri yetkili olarak okunamadı. Taslak korunur; yeni gönderim kapalıdır.',
+          cycleRequired
+            ? cause instanceof CustomerReadError && cause.status === 403
+              ? 'Bu yenilemeyi kapatma yetkiniz yok.'
+              : cause instanceof CustomerReadError && [404, 409].includes(cause.status)
+                ? 'Bu yenilemenin açık takip bilgisi değişti. Yenilemeler listesinden kaydı tekrar açın.'
+                : 'Kapatma seçenekleri yüklenemedi. Bağlantıyı kontrol edip tekrar deneyin.'
+            : 'Kayıp nedenleri yetkili olarak okunamadı. Taslak korunur; yeni gönderim kapalıdır.',
         );
       }
     } finally {
       controllers.current.delete(c);
       lock.current = false;
-      if (e === epoch.current) setBusy(false);
+      if (e === epoch.current) {
+        setLoadingOptions(false);
+        setBusy(false);
+      }
     }
   }
   function open() {
     if (lock.current || pending || accepted || blocked() || !props.canOperate()) return;
     setCycleContext(null);
     setNextMode('FOLLOW_UP');
+    const estimate =
+      props.lossCycleFrom && kind === 'LOST' ? estimateNextRenewalDate(props.lossCycleFrom) : '';
+    setEstimatedCycleDate(estimate);
     setNextDue('');
     setCycleDate('');
     setException('');
@@ -241,8 +280,16 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
     setComparison(null);
     setMasked(false);
     setError('');
-    if (kind === 'LOST') void refreshCatalog();
+    if (kind === 'LOST') void refreshCatalog(estimate);
   }
+  const requested = useRef(false);
+  useEffect(() => {
+    if (props.directAction !== 'lost') requested.current = false;
+    if (kind === 'LOST' && props.directAction === 'lost' && !requested.current) {
+      requested.current = true;
+      open();
+    }
+  });
   async function verify(saved: Accepted, e: number, c: AbortController) {
     try {
       const row = await renewalReadback(saved.attempt, c.signal);
@@ -322,6 +369,27 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
         if (response.status >= 500 || [408, 429].includes(response.status))
           throw new Error('UNCERTAIN');
         if (response.status === 403) invalidateCsrfToken();
+        if (
+          body &&
+          !body.success &&
+          ['LOSS_REASON_NOT_ACTIVE', 'LOSS_REASON_VERSION_CONFLICT'].includes(body.error.code)
+        ) {
+          setPending(null);
+          setReasons(null);
+          setConfirmed(false);
+          setError(
+            'Seçilen neden değişti veya pasife alındı. Güncel seçenekleri yükleyip nedeni yeniden seçin.',
+          );
+          return;
+        }
+        if (body && !body.success && body.error.code === 'NEXT_CYCLE_ALREADY_COVERED') {
+          setPending(null);
+          setConfirmed(false);
+          setError(
+            'Bu risk için gelecek dönemi kapsayan bir poliçe var. Mükerrer takip açmadan kaydedebilirsiniz.',
+          );
+          return;
+        }
         setPending(null);
         setConfirmed(false);
         setNeedsCompare(true);
@@ -362,15 +430,14 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
     setConfirmed(false);
     setComparison(null);
     try {
-      const [fresh, rows, cycle] = await Promise.all([
+      const [fresh, options] = await Promise.all([
         props.read(c.signal),
-        kind === 'LOST' ? catalog(c.signal) : null,
-        cycleRequired ? readCloseCycle(target.renewalId, c.signal) : null,
+        kind === 'LOST' ? lossOptions(target.renewalId, c.signal) : null,
       ]);
-      if (alive(e, c)) setCycleContext(cycle);
       if (!alive(e, c)) return;
+      setCycleContext(options?.cycle ?? null);
       const t = fresh.current;
-      setReasons(rows);
+      setReasons(options?.rows ?? null);
       setMasked(false);
       if (!t || !sameTarget(t, target) || !openState(t)) {
         setError(
@@ -426,18 +493,54 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
     if (kind === 'VOIDED' && !Object.hasOwn(voidReasons, reason)) return;
     let salesCycle;
     if (cycleRequired) {
-      const current = cycleContext?.salesCycle;
+      let current = cycleContext?.salesCycle;
       const dueAt = canonicalOccurrence(nextDue);
-      if (!cycleMatches || !current) {
+      if (!cycleMatches || !cycleContext || (!current && !props.lossCycleFrom)) {
         setError('Güncel teklif çalışmasını ve takip bilgilerini doğrulayın.');
         return;
       }
       if (
         nextMode === 'FOLLOW_UP' &&
-        (!current.canCreateFollowup || !dueAt || Date.parse(dueAt) <= Date.now())
+        (current?.canCreateFollowup === false || !dueAt || Date.parse(dueAt) <= Date.now())
       ) {
         setError('Yeni takip için uygun yetki ve gelecekte bir tarih gerekir.');
         return;
+      }
+      if (nextMode === 'NO_FOLLOW_UP' && (!cycleNotes.trim() || !exception)) {
+        setError('Takip açmama nedenini ve kısa açıklamayı girin.');
+        return;
+      }
+      if (!current) {
+        const epochAtStart = epoch.current;
+        const controller = new AbortController();
+        controllers.current.add(controller);
+        lock.current = true;
+        setBusy(true);
+        try {
+          const prepared = await prepareCloseCycle(
+            target.customerId,
+            cycleContext,
+            target.dueAt,
+            admission,
+            controller.signal,
+          );
+          if (!alive(epochAtStart, controller)) return;
+          setCycleContext(prepared);
+          current = prepared.salesCycle;
+          if (!current) throw new Error('Takip kaydı doğrulanamadı.');
+          if (nextMode === 'FOLLOW_UP' && !current.canCreateFollowup) {
+            setError('Yeni takip açmak için gereken yetki eksik. Takip planını kontrol edin.');
+            return;
+          }
+        } catch (cause) {
+          if (alive(epochAtStart, controller))
+            setError(cause instanceof Error ? cause.message : 'Takip kaydı doğrulanamadı.');
+          return;
+        } finally {
+          controllers.current.delete(controller);
+          lock.current = false;
+          if (epochAtStart === epoch.current) setBusy(false);
+        }
       }
       const parsed = renewalLossCycleSchema.safeParse({
         caseId: current.caseId,
@@ -447,7 +550,7 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
           nextMode === 'FOLLOW_UP'
             ? {
                 mode: nextMode,
-                cycleDate: cycleDate || null,
+                cycleDate: effectiveCycleDate || null,
                 dateBasis: cycleDate ? 'KNOWN_END_DATE' : 'MANUAL',
                 dueAt,
               }
@@ -461,8 +564,8 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
       }
       salesCycle = parsed.data;
     }
-    // Revalidate the selected catalog entry without silently replacing a stale selection.
-    if (kind === 'LOST') {
+    // The renewal form validates the selected version in the closing batch.
+    if (kind === 'LOST' && !cycleRequired) {
       const e = epoch.current,
         c = new AbortController();
       controllers.current.add(c);
@@ -508,6 +611,9 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
         expectedRenewalVersion: snapshot.renewalVersion,
         expectedTaskVersion: snapshot.taskVersion,
         ...(salesCycle ? { salesCycle } : {}),
+        ...(kind === 'LOST' && cycleRequired && chosen
+          ? { expectedLossReasonVersion: chosen.version }
+          : {}),
         ...(kind === 'LOST'
           ? { lossReasonId: reason, lossReasonNotes: chosen!.code === 'OTHER' ? trimmed : null }
           : { voidReasonCode: reason }),
@@ -561,7 +667,18 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
                   : 'Hatalı yenileme ve mevcut takip kapanır. Müşteri geçerli bir teklifi reddettiyse Yenilenmedi sonucunu seçin.'}
                 {cycleRequired && ' Seçtiğiniz sonraki dönem planı da kaydedilir.'}
               </p>
-              {!masked && (
+              {busy && (
+                <p role="status" className="renewal-outcome-progress">
+                  {loadingOptions
+                    ? 'Kapatma seçenekleri yükleniyor…'
+                    : accepted
+                      ? 'Kayıt doğrulanıyor…'
+                      : needsCompare
+                        ? 'Güncel takip okunuyor…'
+                        : 'Kaydediliyor…'}
+                </p>
+              )}
+              {!masked && (!cycleRequired || !!reasons?.length) && (
                 <>
                   <fieldset disabled={unresolved || needsCompare}>
                     <label>
@@ -614,7 +731,7 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
                       </>
                     )}
                     {cycleRequired &&
-                      (cycleMatches && cycleContext?.salesCycle ? (
+                      (cycleMatches && (cycleContext?.salesCycle || props.lossCycleFrom) ? (
                         <fieldset onChange={() => setConfirmed(false)}>
                           <legend>Sonraki dönem</legend>
                           <label>
@@ -628,7 +745,7 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
                           </label>
                           {nextMode === 'FOLLOW_UP' ? (
                             <>
-                              {!cycleContext.salesCycle.canCreateFollowup && (
+                              {cycleContext?.salesCycle?.canCreateFollowup === false && (
                                 <p>Bu bağlamda yeni takip oluşturma yetkiniz yok.</p>
                               )}
                               <label>
@@ -636,7 +753,17 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
                                 <input
                                   type="date"
                                   value={cycleDate}
-                                  onChange={(e) => setCycleDate(e.target.value)}
+                                  onChange={(e) => {
+                                    const value = e.target.value;
+                                    setCycleDate(value);
+                                    if (cycleContext)
+                                      setNextDue(
+                                        suggestRenewalReminder(
+                                          value || estimatedCycleDate,
+                                          cycleContext.renewalWindowDays,
+                                        ),
+                                      );
+                                  }}
                                 />
                               </label>
                               <label>
@@ -644,10 +771,26 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
                                 <input
                                   type="datetime-local"
                                   required
+                                  max={
+                                    validBirthDate(effectiveCycleDate)
+                                      ? shiftDeadlineDay(effectiveCycleDate, -1) + 'T23:59'
+                                      : undefined
+                                  }
                                   value={nextDue}
                                   onChange={(e) => setNextDue(e.target.value)}
                                 />
                               </label>
+                              {!cycleDate && estimatedCycleDate && (
+                                <p>
+                                  Tahmini vade {estimatedCycleDate.split('-').reverse().join('.')}.
+                                </p>
+                              )}
+                              {effectiveCycleDate && (
+                                <p>
+                                  Takip, vade gelmeden önce planlanır. Acente ayarı{' '}
+                                  {cycleContext?.renewalWindowDays ?? 30} gün.
+                                </p>
+                              )}
                             </>
                           ) : (
                             <label>
@@ -704,24 +847,31 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
                       variant={kind === 'VOIDED' ? 'danger' : 'default'}
                       disabled={
                         (kind === 'LOST' && !reasons) ||
-                        (cycleRequired && (!cycleMatches || !cycleContext?.salesCycle))
+                        (cycleRequired &&
+                          (!cycleMatches || (!cycleContext?.salesCycle && !props.lossCycleFrom)))
                       }
                     >
-                      {kind === 'LOST' ? 'Yenilenmedi' : 'Geçersiz'} olarak kaydet
+                      {busy
+                        ? accepted
+                          ? 'Doğrulanıyor…'
+                          : 'Kaydediliyor…'
+                        : kind === 'LOST'
+                          ? 'Yenilenmedi olarak kaydet'
+                          : 'Geçersiz olarak kaydet'}
                     </Button>
                   </fieldset>
                 </>
               )}
               {masked && <p>Yetkili bağlam doğrulanamadı; korunan hedef ayrıntıları gizlendi.</p>}
               {error && <p role="alert">{error}</p>}
-              {kind === 'LOST' && !pending && !accepted && (
+              {kind === 'LOST' && !reasons?.length && !pending && !accepted && !busy && (
                 <Button
                   type="button"
                   variant="outline"
                   disabled={busy}
                   onClick={() => void refreshCatalog()}
                 >
-                  Kayıp nedenlerini yeniden oku
+                  {cycleRequired ? 'Seçenekleri tekrar yükle' : 'Kayıp nedenlerini yeniden oku'}
                 </Button>
               )}
               {needsCompare && !pending && !accepted && (
@@ -813,13 +963,17 @@ export function RenewalOutcomesSection(props: Props) {
   }, [dirty, unresolved, props.onRisk]);
   return (
     <section aria-label="Yenileme sonuçlandırma" className="today-outcomes">
-      <h3>Yenileme sonucu</h3>
-      <p>Yeni poliçeyi kaydedin, mevcut poliçeyi bağlayın veya yenilenmeme nedenini girin.</p>
+      {!props.directAction && <h3>Yenileme sonucu</h3>}
       <div className="today-outcome-choices">
-        <div className="today-outcome-choice">
+        <div
+          className="today-outcome-choice"
+          hidden={props.directAction === 'lost' || props.directAction === 'manage'}
+        >
           <WonPolicyOperation
             {...props}
             mode="CREATE_POLICY"
+            autoStart={props.directAction === 'renew'}
+            onDismiss={props.directAction === 'renew' ? props.onDismissRenewal : undefined}
             blocked={() =>
               lostRisk.current.dirty ||
               lostRisk.current.unresolved ||
@@ -838,7 +992,10 @@ export function RenewalOutcomesSection(props: Props) {
             }}
           />
         </div>
-        <div className="today-outcome-choice">
+        <div
+          className="today-outcome-choice"
+          hidden={props.directAction === 'renew' || props.completedFollowup}
+        >
           <WonPolicyOperation
             {...props}
             blocked={() =>
@@ -859,8 +1016,16 @@ export function RenewalOutcomesSection(props: Props) {
             }}
           />
         </div>
-        <div className="today-outcome-choice">{lost.panel()}</div>
-        <details className="today-offer-documents today-outcome-correction">
+        <div
+          className="today-outcome-choice"
+          hidden={props.directAction === 'renew' || props.directAction === 'manage'}
+        >
+          {lost.panel()}
+        </div>
+        <details
+          hidden={props.directAction === 'renew' || props.directAction === 'lost'}
+          className="today-offer-documents today-outcome-correction"
+        >
           <summary>Hatalı yenileme kaydını düzelt</summary>
           {voided.panel()}
         </details>

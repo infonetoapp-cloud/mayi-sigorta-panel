@@ -1,25 +1,36 @@
-import { Link, useSearchParams } from 'react-router';
-import { ArrowRight, ChevronFirst, ChevronRight, Search, SlidersHorizontal } from 'lucide-react';
+import { Link, useLocation, useSearchParams } from 'react-router';
+import {
+  ArrowRight,
+  BarChart3,
+  ChevronFirst,
+  ChevronRight,
+  Search,
+  SlidersHorizontal,
+} from 'lucide-react';
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { PageHeader } from '../../components/layout/PageContainer';
 import { useListReturn } from '../../components/layout/use-list-return';
 import { Button } from '../../components/ui/button';
 import { useCustomerResource } from '../customers/customer-resource';
 import { storedPolicyDate } from '../policies/policy-display';
+import { RenewalRowActions } from './RenewalRowActions';
 import { RenewalStatus } from './RenewalStatus';
 import { RenewalDeadlineIcon, RenewalDeadlineStatus } from './RenewalDeadlineStatus';
 import { renewalBrowsePageSchema } from './renewal-browse-schemas';
-import { renewalWorkAction } from '../today-work/work-presentation';
+import { interactionTime } from '../today-work/interaction-model';
 import { FollowupQueueButton } from '../today-work/FollowupQueueButton';
 import { renewalStateLabels } from '../../../shared/renewal-browsing';
+import { RENEWAL_ANALYSIS_PATH } from '../../../shared/renewal-analysis';
 import {
   deadlinePresentation,
   deadlineViews,
   istanbulDay,
+  isEarlyForRenewal,
   shiftDeadlineDay,
 } from './renewal-deadline';
 export default function RenewalListPage({ owner = false }: { owner?: boolean }) {
   const [params, setParams] = useSearchParams();
+  const location = useLocation();
   const dateErrorId = useId();
   const dateStart = useRef<HTMLInputElement>(null);
   const [invalidDraft, setInvalidDraft] = useState(false);
@@ -27,9 +38,10 @@ export default function RenewalListPage({ owner = false }: { owner?: boolean }) 
   const to = params.get('to') ?? '';
   const invalidUrlRange = !!from && !!to && from > to;
   const dateError = invalidDraft || invalidUrlRange;
+  const viewMode = params.get('view');
+  const deadlineFilter = !viewMode || viewMode === 'OPEN' || viewMode === 'ALL';
   const currentView =
-    (params.get('view') !== 'CLOSED' &&
-      deadlineViews.find((view) => view.id === params.get('vade'))) ||
+    (deadlineFilter && deadlineViews.find((view) => view.id === params.get('vade'))) ||
     deadlineViews[0];
   const today = istanbulDay();
   const query = new URLSearchParams(params);
@@ -53,7 +65,7 @@ export default function RenewalListPage({ owner = false }: { owner?: boolean }) 
     listUrl,
     listPositionKey,
     advanced: dateFields,
-  } = useListReturn(!!data);
+  } = useListReturn(!!data, undefined, undefined, undefined, true);
   const detailState = { renewalList: listUrl, listPositionKey };
   function filter(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -73,7 +85,8 @@ export default function RenewalListPage({ owner = false }: { owner?: boolean }) 
     }
     setInvalidDraft(false);
     if (params.get('customerId')) next.set('customerId', params.get('customerId')!);
-    if (currentView.id !== 'all' && next.get('view') !== 'CLOSED') next.set('vade', currentView.id);
+    if (currentView.id !== 'all' && ['OPEN', 'ALL'].includes(next.get('view') ?? 'OPEN'))
+      next.set('vade', currentView.id);
     setParams(next);
   }
   function page(cursor: string | null) {
@@ -87,9 +100,45 @@ export default function RenewalListPage({ owner = false }: { owner?: boolean }) 
       <PageHeader
         title="Yenilemeler"
         description="Vadesi yaklaşan poliçeler ve sıradaki işlemler."
-        action={<FollowupQueueButton owner={owner} onOpen={rememberPosition} />}
+        action={
+          <div className="renewal-list-heading-actions">
+            <Button asChild variant="outline">
+              <Link to={RENEWAL_ANALYSIS_PATH}>
+                <BarChart3 size={16} aria-hidden="true" /> Yenileme Analizi
+              </Link>
+            </Button>
+            <FollowupQueueButton owner={owner} onOpen={rememberPosition} />
+          </div>
+        }
       />
-      {params.get('view') !== 'CLOSED' && (
+      {typeof location.state?.renewalNotice === 'string' && (
+        <p role="status">{location.state.renewalNotice}</p>
+      )}
+      <div role="group" aria-label="Yenileme listesi" className="renewal-section-switch">
+        {(
+          [
+            ['OPEN', 'Açık yenilemeler'],
+            ['LOST', 'Yenilenmeyenler'],
+            ['NEXT', 'Sonraki dönem'],
+          ] as const
+        ).map(([mode, label]) => (
+          <Button
+            variant="ghost"
+            key={mode}
+            aria-pressed={(viewMode ?? 'OPEN') === mode}
+            onClick={() => {
+              const next = new URLSearchParams(params);
+              for (const key of ['cursor', 'vade', 'from', 'to']) next.delete(key);
+              if (mode === 'OPEN') next.delete('view');
+              else next.set('view', mode);
+              setParams(next);
+            }}
+          >
+            {label}
+          </Button>
+        ))}
+      </div>
+      {deadlineFilter && (
         <div
           className="renewal-deadline-filter"
           role="group"
@@ -162,11 +211,13 @@ export default function RenewalListPage({ owner = false }: { owner?: boolean }) 
               <select name="view" defaultValue={params.get('view') ?? 'OPEN'}>
                 <option value="OPEN">Açık yenilemeler</option>
                 <option value="CLOSED">Tamamlanan yenilemeler</option>
+                <option value="LOST">Yenilenmeyenler</option>
+                <option value="NEXT">Sonraki dönem</option>
                 <option value="ALL">Tüm yenilemeler</option>
               </select>
             </label>
             <label>
-              Poliçe bitişi — başlangıç
+              {viewMode === 'NEXT' ? 'Takip zamanı — başlangıç' : 'Poliçe bitişi — başlangıç'}
               <input
                 ref={dateStart}
                 type="date"
@@ -178,7 +229,7 @@ export default function RenewalListPage({ owner = false }: { owner?: boolean }) 
               />
             </label>
             <label>
-              Poliçe bitişi — son
+              {viewMode === 'NEXT' ? 'Takip zamanı — son' : 'Poliçe bitişi — son'}
               <input
                 type="date"
                 name="to"
@@ -252,7 +303,7 @@ export default function RenewalListPage({ owner = false }: { owner?: boolean }) 
                 <tr>
                   <th scope="col">Müşteri</th>
                   <th scope="col">Branş</th>
-                  <th scope="col">Poliçe vadesi</th>
+                  <th scope="col">{viewMode === 'NEXT' ? 'Takip zamanı' : 'Poliçe vadesi'}</th>
                   <th scope="col">Kalan süre</th>
                   <th scope="col">Sıradaki işlem</th>
                   <th scope="col">İşlem</th>
@@ -261,11 +312,10 @@ export default function RenewalListPage({ owner = false }: { owner?: boolean }) 
               <tbody role="rowgroup">
                 {data.items.map((item) => {
                   const deadline = deadlinePresentation(item.policy.endDate, today);
-                  const nextAction = item.isOpen ? renewalWorkAction(item.state) : undefined;
                   const detailUrl =
                     '/renewals/' +
                     encodeURIComponent(item.id) +
-                    (nextAction ? '?section=' + nextAction.section : '');
+                    (item.isOpen ? '?section=communication' : '');
                   return (
                     <tr key={item.id} role="row">
                       <th scope="row" role="rowheader">
@@ -286,8 +336,10 @@ export default function RenewalListPage({ owner = false }: { owner?: boolean }) 
                         {item.policy.branchName}
                       </td>
                       <td role="cell" data-label="Poliçe vadesi" className="renewal-table-date">
-                        <time dateTime={item.policy.endDate}>
-                          {storedPolicyDate(item.policy.endDate)}
+                        <time dateTime={item.nextFollowup?.dueAt ?? item.policy.endDate}>
+                          {item.nextFollowup
+                            ? interactionTime(item.nextFollowup.dueAt)
+                            : storedPolicyDate(item.policy.endDate)}
                         </time>
                       </td>
                       <td role="cell" data-label="Kalan süre">
@@ -302,17 +354,34 @@ export default function RenewalListPage({ owner = false }: { owner?: boolean }) 
                         {item.parentArchived && <small>İşleme kapalı</small>}
                       </td>
                       <td role="cell" data-label="İşlem" className="renewal-table-action">
-                        <Button asChild variant="outline">
-                          <Link
-                            aria-label={item.customer.displayName + ' yenilemesini aç'}
-                            to={detailUrl}
-                            state={detailState}
-                            data-list-return-target={item.id + ':detail'}
-                            onClick={rememberPosition}
-                          >
-                            {nextAction?.label ?? 'Yenilemeyi aç'} <ArrowRight aria-hidden="true" />
-                          </Link>
-                        </Button>
+                        {item.isOpen ? (
+                          <RenewalRowActions
+                            renewalId={item.id}
+                            renewalStartsLabel={
+                              isEarlyForRenewal(item.renewalAvailableOn, today)
+                                ? storedPolicyDate(item.renewalAvailableOn!)
+                                : undefined
+                            }
+                            detailState={detailState}
+                            rememberPosition={rememberPosition}
+                          />
+                        ) : (
+                          <Button asChild variant="outline">
+                            <Link
+                              to={
+                                item.nextFollowup
+                                  ? '/sales-cases/' + encodeURIComponent(item.nextFollowup.caseId)
+                                  : detailUrl
+                              }
+                              state={detailState}
+                              data-list-return-target={item.id + ':detail'}
+                              onClick={rememberPosition}
+                            >
+                              {item.nextFollowup ? 'Takibi aç' : 'Yenilemeyi aç'}{' '}
+                              <ArrowRight aria-hidden="true" />
+                            </Link>
+                          </Button>
+                        )}
                       </td>
                     </tr>
                   );

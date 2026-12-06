@@ -60,6 +60,7 @@ export type CompanyContactStatus = 'ACTIVE' | 'INACTIVE';
 
 export interface CustomerDto {
   readonly birthDate?: string | null;
+  readonly occupation?: string | null;
   readonly referenceMembershipId?: string | null;
   readonly referenceName?: string | null;
   readonly coverage?: import('./customer-coverage').CustomerCoverageSummary;

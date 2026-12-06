@@ -1,3 +1,4 @@
+import { policyInstallmentStorage } from '../policies/payment-storage';
 import { z } from 'zod';
 import {
   issuePolicySchema,
@@ -356,8 +357,8 @@ export async function issueSalesPolicy(
         .prepare(
           `INSERT INTO policies
       (id,agency_id,customer_id,insurer_id,product_id,branch_id,payment_method_id,assignee_membership_id,
-       policy_number,normalized_policy_number,start_date,end_date,gross_premium_minor,currency,installment_count,status,created_at,updated_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'ACTIVE',?,?)`,
+       policy_number,normalized_policy_number,start_date,end_date,gross_premium_minor,currency,installment_count,single_installment_count,status,created_at,updated_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'ACTIVE',?,?)`,
         )
         .bind(
           policyId,
@@ -374,7 +375,7 @@ export async function issueSalesPolicy(
           p.endDate,
           p.grossPremiumMinor,
           p.currency,
-          p.installmentCount,
+          ...policyInstallmentStorage(p.installmentCount),
           now,
           now,
         ),

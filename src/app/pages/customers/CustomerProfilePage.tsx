@@ -1,5 +1,6 @@
 import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import { customerListReturnState } from './customer-list-context';
+import { isRecoveryAnalysisLocation } from '../../../shared/renewal-analysis';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import {
@@ -92,6 +93,14 @@ function CustomerProfileBack() {
       </BackLink>
     );
   }
+  const analysis: unknown = route.state?.analysisCustomerList;
+  if (isRecoveryAnalysisLocation(analysis)) {
+    return (
+      <BackLink to={analysis} state={{ listPositionKey: route.state?.listPositionKey }}>
+        Analize dön
+      </BackLink>
+    );
+  }
   if (origin) return <ReturnToWork />;
   return (
     <BackLink
@@ -108,7 +117,7 @@ function CustomerProfileBack() {
 }
 function relatedPageParams(
   current: URLSearchParams,
-  key: 'after' | 'renewalsAfter',
+  key: 'after' | 'policiesAfter' | 'renewalsAfter',
   cursor: string | null,
 ) {
   const next = new URLSearchParams(current);
@@ -131,8 +140,14 @@ function RelatedPolicies({
 }) {
   const route = useLocation();
   const [params, setParams] = useSearchParams();
-  const cursor = params.get('after');
-  const query = new URLSearchParams({ customerId, pageSize: '20', includeLabels: 'true' });
+  const pageKey = params.has('after') && !params.has('policiesAfter') ? 'after' : 'policiesAfter';
+  const cursor = params.get(pageKey);
+  const query = new URLSearchParams({
+    customerId,
+    pageSize: '20',
+    includeLabels: 'true',
+  });
+  if (pageKey === 'policiesAfter') query.set('sort', 'created_at_desc');
   if (cursor) query.set('cursor', cursor);
   const decoder = useMemo(() => relatedPoliciesFor(customerId), [customerId]);
   const { data, error, loading, reload } = useCustomerResource(`/api/policies?${query}`, decoder);
@@ -140,6 +155,9 @@ function RelatedPolicies({
   const { tableRegion, listUrl, listPositionKey, rememberPosition } = useListReturn(
     !loading && positionReady,
     route.pathname + route.search + '#policy',
+    typeof route.state?.savedPolicyId === 'string'
+      ? 'policy:' + route.state.savedPolicyId
+      : undefined,
   );
   const linkState = customerProfileLinkState(route.state, listUrl, listPositionKey);
   return (
@@ -205,9 +223,11 @@ function RelatedPolicies({
               <Button
                 variant="outline"
                 disabled={!cursor || loading}
-                onClick={() =>
-                  setParams(relatedPageParams(params, 'after', null), { state: route.state })
-                }
+                onClick={() => {
+                  const firstPage = relatedPageParams(params, 'policiesAfter', null);
+                  firstPage.delete('after');
+                  setParams(firstPage, { state: route.state });
+                }}
               >
                 İlk sayfa
               </Button>
@@ -216,7 +236,7 @@ function RelatedPolicies({
                 disabled={loading || !data?.hasMore || !data.nextCursor}
                 onClick={() => {
                   if (data?.nextCursor)
-                    setParams(relatedPageParams(params, 'after', data.nextCursor), {
+                    setParams(relatedPageParams(params, pageKey, data.nextCursor), {
                       state: route.state,
                     });
                 }}
@@ -443,6 +463,22 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
                 {customerType}
                 {customer.archivedAt && <span> · İşleme kapalı</span>}
               </p>
+              {(customer.referenceName || customer.occupation) && (
+                <dl className="customer-profile-demographics">
+                  {customer.referenceName && (
+                    <div>
+                      <dt>Referans kişi</dt>
+                      <dd>{customer.referenceName}</dd>
+                    </div>
+                  )}
+                  {customer.type === 'INDIVIDUAL' && customer.occupation && (
+                    <div>
+                      <dt>Meslek</dt>
+                      <dd>{customer.occupation}</dd>
+                    </div>
+                  )}
+                </dl>
+              )}
             </div>
           </div>
           {section === 'general' && !customer.archivedAt && (
@@ -683,10 +719,6 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
                       'Belirtilmedi'
                     )}
                   </dd>
-                </div>
-                <div>
-                  <dt>Referans kişi</dt>
-                  <dd>{customer.referenceName || 'Belirtilmedi'}</dd>
                 </div>
                 {customer.type === 'INDIVIDUAL' && (
                   <div>

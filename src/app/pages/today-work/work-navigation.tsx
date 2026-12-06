@@ -1,11 +1,12 @@
 import { createContext, useContext, useRef, type ReactNode } from 'react';
 import { useLocation } from 'react-router';
 import { BackLink } from '../../components/layout/BackLink';
+import { RENEWALS_HOME } from '../../components/layout/navigation';
 import type { WorkQueue } from './use-task-queue';
+import { isRecoveryAnalysisLocation } from '../../../shared/renewal-analysis';
 export interface WorkBookmark {
   taskId: string;
   queue: WorkQueue;
-  fromOverview?: boolean;
   followupQueueOrigin?: FollowupQueueOrigin;
   pageUrls: string[];
   pageScroll: number;
@@ -22,14 +23,25 @@ export interface WorkBookmark {
 interface FollowupQueueOrigin {
   to: string;
   positionKey: string;
+  panelKey?: string;
+}
+export interface FollowupPanelPosition {
+  taskId: string;
+  queue: WorkQueue;
+  pageUrls: string[];
+  scrollTop: number;
+  queueSearch: string;
+  appliedSearch: string;
 }
 interface Store {
   entries: Map<string, WorkBookmark>;
+  followupPanels: Map<string, FollowupPanelPosition>;
   listPositions: Map<
     string,
     {
       url: string;
       target: string;
+      alternatives?: string[];
       pageScroll: number;
       rowTop?: number;
       tableScroll: number;
@@ -47,7 +59,11 @@ export const workSectionLabels = {
 } as const;
 /** Authenticated lifetime only. No DTOs, drafts, bodies, keys or browser storage. */
 export function WorkNavigationProvider({ children }: { children: ReactNode }) {
-  const store = useRef<Store>({ entries: new Map(), listPositions: new Map() });
+  const store = useRef<Store>({
+    entries: new Map(),
+    followupPanels: new Map(),
+    listPositions: new Map(),
+  });
   return <Context.Provider value={store.current}>{children}</Context.Provider>;
 }
 export function useWorkNavigation() {
@@ -87,13 +103,20 @@ export function useFollowupQueueReturn() {
   if (
     typeof value?.to !== 'string' ||
     typeof value.positionKey !== 'string' ||
-    !/^\/(?:renewals|policies\/[A-Za-z0-9_-]+)?(?:\?[^#]*)?$/.test(value.to)
+    (!/^\/(?:renewals|policies\/[A-Za-z0-9_-]+)?(?:\?[^#]*)?$/.test(value.to) &&
+      !isRecoveryAnalysisLocation(value.to))
   )
     return undefined;
+  const to = value.to.split('?')[0] === '/' ? RENEWALS_HOME : value.to;
+  const panelKey = typeof value.panelKey === 'string' ? value.panelKey : undefined;
   return {
-    to: value.to,
-    origin: { to: value.to, positionKey: value.positionKey },
-    state: { followupQueueOpen: true, listPositionKey: value.positionKey },
+    to,
+    origin: { to, positionKey: value.positionKey, panelKey },
+    state: {
+      followupQueueOpen: true,
+      listPositionKey: value.positionKey,
+      followupQueueRestoreKey: panelKey,
+    },
     label: 'Takip kuyruğuna dön',
   };
 }

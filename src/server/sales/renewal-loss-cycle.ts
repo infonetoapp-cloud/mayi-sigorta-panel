@@ -6,6 +6,7 @@ import { member, salesGate } from './service';
 import { salesLossResultSchema, type SalesLossResult } from '../../shared/sales-loss';
 import { istanbulToday } from '../../shared/customer-profile';
 import { computePayloadHash } from '../mutations/canonical';
+import { nextCycleCovered } from './next-cycle-coverage';
 import { buildSafeAuditRecord } from '../mutations/audit';
 const joins = `FROM sales_cases s JOIN customers c ON c.agency_id=s.agency_id AND c.id=s.customer_id
  JOIN insurance_branches b ON b.agency_id=s.agency_id AND b.id=s.branch_id
@@ -31,10 +32,13 @@ export async function prepareRenewalLossCycle(
   const cycle = input.salesCycle;
   if (!cycle) throw new RenewalCommandError('VALIDATION_ERROR', 400);
   const m = member(ctx),
-    g = salesGate(ctx, true, 'update', true),
+    g = salesGate(ctx, true, 'shared-update', true),
     next = cycle.nextCycle;
   const where = `s.agency_id=? AND s.id=? AND r.id=? AND t.id=? AND s.context_kind='RENEWAL' AND ${g.sql}`;
   const args = [m.agencyId, cycle.caseId, renewalId, input.expectedPrimaryTaskId, ...g.args];
+  const coverageDate =
+    next.mode === 'FOLLOW_UP' ? (next.cycleDate ?? next.dueAt.slice(0, 10)) : null;
+  const covered = coverageDate ? nextCycleCovered('p', 'r', '?') : null;
   const row = (
     await db.batch<{
       customerId: string;
@@ -45,13 +49,14 @@ export async function prepareRenewalLossCycle(
       currentResult: string | null;
       canCreate: number;
       branchStatus: string;
+      covered: number;
     }>([
       db
         .prepare(
           `SELECT c.id customerId,b.id branchId,CASE WHEN s.data_classification='HEALTH' OR b.data_classification='HEALTH' THEN 'HEALTH' ELSE 'GENERAL' END classification,
-  s.cycle_date cycleDate,s.version,s.current_result_id currentResult,CASE WHEN ${createGate} THEN 1 ELSE 0 END canCreate,b.status branchStatus ${joins} WHERE ${where}`,
+  s.cycle_date cycleDate,s.version,s.current_result_id currentResult,CASE WHEN ${createGate} THEN 1 ELSE 0 END canCreate,b.status branchStatus, ${covered ?? '0'} covered ${joins} WHERE ${where}`,
         )
-        .bind(...args),
+        .bind(...(covered ? [coverageDate, coverageDate] : []), ...args),
     ])
   )[0]!.results[0];
   if (!row) throw new RenewalCommandError('SALES_CASE_NOT_ACCESSIBLE', 404);
@@ -59,12 +64,14 @@ export async function prepareRenewalLossCycle(
     throw new RenewalCommandError('OPTIMISTIC_CONCURRENCY_CONFLICT', 409);
   if (next.mode === 'FOLLOW_UP') {
     if (!row.canCreate) throw new RenewalCommandError('FORBIDDEN', 403);
+    if (row.covered) throw new RenewalCommandError('NEXT_CYCLE_ALREADY_COVERED', 409);
     if (row.branchStatus !== 'ACTIVE')
       throw new RenewalCommandError('RENEWAL_PARENT_NOT_ACTIVE', 409);
     if (
       next.dueAt <= closedAt ||
       (next.cycleDate &&
-        (next.cycleDate < istanbulToday() || (row.cycleDate && next.cycleDate <= row.cycleDate)))
+        (next.cycleDate <= istanbulToday(new Date(next.dueAt)) ||
+          (row.cycleDate && next.cycleDate <= row.cycleDate)))
     )
       throw new RenewalCommandError('NEXT_CYCLE_DATE_INVALID', 400);
   }
@@ -123,7 +130,7 @@ export async function prepareRenewalLossCycle(
   const finish: D1PreparedStatement[] = [
     db
       .prepare(
-        `UPDATE sales_cases SET current_result_id=?,version=version+1,updated_at=? WHERE agency_id=? AND id=? AND version=? AND context_kind='RENEWAL' AND result IS NULL AND current_result_id IS NULL AND EXISTS(SELECT 1 ${joins} WHERE ${where} AND r.state='LOST' AND r.version=? AND r.closed_at=? AND t.status='COMPLETED' AND t.version=? ${next.mode === 'FOLLOW_UP' ? `AND ${createGate} AND b.status='ACTIVE'` : ''})`,
+        `UPDATE sales_cases SET current_result_id=?,version=version+1,updated_at=? WHERE agency_id=? AND id=? AND version=? AND context_kind='RENEWAL' AND result IS NULL AND current_result_id IS NULL AND EXISTS(SELECT 1 ${joins} WHERE ${where} AND r.state='LOST' AND r.version=? AND r.closed_at=? AND t.status='COMPLETED' AND t.version=? ${covered ? `AND ${createGate} AND b.status='ACTIVE' AND NOT ${covered}` : ''})`,
       )
       .bind(
         revisionId,
@@ -135,6 +142,7 @@ export async function prepareRenewalLossCycle(
         input.expectedRenewalVersion + 1,
         closedAt,
         input.expectedTaskVersion + 1,
+        ...(covered ? [coverageDate, coverageDate] : []),
       ),
     assertChange(db),
   ];
@@ -273,7 +281,7 @@ export async function assertRenewalLossCycleReplay(
     r = result.salesCycle;
   if (!cycle || !r) throw new RenewalCommandError('REPLAY_NOT_AUTHORIZED', 404);
   const m = member(ctx),
-    g = salesGate(ctx, write, write ? 'update' : 'read', true);
+    g = salesGate(ctx, write, write ? 'shared-update' : 'shared-read', true);
   const proof = (
     await db.batch<{ response_body: string; responseHash: string; fingerprint: string }>([
       db

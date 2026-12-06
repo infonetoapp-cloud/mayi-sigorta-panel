@@ -5,6 +5,7 @@ import { buildSafeAuditRecord } from '../mutations/audit';
 import { RenewalCommandError, type RenewalWonResult } from '../renewals/commands';
 import { acceptedPriceSourceSchema } from '../renewals/validation';
 import { member, salesGate } from './service';
+import { renewalPlanSource } from '../tasks/renewal-plan-source';
 import type { WonPriceOption, WonPriceOptions } from '../../shared/renewal-won-price';
 
 type Selection = z.infer<typeof acceptedPriceSourceSchema>;
@@ -44,7 +45,7 @@ export async function listWonPriceOptions(
   after: string,
 ): Promise<WonPriceOptions> {
   const actor = member(ctx);
-  const gate = salesGate(ctx, true, 'update', true);
+  const gate = salesGate(ctx, true, 'shared-update', true);
   const { results } = await db
     .prepare(
       `SELECT s.id caseId,s.version expectedCaseVersion,v.id revisionId,e.id acceptanceEventId,
@@ -52,7 +53,7 @@ export async function listWonPriceOptions(
        v.currency,v.offered_start_date startDate,v.offered_end_date endDate
        ${joins} JOIN insurers i ON i.agency_id=sp.agency_id AND i.id=sp.insurer_id
        WHERE s.agency_id=? AND r.id=? AND s.context_kind='RENEWAL' AND s.current_result_id IS NULL
-       AND r.closed_at IS NULL AND t.status='OPEN' AND sp.current_revision_id=v.id AND i.id>?
+       AND r.closed_at IS NULL AND (t.status='OPEN' OR ${renewalPlanSource('t')}) AND sp.current_revision_id=v.id AND i.id>?
        ${latestAcceptance} AND ${gate.sql} ORDER BY i.id LIMIT 21`,
     )
     .bind(actor.agencyId, renewalId, after, ...gate.args)
@@ -87,9 +88,10 @@ function priceEvidenceQuery(
   source: Selection,
   current: boolean,
   extraJoin = '',
+  completedFollowup = false,
 ) {
   const actor = member(ctx),
-    gate = salesGate(ctx, true, 'update', true);
+    gate = salesGate(ctx, true, 'shared-update', true);
   return {
     sql: `${joins} ${extraJoin}
  WHERE s.agency_id=? AND s.id=? AND s.context_kind='RENEWAL' AND r.id=? AND t.id=? AND v.id=? AND e.id=?
@@ -98,7 +100,7 @@ function priceEvidenceQuery(
  AND shared.revision_id=e.revision_id AND shared.event_code='SHARED' AND shared.case_version<e.case_version)
  AND NOT EXISTS(SELECT 1 FROM sales_price_events newer WHERE newer.agency_id=e.agency_id AND newer.case_id=e.case_id
  AND newer.revision_id=e.revision_id AND newer.case_version>e.case_version AND newer.case_version<=?)
- ${current ? "AND s.version=? AND s.current_result_id IS NULL AND sp.current_revision_id=v.id AND t.status='OPEN' AND r.closed_at IS NULL" : ''} AND ${gate.sql}`,
+ ${current ? `AND s.version=? AND s.current_result_id IS NULL AND sp.current_revision_id=v.id AND ${completedFollowup ? renewalPlanSource('t') : "t.status='OPEN'"} AND r.closed_at IS NULL` : ''} AND ${gate.sql}`,
     args: [
       actor.agencyId,
       source.caseId,
@@ -124,8 +126,9 @@ export async function prepareWonPrice(
   source: Selection,
   target: Target,
   differenceReason: string | undefined,
+  completedFollowup = false,
 ) {
-  const q = priceEvidenceQuery(ctx, renewalId, taskId, source, true);
+  const q = priceEvidenceQuery(ctx, renewalId, taskId, source, true, '', completedFollowup);
   const price = (
     await db.batch<{
       customerId: string;

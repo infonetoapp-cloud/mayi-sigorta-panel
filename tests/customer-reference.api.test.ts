@@ -3,6 +3,7 @@ import { beforeAll, afterAll, expect, it } from 'vitest';
 import { localAuthFixture } from './support/local-auth-fixture';
 import { seedClosedRecord } from './support/closed-record-fixture';
 import type { CustomerDto } from '../src/shared/types';
+import { birthDateCutoffForAge, istanbulToday } from '../src/shared/customer-profile';
 let f: Awaited<ReturnType<typeof localAuthFixture>>;
 let owner: string, member: string;
 const individual = { type: 'INDIVIDUAL', firstName: 'Sentetik', lastName: 'Kişi' };
@@ -157,6 +158,95 @@ it('rejects malformed/future/company dates and authority payloads without receip
   expect(
     (await write({ ...individual, assigneeMembershipId: 'membership-reference-member' })).status,
   ).toBe(400);
+});
+it('stores optional occupation and combines reference, occupation and attained age before pagination', async () => {
+  const today = istanbulToday();
+  const birthday = birthDateCutoffForAge(today, 37);
+  const tomorrow = new Date(Date.parse(birthday + 'T00:00:00Z') + 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  const group = {
+    ...individual,
+    occupation: 'İş Güvenliği Uzmanı',
+    referenceName: 'Sınır Referansı',
+  };
+  const key = crypto.randomUUID();
+  const writeOwner = async (birthDate?: string) =>
+    dto(
+      await write(
+        { ...group, birthDate },
+        undefined,
+        birthDate === birthday ? key : crypto.randomUUID(),
+      ),
+    );
+  const atBirthday = await writeOwner(birthday);
+  expect(atBirthday.occupation).toBe('İş Güvenliği Uzmanı');
+  expect((await writeOwner(birthday)).id).toBe(atBirthday.id);
+  const younger = await writeOwner(tomorrow);
+  const older = await writeOwner(birthDateCutoffForAge(today, 38));
+  await writeOwner();
+  const staffCustomer = await dto(
+    await write({ ...group, birthDate: birthday }, undefined, crypto.randomUUID(), member),
+  );
+  const filters = new URLSearchParams({
+    include: 'coverage',
+    occupationSearch: 'İŞ GÜVENLİĞİ',
+    reference: 'Sınır Referansı',
+    ageMin: '37',
+    ageMax: '37',
+    limit: '1',
+  });
+  async function read(cookie: string, query = filters) {
+    const response = await f.request('/api/customers?' + query, 'GET', cookie);
+    expect(response.status).toBe(200);
+    return (
+      (await response.json()) as { data: { items: CustomerDto[]; nextCursor: string | null } }
+    ).data;
+  }
+  const first = await read(owner);
+  expect(first.nextCursor).toBeTruthy();
+  const next = new URLSearchParams(filters);
+  next.set('cursor', first.nextCursor!);
+  const second = await read(owner, next);
+  expect(new Set([...first.items, ...second.items].map(({ id }) => id))).toEqual(
+    new Set([atBirthday.id, staffCustomer.id]),
+  );
+  expect(new Set((await read(member)).items.map(({ id }) => id))).toEqual(
+    new Set([staffCustomer.id]),
+  );
+  const range = new URLSearchParams(filters);
+  range.delete('occupationSearch');
+  range.set('occupation', 'İş Güvenliği Uzmanı');
+  range.set('ageMin', '36');
+  range.set('ageMax', '38');
+  range.set('limit', '20');
+  expect(new Set((await read(owner, range)).items.map(({ id }) => id))).toEqual(
+    new Set([younger.id, atBirthday.id, older.id, staffCustomer.id]),
+  );
+  const cleared = await dto(
+    await write({ expectedVersion: atBirthday.version, occupation: null }, atBirthday.id),
+  );
+  expect(cleared.occupation).toBeNull();
+  expect((await read(owner, range)).items.some(({ id }) => id === atBirthday.id)).toBe(false);
+});
+it('handles leap-day boundaries and rejects invalid or corporate demographics', async () => {
+  expect(birthDateCutoffForAge('2024-02-29', 1)).toBe('2023-02-28');
+  expect(birthDateCutoffForAge('2025-02-28', 1)).toBe('2024-02-28');
+  expect(birthDateCutoffForAge('2025-03-01', 1)).toBe('2024-03-01');
+  expect((await write({ ...individual, occupation: 'x'.repeat(81) })).status).toBe(400);
+  expect(
+    (await write({ type: 'COMPANY', companyTitle: 'Şirket', occupation: 'Mimar' })).status,
+  ).toBe(400);
+  for (const invalid of [
+    'ageMin=-1',
+    'ageMax=4.5',
+    'ageMin=30&ageMax=20',
+    'occupation=&ageMin=1',
+  ]) {
+    expect(
+      (await f.request('/api/customers?include=coverage&' + invalid, 'GET', owner)).status,
+    ).toBe(400);
+  }
 });
 it('rolls back a customer write and its evidence if the selected employee changes after preflight', async () => {
   const original = f.env.DB;

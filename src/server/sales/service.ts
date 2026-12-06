@@ -201,7 +201,8 @@ export async function salesOperation(db: D1Database, ctx: Ctx, id: string, opera
         .prepare(
           `SELECT o.response_body FROM sales_cases s ${readJoins} JOIN sales_case_history h ON h.agency_id=s.agency_id AND h.case_id=s.id JOIN tasks t ON t.agency_id=s.agency_id AND t.id=h.task_id JOIN sales_case_tasks l ON l.agency_id=s.agency_id AND l.case_id=s.id AND l.task_id=t.id JOIN operation_receipts o ON o.id=h.receipt_id AND o.agency_id=s.agency_id JOIN audit_events ae ON ae.agency_id=s.agency_id AND ae.correlation_id=o.id AND ae.target_id=s.id AND ae.action=o.action AND ae.outcome='SUCCESS' WHERE s.agency_id=? AND s.id=? AND o.id=? AND o.status='COMPLETED' AND o.action IN ('sales.case.create','sales.case.followup','sales.case.adopt')
             AND (m.type='OWNER' OR t.assignee_membership_id=m.id OR
-              (o.action='sales.case.followup' AND o.actor_membership_id=m.id AND o.actor_user_id=m.user_id))
+              ((o.action='sales.case.followup' OR (o.action='sales.case.adopt' AND s.context_kind='RENEWAL' AND t.kind='RENEWAL_FOLLOWUP' AND t.renewal_id=s.renewal_id))
+                AND o.actor_membership_id=m.id AND o.actor_user_id=m.user_id))
             AND ${g.sql} AND ${renewalSourceReadGate}`,
         )
         .bind(m.agencyId, id, operationId, ...g.args),

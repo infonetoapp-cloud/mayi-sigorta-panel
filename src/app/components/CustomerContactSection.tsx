@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { istanbulToday, validBirthDate } from '../../shared/customer-profile';
 import { CustomerReferenceField } from '../pages/customers/CustomerReferenceField';
+import { CustomerOccupationField } from '../pages/customers/CustomerOccupationField';
 import { Button } from './ui/button';
 import { CustomerEditDialog } from './CustomerEditDialog';
 import type { ApiResponse, CustomerDetailDto, CustomerDto } from '../../shared/types';
@@ -12,6 +13,7 @@ const fields = [
   'phone',
   'address',
   'birthDate',
+  'occupation',
   'referenceMembershipId',
   'referenceName',
 ] as const;
@@ -47,6 +49,7 @@ export function CustomerContactSection({
     phone: '',
     address: '',
     birthDate: '',
+    occupation: '',
     referenceMembershipId: '',
     referenceName: '',
   });
@@ -194,6 +197,7 @@ export function CustomerContactSection({
               phone: customer.phone ?? '',
               address: customer.address ?? '',
               birthDate: customer.birthDate ?? '',
+              occupation: customer.occupation ?? '',
               referenceMembershipId: customer.referenceMembershipId ?? '',
               referenceName: customer.referenceName ?? '',
             });
@@ -329,6 +333,12 @@ export function CustomerContactSection({
               />
             </label>
           )}
+          {customer.type === 'INDIVIDUAL' && (
+            <CustomerOccupationField
+              value={draft.occupation}
+              onChange={(occupation) => setDraft((old) => ({ ...old, occupation }))}
+            />
+          )}
         </fieldset>
 
         {latest && (
@@ -346,9 +356,11 @@ export function CustomerContactSection({
                           ? 'Güncel adres'
                           : field === 'birthDate'
                             ? 'Güncel doğum tarihi'
-                            : field === 'referenceName'
-                              ? 'Güncel referans kişi'
-                              : 'Kayıtlı çalışan referansı'}
+                            : field === 'occupation'
+                              ? 'Güncel meslek'
+                              : field === 'referenceName'
+                                ? 'Güncel referans kişi'
+                                : 'Kayıtlı çalışan referansı'}
                   </dt>
                   <dd>{latest[field] || 'Belirtilmemiş'}</dd>
                 </div>
