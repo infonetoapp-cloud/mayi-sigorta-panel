@@ -1,9 +1,0 @@
-{
-  "hash": "f5415a47237b0b0ccf70ef55a6ea9913c665ad0ea7d051e965ad96bf38d9d860",
-  "counts": {
-    "table": 62,
-    "index": 240,
-    "trigger": 237,
-    "view": 3
-  }
-}
