@@ -352,10 +352,20 @@ export function registerLocalAuthRoutes(
       const member = await c.env.DB.prepare('SELECT type FROM agency_memberships WHERE id=?')
         .bind(row.membership_id)
         .first<{ type: string }>();
+      // Permission codes only shape the menu; every page and API still checks them on its own.
+      const grants =
+        row.kind === 'NORMAL' && member?.type !== 'OWNER'
+          ? await c.env.DB.prepare(
+              'SELECT DISTINCT permission_code AS code FROM membership_permissions WHERE membership_id=? ORDER BY permission_code',
+            )
+              .bind(row.membership_id)
+              .all<{ code: string }>()
+          : null;
       return authResponse(c, {
         state: row.kind,
         email: row.login_email,
         isOwner: row.kind === 'NORMAL' && member?.type === 'OWNER',
+        permissions: grants ? grants.results.map((grant) => grant.code) : [],
       });
     } catch (error) {
       return authErrorResponse(c, error);

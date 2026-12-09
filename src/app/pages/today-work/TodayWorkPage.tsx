@@ -1182,6 +1182,8 @@ function Workspace({ owner }: { owner: boolean }) {
                           </dd>
                         </div>
                         <CustomerCallFact
+                          key={'call:' + selected.customerId}
+                          customerId={selected.customerId}
                           phone={selected.customerPhone}
                           primaryContact={selected.primaryContact}
                         />

@@ -7,7 +7,7 @@ import { Input } from '../../components/ui/input';
 import { BulkAssignBar } from './BulkAssignBar';
 import { useTaskQueue } from './use-task-queue';
 import { useWorkNavigation, workUrl } from './work-navigation';
-import { workActionHref, workActionLabel, WorkStatus } from './work-presentation';
+import { workActionHref, workActionLabel, workStatuses, WorkStatus } from './work-presentation';
 
 function FollowupQueue({ owner }: { owner: boolean }) {
   const location = useLocation();
@@ -205,6 +205,19 @@ function FollowupQueue({ owner }: { owner: boolean }) {
                       : workActionHref(task)
                   }
                   state={{ followupQueueOrigin: origin }}
+                  aria-label={[
+                    (assignRenewal ? assignment : workActionLabel(task)) +
+                      ': ' +
+                      task.customerDisplayName,
+                    task.title +
+                      (task.kind !== 'GENERAL' && task.policyBranchName
+                        ? ' · ' + task.policyBranchName
+                        : ''),
+                    workStatuses[task.bucket].label,
+                    formatter?.format(new Date(task.dueAt)),
+                  ]
+                    .filter(Boolean)
+                    .join(', ')}
                   onClick={(event) => rememberRow(event, task.taskId)}
                 >
                   <span className="followup-queue-row-name">

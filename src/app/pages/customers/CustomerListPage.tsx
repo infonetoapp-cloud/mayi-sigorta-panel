@@ -21,7 +21,8 @@ import { Card } from '../../components/ui/card';
 import { RecordStatus } from '../../components/ui/record-status';
 import { SensitiveSearchPanel } from '../../components/SensitiveSearchPanel';
 import { useCustomerResource } from './customer-resource';
-import { CoverageBrief } from './CustomerCoverage';
+import { CoverageBrief, telHref } from './CustomerCoverage';
+import { policyDate } from '../policies/policy-display';
 import { useCustomerListContext, type CustomerListFilters } from './customer-list-context';
 import { CustomerReferenceField } from './CustomerReferenceField';
 import { CustomerOccupationField, isListedOccupation } from './CustomerOccupationField';
@@ -407,70 +408,89 @@ export default function CustomerListPage() {
                 <thead>
                   <tr>
                     <th scope="col">Müşteri</th>
-                    <th scope="col">Tür</th>
-                    <th scope="col">Referans kişi</th>
-                    <th scope="col">Sigortalar</th>
                     <th scope="col">İletişim</th>
-                    <th scope="col">Durum</th>
+                    <th scope="col">En yakın vade</th>
+                    <th scope="col">Sigortalar</th>
+                    <th scope="col">Referans kişi</th>
                   </tr>
                 </thead>
                 <tbody role="rowgroup">
-                  {data.items.map((customer) => (
-                    <tr key={customer.id} role="row">
-                      <th scope="row" role="rowheader" className="customer-list-name">
-                        <Link
-                          className="customer-name"
-                          to={`/customers/${encodeURIComponent(customer.id)}`}
-                          state={{ listPositionKey }}
-                          data-list-return-target={customer.id + ':name'}
-                          onClick={rememberList}
-                        >
-                          <span className="customer-record-icon" aria-hidden="true">
-                            {customer.type === 'COMPANY' ? (
-                              <Building2 size={18} />
+                  {data.items.map((customer) => {
+                    const tel = customer.phone ? telHref(customer.phone) : null;
+                    const expiry = customer.coverage?.available
+                      ? customer.coverage.nearestExpiry?.endDate
+                      : undefined;
+                    return (
+                      <tr key={customer.id} role="row">
+                        <th scope="row" role="rowheader" className="customer-list-name">
+                          <Link
+                            className="customer-name"
+                            to={`/customers/${encodeURIComponent(customer.id)}`}
+                            state={{ listPositionKey }}
+                            data-list-return-target={customer.id + ':name'}
+                            onClick={rememberList}
+                          >
+                            <span
+                              className="customer-record-icon"
+                              aria-hidden="true"
+                              title={customer.type === 'COMPANY' ? 'Kurumsal' : 'Bireysel'}
+                            >
+                              {customer.type === 'COMPANY' ? (
+                                <Building2 size={16} />
+                              ) : (
+                                <UserRound size={16} />
+                              )}
+                            </span>
+                            {customer.displayName}
+                          </Link>
+                          <span className="sr-only">
+                            {customer.type === 'COMPANY' ? ', Kurumsal' : ', Bireysel'}
+                          </span>
+                          {customer.archivedAt && (
+                            <RecordStatus tone="neutral">İşleme kapalı</RecordStatus>
+                          )}
+                        </th>
+                        <td role="cell" data-label="İletişim" className="customer-row-contact">
+                          {customer.phone ? (
+                            tel ? (
+                              <a className="customer-row-phone" href={tel}>
+                                {customer.phone}
+                              </a>
                             ) : (
-                              <UserRound size={18} />
-                            )}
-                          </span>
-                          {customer.displayName}
-                        </Link>
-                      </th>
-                      <td role="cell" data-label="Tür" className="customer-row-type">
-                        {customer.type === 'COMPANY' ? 'Kurumsal' : 'Bireysel'}
-                      </td>
-                      <td role="cell" data-label="Referans kişi" className="customer-row-reference">
-                        {customer.referenceName || (
-                          <span className="customer-row-secondary">Belirtilmedi</span>
-                        )}
-                      </td>
-                      <td role="cell" data-label="Sigortalar" className="coverage-cell">
-                        <CoverageBrief summary={customer.coverage} />
-                      </td>
-                      <td role="cell" data-label="İletişim">
-                        {customer.phone && (
-                          <span className="customer-contact-line customer-row-phone">
-                            {customer.phone}
-                          </span>
-                        )}
-                        {customer.email && (
-                          <span className="customer-contact-line customer-row-secondary">
-                            {customer.email}
-                          </span>
-                        )}
-                        {!customer.phone && !customer.email && (
-                          <span className="customer-row-secondary">İletişim bilgisi yok</span>
-                        )}
-                      </td>
-                      <td role="cell" data-label="Durum">
-                        <RecordStatus
-                          className={customer.archivedAt ? undefined : 'customer-row-active'}
-                          tone={customer.archivedAt ? 'neutral' : 'success'}
+                              <span className="customer-row-phone">{customer.phone}</span>
+                            )
+                          ) : customer.email ? (
+                            <span className="customer-row-secondary">{customer.email}</span>
+                          ) : (
+                            <span className="customer-row-secondary">Telefon: —</span>
+                          )}
+                        </td>
+                        <td role="cell" data-label="En yakın vade" className="customer-row-expiry">
+                          {expiry ? (
+                            <time dateTime={expiry}>{policyDate(expiry)}</time>
+                          ) : (
+                            <span className="customer-row-secondary" aria-label="Vade yok">
+                              —
+                            </span>
+                          )}
+                        </td>
+                        <td role="cell" data-label="Sigortalar" className="coverage-cell">
+                          <CoverageBrief summary={customer.coverage} withExpiry={false} />
+                        </td>
+                        <td
+                          role="cell"
+                          data-label="Referans kişi"
+                          className="customer-row-reference"
                         >
-                          {customer.archivedAt ? 'İşleme kapalı' : 'Aktif'}
-                        </RecordStatus>
-                      </td>
-                    </tr>
-                  ))}
+                          {customer.referenceName || (
+                            <span className="customer-row-secondary" aria-label="Referans kişi yok">
+                              —
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

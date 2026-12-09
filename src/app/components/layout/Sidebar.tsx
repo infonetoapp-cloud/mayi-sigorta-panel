@@ -3,10 +3,11 @@ import { PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
 import type { RefObject, ReactNode } from 'react';
 import { Button } from '../ui/button';
 import { warmWorkspacePage } from '../../workspace-page-imports';
-import { navigation, workspaceSection } from './navigation';
+import { navigation, visibleNavigation, workspaceSection } from './navigation';
 
 export function Sidebar({
   owner,
+  permissions,
   collapsed,
   mobileOpen,
   onCollapse,
@@ -15,6 +16,7 @@ export function Sidebar({
   account,
 }: {
   owner: boolean;
+  permissions?: readonly string[];
   collapsed: boolean;
   mobileOpen: boolean;
   onCollapse: () => void;
@@ -77,17 +79,15 @@ export function Sidebar({
         </Button>
       </div>
       <nav aria-label="Ana menü">
-        {navigation
-          .filter((item) => owner || !item.ownerOnly)
-          .map((item) =>
-            item.path === '/catalogs' ? (
-              <div className="sidebar-management" key={item.path}>
-                {link(item)}
-              </div>
-            ) : (
-              link(item)
-            ),
-          )}
+        {visibleNavigation(owner, permissions).map((item) =>
+          item.path === '/catalogs' ? (
+            <div className="sidebar-management" key={item.path}>
+              {link(item)}
+            </div>
+          ) : (
+            link(item)
+          ),
+        )}
       </nav>
       <div className="sidebar-footer">
         <Button

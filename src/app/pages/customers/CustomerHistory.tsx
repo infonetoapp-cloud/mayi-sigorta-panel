@@ -29,6 +29,7 @@ import { workUrl } from '../today-work/work-navigation';
 import { TaskOperationsSection, type TaskOperationRisk } from '../today-work/TaskOperationsSection';
 import { readCustomerResource, useCustomerResource } from './customer-resource';
 import { CustomerNumberGuard } from './CustomerNumberGuard';
+import { LoadingSkeleton } from '../../components/ui/loading-skeleton';
 
 const date = new Intl.DateTimeFormat('tr-TR', {
   timeZone: 'Europe/Istanbul',
@@ -250,7 +251,7 @@ export function CustomerHistory({
       <div className="customer-history-heading">
         <h2 id="customer-history-title">Müşteri geçmişi</h2>
       </div>
-      {loading && <p role="status">Geçmiş yükleniyor…</p>}
+      {loading && <LoadingSkeleton label="Geçmiş yükleniyor…" lines={3} />}
       {error && (
         <div role="alert">
           <p>Geçmiş görüntülenemedi.</p>

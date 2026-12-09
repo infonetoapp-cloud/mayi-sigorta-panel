@@ -48,6 +48,7 @@ import { SalesCasesSection } from '../sales/SalesCases';
 import { CustomerHistory } from './CustomerHistory';
 import { CustomerCallFact } from './CustomerCallFact';
 import { CustomerBranchSummary } from './CustomerActiveBranches';
+import { LoadingSkeleton } from '../../components/ui/loading-skeleton';
 const primarySections = [
   ['general', 'Geçmiş', undefined],
   ['contact', 'İletişim'],
@@ -793,9 +794,7 @@ export default function CustomerProfilePage() {
   );
   if (loading)
     return (
-      <p role="status" className="customer-state">
-        Müşteri profili yükleniyor…
-      </p>
+      <LoadingSkeleton label="Müşteri profili yükleniyor…" lines={5} className="customer-state" />
     );
   if (error || !data)
     return (

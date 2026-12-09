@@ -42,7 +42,7 @@
     content: attr(data-label);
     display: block;
     color: var(--muted-foreground);
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
   }
 }
 .policy-filters label {
@@ -693,7 +693,7 @@
   padding: 0.85rem 1.25rem;
   background: var(--background);
   color: var(--muted-foreground);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   font-weight: 600;
   border-bottom: 1px solid var(--border);
 }
@@ -726,7 +726,7 @@
   border: 1px solid var(--border);
   border-radius: 99px;
   background: var(--muted);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   color: var(--muted-foreground);
   white-space: nowrap;
 }
@@ -755,7 +755,7 @@
   padding: 1rem 1.25rem;
   border-top: 1px solid var(--border);
   color: var(--muted-foreground);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
 }
 .customer-pagination > div {
   display: flex;
@@ -779,7 +779,7 @@
 }
 .customer-legacy-hint {
   color: var(--muted-foreground);
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
   line-height: 1.7;
   margin-top: 1.25rem;
 }
@@ -835,7 +835,7 @@
   align-items: center;
   gap: 0.5rem;
   color: var(--muted-foreground);
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
   margin-bottom: 0.35rem;
 }
 .customer-info-grid dd {
@@ -921,7 +921,7 @@
 .customer-notes-page small,
 .customer-notes-page time {
   color: var(--muted-foreground);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
 }
 .customer-notes-page ol {
   padding: 0;
@@ -947,6 +947,63 @@
 }
 .customer-notes-page [role='alert'] {
   color: #9f1239;
+}
+/* Dense one-line rows on desktop and tablet (audit U8); cards only under 700px. */
+@media (min-width: 701px) {
+  .customer-list-page .customer-table :is(th, td) {
+    padding: 0.3rem 0.875rem;
+    vertical-align: middle;
+    white-space: nowrap;
+  }
+  .customer-list-page .customer-table thead th {
+    padding-block: 0.5rem;
+  }
+  .customer-list-page .customer-list-name {
+    white-space: normal;
+  }
+  .customer-list-page .customer-list-name a {
+    min-height: 36px;
+  }
+  .customer-list-page .customer-list-name .record-status {
+    margin-inline-start: 0.5rem;
+  }
+  .customer-list-page .customer-record-icon {
+    inline-size: 1.75rem;
+    block-size: 1.75rem;
+  }
+  .customer-list-page .coverage-cell {
+    max-width: none;
+  }
+  .customer-list-page .coverage-brief {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  .customer-list-page .coverage-types {
+    display: inline-flex;
+    gap: 0.25rem;
+  }
+  .customer-list-page .customer-row-contact {
+    max-width: 16rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+@media (min-width: 701px) and (pointer: coarse) {
+  .customer-list-page .customer-list-name a {
+    min-height: 44px;
+  }
+}
+.customer-list-page a.customer-row-phone {
+  color: var(--selected-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.customer-list-page .customer-row-expiry {
+  font-variant-numeric: tabular-nums;
 }
 @media (max-width: 700px) {
   .customer-table,
@@ -992,7 +1049,7 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .customer-list-filter-row .record-status {
-    font-size: 0.6875rem;
+    font-size: 0.8125rem;
     padding-inline: 0.25rem;
     white-space: nowrap;
   }

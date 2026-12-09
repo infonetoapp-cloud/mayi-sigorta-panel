@@ -145,6 +145,7 @@ export function AppShell({
       {mobileOpen && <div className="sidebar-scrim" aria-hidden="true" onClick={closeDrawer} />}
       <Sidebar
         owner={session.isOwner}
+        permissions={session.permissions}
         collapsed={collapsed}
         mobileOpen={mobileOpen}
         sidebarRef={sidebarRef}

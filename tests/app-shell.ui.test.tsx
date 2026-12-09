@@ -43,9 +43,15 @@ const testFollowUp = {
   renewalState: 'CONTACT_PENDING',
   renewalVersion: 1,
 };
+let memberPermissions = ['customer.read', 'policy.read', 'renewal.read', 'task.read'];
 const fetcher = vi.fn(async (path: string) => {
   if (path === '/api/auth/session')
-    return reply({ state, email: 'staff@demo.invalid', isOwner: owner });
+    return reply({
+      state,
+      email: 'staff@demo.invalid',
+      isOwner: owner,
+      permissions: owner ? [] : memberPermissions,
+    });
   if (path.endsWith('csrf-token')) return reply({ token: 'synthetic-csrf' });
   if (path.startsWith('/api/tasks/today')) return reply(workPage);
   if (path.startsWith('/api/renewals?')) return reply({ items: [], nextCursor: null });
@@ -87,7 +93,8 @@ it('opens Renewals and loads the queue only when requested', async () => {
 it('uses the shared breadcrumb to return home', async () => {
   window.history.replaceState(null, '', '/today-work');
   render(<AuthShell />);
-  await screen.findByRole('heading', { name: 'Takip listesi' });
+  // First visit loads the follow-up page lazily; allow the same time as the other lazy page below.
+  await screen.findByRole('heading', { name: 'Takip listesi' }, { timeout: 4000 });
   const breadcrumb = screen.getByRole('navigation', { name: 'Bulunduğunuz bölüm' });
   expect(
     within(breadcrumb).getByRole('link', { name: 'Yenilemeler bölümüne dön' }).getAttribute('href'),
@@ -256,7 +263,9 @@ it('returns a focused conversation to the same filtered queue row', async () => 
   fireEvent.change(firstPanel.getByRole('searchbox'), { target: { value: 'Deniz' } });
   fireEvent.click(firstPanel.getByRole('button', { name: 'Ara' }));
   fireEvent.click(await firstPanel.findByRole('button', { name: 'Daha fazla takip yükle' }));
-  const conversation = await firstPanel.findByRole('link', { name: /Deniz Yılmaz.*Görüşmeyi aç/ });
+  const conversation = await firstPanel.findByRole('link', {
+    name: /^Görüşmeyi aç: Deniz Yılmaz, /,
+  });
   await act(async () => fireEvent.click(conversation));
   await screen.findByRole('heading', { name: 'Deniz Yılmaz', level: 1 }, { timeout: 4000 });
   expect(screen.getByText(task.customerPhone)).toBeTruthy();
@@ -410,4 +419,20 @@ it('keeps logout CSRF protocol and clears the shell', async () => {
     expect(fetcher.mock.calls.some((call) => call[0] === '/api/auth/logout')).toBe(true),
   );
   expect(screen.queryByRole('navigation', { name: 'Ana menü' })).toBeNull();
+});
+it('hides menu items the member cannot open', async () => {
+  owner = false;
+  memberPermissions = ['customer.read', 'renewal.read'];
+  try {
+    window.history.replaceState(null, '', '/renewals');
+    render(<AuthShell />);
+    const menu = await screen.findByRole('navigation', { name: 'Ana menü' });
+    await screen.findByRole('link', { name: 'Müşteriler' });
+    expect(menu.textContent).not.toContain('Hasar Dosyaları');
+    expect(menu.textContent).not.toContain('Poliçeler');
+    expect(menu.textContent).not.toContain('Personel ve İzinler');
+    expect(menu.textContent).toContain('Kataloglar');
+  } finally {
+    memberPermissions = ['customer.read', 'policy.read', 'renewal.read', 'task.read'];
+  }
 });

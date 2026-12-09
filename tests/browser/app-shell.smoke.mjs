@@ -296,6 +296,12 @@ async function checkRenewalAnalysis(page, account) {
         .locator('.renewal-analysis-record')
         .getByText('Yenilenmedi', { exact: true })
         .waitFor();
+      // A chosen list replaces the summary sections; the comparison table is back on the summary.
+      assert.equal(
+        await page.getByRole('region', { name: 'Geçen yılla karşılaştırma' }).count(),
+        0,
+      );
+      await page.getByRole('link', { name: 'Özete dön', exact: true }).click();
       const comparison = page.getByRole('region', { name: 'Geçen yılla karşılaştırma' });
       await comparison.getByRole('link', { name: /-100 yüzde puan fark/ }).click();
       const periodSwitch = page.getByRole('navigation', { name: 'Karşılaştırılan kayıt dönemi' });
@@ -362,12 +368,14 @@ async function checkRenewalAnalysis(page, account) {
     await pendingRow.getByText('Takip açık', { exact: true }).waitFor();
     await pending.getByRole('status').filter({ hasText: 'için takip planlandı' }).waitFor();
     const pendingUrl = page.url();
-    await pendingRow.getByRole('link').click();
+    await pendingRow.locator(`a[href="/customers/${caseCustomer}"]`).click();
     await page.waitForURL('**/customers/' + caseCustomer);
     await page.getByRole('link', { name: 'Analize dön', exact: true }).click();
     assert.equal(page.url(), pendingUrl);
     await pendingRow.getByText('Takip açık', { exact: true }).waitFor();
-    const customerName = await pendingRow.getByRole('link').innerText();
+    const customerName = await pendingRow
+      .locator(`a[href="/customers/${caseCustomer}"]`)
+      .innerText();
     await pending.getByRole('button', { name: 'Takip listesi', exact: true }).click();
     const queue = page.getByRole('dialog', { name: 'Takip listesi' });
     await queue.getByRole('searchbox', { name: 'Müşteri, poliçe veya iş adı' }).fill(customerName);
@@ -426,7 +434,10 @@ async function checkRenewalAnalysis(page, account) {
         () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth + 1,
       ),
     );
-    await page.getByRole('link', { name: 'Yenilemelere dön', exact: true }).click();
+    await page
+      .getByRole('navigation', { name: 'Bulunduğunuz bölüm' })
+      .getByRole('link', { name: 'Çalışma alanı', exact: true })
+      .click();
     await page.getByRole('heading', { name: 'Yenilemeler', exact: true }).waitFor();
     console.info(`RENEWAL_ANALYSIS PASS account=${account} width=${width}`);
   }

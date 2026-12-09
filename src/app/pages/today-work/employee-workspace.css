@@ -38,7 +38,7 @@
   border-radius: 0.6rem;
 }
 .employee-workspace .today-toolbar a[href$='/legacy'] {
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   background: transparent;
 }
 .crm-workspace.employee-workspace .today-workspace {
@@ -85,7 +85,7 @@
 .quote-comparison th {
   background: #f8fafc;
   color: #596b80;
-  font-size: 0.72rem;
+  font-size: 0.8125rem;
   font-weight: 600;
   text-align: left;
   padding: 0.8rem 0.9rem;
@@ -99,7 +99,7 @@
 .quote-comparison small {
   display: block;
   color: #64748b;
-  font-size: 0.74rem;
+  font-size: 0.8125rem;
   margin-top: 0.2rem;
 }
 .work-branch,
@@ -107,7 +107,7 @@
   display: inline-flex;
   padding: 0.2rem 0.55rem;
   border-radius: 0.5rem;
-  font-size: 0.74rem;
+  font-size: 0.8125rem;
   font-weight: 600;
   color: #275a99;
   background: #edf4ff;
@@ -138,7 +138,7 @@
   margin: 0.8rem 0;
 }
 .crm-workspace.employee-workspace .today-summary .today-task-facts dt {
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
 }
 .crm-workspace.employee-workspace .today-summary .today-task-facts dd {
   font-size: 0.88rem;
@@ -246,7 +246,7 @@
 .today-contact-status .work-status-label {
   min-block-size: 1.75rem;
   padding-inline: var(--space-2);
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
 }
 .employee-workspace[data-detail='true'] .today-summary {
   display: grid;
@@ -755,7 +755,7 @@
   border-color: #edf1f6;
 }
 .employee-workspace .quote-record h4 {
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
   color: #64748b;
   margin: 0.3rem 0;
 }
@@ -918,7 +918,7 @@
 .employee-workspace .work-branch,
 .employee-workspace .work-quote-status {
   border-radius: 3px;
-  font-size: 12px;
+  font-size: 0.8125rem;
   line-height: 18px;
   font-weight: 600;
   padding: 2px 6px;
@@ -1013,7 +1013,7 @@
   margin-inline-end: 0.75rem;
 }
 .quote-price-label {
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
   color: #1d4ed8;
 }
 .quote-price-history summary:focus-visible {
@@ -1085,7 +1085,7 @@
   border-radius: 0.3rem;
   color: var(--work-planned-text);
   background: var(--work-planned-surface);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -1136,7 +1136,7 @@
   border-radius: 0.25rem;
   background: var(--muted);
   color: var(--work-planned-text);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
 }
 .employee-workspace .work-queue-table {

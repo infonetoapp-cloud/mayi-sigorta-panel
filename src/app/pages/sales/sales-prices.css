@@ -188,7 +188,7 @@
 .sales-price-source {
   display: block;
   margin-block-start: 0.35rem;
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
   font-weight: 500;
   color: var(--muted-foreground);
 }

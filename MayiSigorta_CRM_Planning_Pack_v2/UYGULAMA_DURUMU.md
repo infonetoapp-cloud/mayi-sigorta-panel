@@ -2,6 +2,22 @@
 
 Son güncelleme: **9 Aralık 2026**. Mimari kaynak: [NIHAI_MIMARI_VE_UYGULAMA_PLANI.md](NIHAI_MIMARI_VE_UYGULAMA_PLANI.md), sürüm 1.2/F-27 auth + F-28 recovery + ortak acente/özel Task kararı. Authorization source-of-truth: [RG-00_AUTHORIZATION_CONTRACT.md](RG-00_AUTHORIZATION_CONTRACT.md). Önceki ClamAV/Queue kanıtları tarihsel checkpoint'lerdir; güncel gereksinimler [ileri yönlü supersession kaydındadır](M4_INTERNAL_DOCUMENT_SECURITY_DECISION.md).
 
+## B blok 4 — izne göre menü, okunurluk, yoğun müşteri listesi, telefon kısayolu, tek katmanlı analiz — 9 Aralık 2026, yerel
+
+Kaynak: `DENETIM_RAPORU_2026-12-08.md` O8, U6–U10, D2 ve kullanıcının "takip analizi matruşka gibi olmasın" isteği. Dal `claude/b2-import`. Push ve yayın yok.
+
+- **O8 — izne göre menü:** `GET /api/auth/session` sahip olmayan çalışana `permissions` listesini dönüyor (sahipte boş). Menü "Müşteriler / Poliçeler / Hasar Dosyaları" öğelerini yalnız `customer.read / policy.read / claim.read` izni varsa gösteriyor; açılamayan sayfaya giden öğe kalmadı. Yetki modeli değişmedi (O1 kararı: kısıt sahibin seçimiyle).
+- **U6 — orta genişlik:** Tablo hücrelerinde kelime içi bölünme kapatıldı (`word-break: normal`, düğme/rozet `nowrap`). 768/846/1024/1100 px'te bölünen kelime 0.
+- **U7 — yazı ve kontrast:** 11 CSS dosyasında 13 px altındaki 60 yazı boyu 13 px'e çıkarıldı; `small` en az 13 px. 1440/846/390 px'te 13 px altı yazı 0, 4.5:1 altı kontrast 0. (Raporun 3.06 değeri ölçüm betiğinin `color(srgb …)` okuyamamasından geliyordu; gerçek değer 5.92.)
+- **U8 — müşteri listesi:** Satır tek satır ve 46 px (önce 85 px). Sütunlar: Müşteri | İletişim | En yakın vade | Sigortalar | Referans kişi. "Aktif" rozeti kalktı, yalnız "İşleme kapalı" gösteriliyor. Boş alanlar "Telefon: —", "Vade yok", "Referans kişi yok" olarak etiketli. Kart düzeni yalnız 700 px altında. 1440 px'te sayfadaki 10 müşterinin hepsi ilk ekranda.
+- **U9 — telefon:** Listede numara dokununca arıyor (`tel:`). Takip ve yenileme ekranında numaranın yanında "Numarayı kopyala" var. Numara yoksa "Telefon yok · Telefon ekle": ekrandan çıkmadan kaydediliyor. Kaydetmeden önce müşteri yeniden okunuyor; bu arada başka biri numara eklediyse onun numarası gösteriliyor, üzerine yazılmıyor. Kısa numara gönderilmeden reddediliyor.
+- **U10 — yükleme:** Müşteri profili açılırken 4 ayrı "… yükleniyor" cümlesi yerine içerik biçiminde gri iskelet çubukları gösteriliyor; ekran okuyucu etiketi korunuyor. Görünen yükleme yazısı 0. Takip ekranında sekme değiştirmek yeni istek göndermiyor (ölçüldü: 0).
+- **D2 — erişilebilirlik:** Takip listesi kartının bağlantı adı bitişik metin yerine okunur bir cümle: "Görüşmeyi aç: Ad, Yenileme takibi · Kasko, Geciken, 8 Ara 2026 12:00". Başlıktaki "Geciken" rozeti zaten vardı, doğrulandı. 7 ekranda (yenilemeler, müşteriler, poliçeler, takip listesi, analiz, müşteri profili, takip ekranı) ve 3 genişlikte adsız bağlantı/düğme 0, iç içe tıklanabilir öğe 0, yatay taşma 0.
+- **Yenileme Analizi — tek katman:** Bir karta tıklanınca altta yalnız o kayıt listesi kalıyor. Prim, neden, branş ve şirket bölümleri gizleniyor; "Özete dön" tek adımda geri getiriyor. Karşılaştırma tablosu yalnız karşılaştırma listesinde, liste değiştirici olarak kalıyor. Seçili kart işaretli. 7 kart masaüstünde tek satırda. Branş/şirket filtresi "Branş: Kasko ×" etiketiyle tek tıkla kaldırılıyor. Breadcrumb'ı tekrarlayan "Yenilemelere dön" düğmesi kalktı. Liste açıkken sayfa boyu 2488 → 1516 px, özet 1607 → 1393 px.
+- **Kenar menüsü:** Daraltılmış hâlde ve 480 px yükseklikte taşma yok; menü kendi içinde kayıyor, hesap kutusunun altında öğe kalmıyor. Değişiklik gerekmedi.
+- **Doğrulama:** Yeni testler: menü izinleri (arayüz + oturum API'si), tek satır müşteri listesi, telefon ekleme/kopyalama (4 test). CI smoke (`app-shell.smoke.mjs`) PASS. Analiz aşaması (`--renewal-analysis-only`) 3 hesap × 1440/390/320 PASS. Bu aşama CI'da çalışmıyordu ve eskimişti: takip açık satırdaki iki bağlantı ve kaldırılan geri düğmesi için güncellendi. `tsc`, `eslint`, `prettier` temiz.
+- **Sonraki tek görev:** Tam test takımı, ardından kullanıcı onayıyla push/PR, uzak migration 0045–0047, yayın ve cron kontrolü (her biri ayrı onay).
+
 ## B blok 3 — sade metinler, kapanmış takipte "kim, ne zaman" — 9 Aralık 2026, yerel
 
 Kaynak: `DENETIM_RAPORU_2026-12-08.md` U3, O2. Dal `claude/b2-import`. Commit, push ve yayın yok.
@@ -14,7 +30,7 @@ Kaynak: `DENETIM_RAPORU_2026-12-08.md` U3, O2. Dal `claude/b2-import`. Commit, p
 - **Doğrulama:** 69 test dosyası 867/867 (tüm arayüz testleri ve görev, görüşme, müşteri geçmişi API testleri). Yeni testler: tamamlama 409'unda `closedTask`, görüşme+plan 409'unda `closedTask`, closure uç noktası (açık → null, kapalı → kişi/saat, bilinmeyen → 404), iki arayüz testi (kişi/saat metni, düğmelerin kalkması, notun korunması). `tsc`, `eslint`, `prettier` temiz. Yerel kabul sunucusunda Edge ile iki oturum: A takibi "Görüşüldü → Kaydet" ile kapattı; B eski ekrandan "Ulaşılamadı → Kaydet" dedi, kayıt gönderilmedi ve mesaj kişi/saatle göründü; konsol hatası 0.
 - **Bilinen sınır:** Başka bir çalışanın adının göründüğü durum tarayıcıda değil birim testinde doğrulandı; demo verisinde sahibin kendi listesinde çalışanın takibi görünmüyor.
 - **Not:** `tests/browser/` altındaki eski faz kanıt betikleri (`phase3-*`, `modern-workspace`, `airy-workspace` vb.) B1 öncesi düğme adlarını kullanıyor; CI yalnız `app-shell.smoke.mjs`'i çalıştırıyor, o güncel.
-- **Sonraki tek görev:** B blok 4 — O8/U6–U10/D2 (izne göre menü, 768–1100 px kelime kırılması, yazı boyu ve kontrast, yoğun müşteri tablosu, `tel:` bağlantısı ve "Telefon ekle", iskelet yükleme, axe link-name, kenar çubuğu taşması, Yenileme Analizi sayfasının iç içe yapısı).
+- **Sonraki tek görev:** B blok 4 (yukarıdaki bölümde yapıldı) — O8/U6–U10/D2 (izne göre menü, 768–1100 px kelime kırılması, yazı boyu ve kontrast, yoğun müşteri tablosu, `tel:` bağlantısı ve "Telefon ekle", iskelet yükleme, axe link-name, kenar çubuğu taşması, Yenileme Analizi sayfasının iç içe yapısı).
 
 ## B blok 2 — teklif karşılaştırma tablosu, satırdan "Müşteri bunu seçti → Poliçeleştir", tek para okuyucu — 9 Aralık 2026, yerel
 

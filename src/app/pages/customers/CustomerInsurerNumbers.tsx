@@ -7,6 +7,7 @@ import { getCsrfToken, invalidateCsrfToken } from '../../csrf';
 import { readCustomerResource, useCustomerResource } from './customer-resource';
 import { insurerNumberOptionsSchema, insurerNumbersSchema } from './customer-read-schemas';
 import { CustomerNumberGuard } from './CustomerNumberGuard';
+import { LoadingSkeleton } from '../../components/ui/loading-skeleton';
 
 interface Attempt {
   url: string;
@@ -261,7 +262,7 @@ export function CustomerInsurerNumbers({
         <p>
           Sigorta şirketinin verdiği numarayı elle kaydedin. Şirket sistemlerine bağlantı kurulmaz.
         </p>
-        {records.loading && <p role="status">Müşteri numaraları yükleniyor…</p>}
+        {records.loading && <LoadingSkeleton label="Müşteri numaraları yükleniyor…" />}
         {records.error && !saved && !conflict && (
           <div role="alert">
             <p>{records.error.message}</p>

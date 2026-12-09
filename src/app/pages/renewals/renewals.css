@@ -335,7 +335,7 @@
     content: attr(data-label);
     display: block;
     color: var(--muted-foreground);
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
   }
 }
 @media (max-width: 720px) {

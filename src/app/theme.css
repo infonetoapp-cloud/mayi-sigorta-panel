@@ -244,6 +244,61 @@ body {
   font-family: var(--font-body);
   color: var(--foreground);
 }
+/* Readability floor (audit U7): no text under 13px. Browsers shrink <small> to ~83% by default. */
+small {
+  font-size: max(0.8125rem, 0.85em);
+}
+/* Loading placeholders (audit U10). */
+.loading-skeleton {
+  display: grid;
+  gap: 0.5rem;
+  padding-block: 0.25rem;
+}
+.loading-skeleton-bar {
+  display: block;
+  block-size: 0.875rem;
+  border-radius: 0.25rem;
+  background: linear-gradient(
+    90deg,
+    var(--muted, #eef1f5) 0%,
+    color-mix(in srgb, var(--muted, #eef1f5) 60%, white) 50%,
+    var(--muted, #eef1f5) 100%
+  );
+  background-size: 200% 100%;
+}
+.loading-skeleton-bar:nth-of-type(2n) {
+  inline-size: 72%;
+}
+.loading-skeleton-bar:nth-of-type(3n) {
+  inline-size: 48%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .loading-skeleton-bar {
+    animation: loading-skeleton 1.4s ease-in-out infinite;
+  }
+}
+@keyframes loading-skeleton {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+/* Table cells never split a short word (audit U6). "anywhere" lets a column shrink below a word;
+   "break-word" still breaks long unbroken values such as e-mails only when they would overflow. */
+.app-shell td,
+.app-shell th,
+.app-shell td *,
+.app-shell th * {
+  overflow-wrap: break-word !important;
+  word-break: normal !important;
+  hyphens: manual;
+}
+.app-shell td :is(button, a.button, .record-status, .customer-badge),
+.app-shell th button {
+  white-space: nowrap;
+}
 .app-shell,
 .app-shell * {
   box-sizing: border-box;
@@ -525,7 +580,7 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 0.625rem;
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
   font-weight: 600;
   white-space: nowrap;
   min-width: 0;
@@ -566,12 +621,12 @@ body {
 }
 .account-email {
   display: block;
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
   overflow-wrap: anywhere;
 }
 .account-role {
   display: block;
-  font-size: 0.7rem;
+  font-size: 0.8125rem;
   color: var(--muted-foreground);
 }
 .app-main {
@@ -609,7 +664,7 @@ body {
 .app-footer {
   padding: 1rem 2rem;
   color: var(--muted-foreground);
-  font-size: 0.7rem;
+  font-size: 0.8125rem;
   border-top: 1px solid var(--border);
 }
 .mobile-only,
@@ -879,7 +934,7 @@ body {
   line-height: 1.4;
 }
 .account-menu-label small {
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   font-weight: 400;
   color: #d0dbea;
 }
@@ -908,7 +963,7 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--muted-foreground);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
 }
 .account-menu-panel :is(a, button) {
   display: flex;
