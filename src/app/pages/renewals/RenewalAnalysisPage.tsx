@@ -503,7 +503,7 @@ function Analysis({
           <div className="renewal-analysis-signals">
             {period === 'due' && (
               <Link to={asSearch({ ...cohort, metric: 'overdue' })} preventScrollReset>
-                Vadesi geçmiş açık işler <strong>{number.format(counts.overdue)}</strong>
+                Vadesi geçip açık kalan yenilemeler <strong>{number.format(counts.overdue)}</strong>
                 <ArrowRight size={16} aria-hidden="true" />
               </Link>
             )}

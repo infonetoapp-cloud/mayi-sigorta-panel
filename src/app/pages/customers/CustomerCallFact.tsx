@@ -1,4 +1,5 @@
 import { useId, useState, type FormEvent } from 'react';
+import { useCan } from '../../access';
 import { Copy, Phone, Plus } from 'lucide-react';
 import type { PrimaryContactSummary } from '../../../shared/types';
 import { Button } from '../../components/ui/button';
@@ -157,20 +158,22 @@ export function CustomerCallFact({
   onPhoneAdded?: (phone: string) => void;
 }) {
   const [added, setAdded] = useState<string | null>(null);
+  const canUpdate = useCan('customer.update');
   const directPhone = primaryContact?.phone?.trim();
   const number = directPhone || phone?.trim() || added || undefined;
   const href = number && telHrefOf(number);
-  const addPhone = customerId ? (
-    <AddPhone
-      customerId={customerId}
-      onAdded={(value) => {
-        setAdded(value);
-        onPhoneAdded?.(value);
-      }}
-    />
-  ) : (
-    'Telefon belirtilmedi'
-  );
+  const addPhone =
+    customerId && canUpdate ? (
+      <AddPhone
+        customerId={customerId}
+        onAdded={(value) => {
+          setAdded(value);
+          onPhoneAdded?.(value);
+        }}
+      />
+    ) : (
+      'Telefon belirtilmedi'
+    );
   if (!primaryContact)
     return (
       <div className="customer-call-fact">

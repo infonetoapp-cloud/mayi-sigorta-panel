@@ -1399,3 +1399,8 @@
     inline-size: 100%;
   }
 }
+/* Page-wide `.customer-modern label` is display:block; the choice chips must stay centred. */
+.interaction-outcome-choices > .interaction-outcome-choice {
+  display: inline-flex;
+  margin: 0;
+}

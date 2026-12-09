@@ -81,3 +81,15 @@
   padding-block-start: var(--space-3);
   border-block-start: 1px solid var(--border);
 }
+.agency-settings-fields {
+  display: grid;
+  gap: var(--space-4);
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.agency-settings-message[role='note'] {
+  padding: var(--space-3);
+  color: var(--muted-foreground);
+}

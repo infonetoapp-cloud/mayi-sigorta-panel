@@ -783,8 +783,13 @@ async function checkFollowupQueue(page, owner) {
 async function checkOperationsSettings(page, owner) {
   const origin = 'https://localhost:8443';
   const mobileMenu = page.getByRole('button', { name: 'Menüyü aç', exact: true });
-  if (await mobileMenu.isVisible()) await mobileMenu.click();
-  await page.getByRole('link', { name: 'Acente Ayarları', exact: true }).click();
+  if (owner) {
+    if (await mobileMenu.isVisible()) await mobileMenu.click();
+    await page.getByRole('link', { name: 'Acente Ayarları', exact: true }).click();
+  } else {
+    assert.equal(await page.getByRole('link', { name: 'Acente Ayarları', exact: true }).count(), 0);
+    await page.goto(origin + '/agency-settings');
+  }
   await page.getByRole('heading', { name: 'Acente Ayarları', exact: true, level: 1 }).waitFor();
   const readiness = page.getByRole('link', { name: 'İşletim Durumu', exact: true });
   if (owner) {
@@ -1145,8 +1150,22 @@ try {
     }
     await page.setViewportSize({ width: 1440, height: 1000 });
     stage = `operations-readiness-${index}`;
-    await page.getByRole('link', { name: 'Acente Ayarları', exact: true }).click();
+    if (index === 0) {
+      await page.getByRole('link', { name: 'Acente Ayarları', exact: true }).click();
+    } else {
+      // Members without agency.settings.manage do not get the menu item; a direct link is read-only.
+      assert.equal(
+        await page.getByRole('link', { name: 'Acente Ayarları', exact: true }).count(),
+        0,
+      );
+      await page.goto('https://localhost:8443/agency-settings');
+    }
     await page.getByRole('heading', { name: 'Acente Ayarları', exact: true, level: 1 }).waitFor();
+    if (index !== 0)
+      assert.equal(
+        await page.getByRole('button', { name: 'Ayarları Kaydet', exact: true }).count(),
+        0,
+      );
     const readiness = page.getByRole('link', { name: 'İşletim Durumu', exact: true });
     if (index === 0) {
       const result = page.waitForResponse(
@@ -1600,7 +1619,11 @@ try {
     await page.getByRole('link', { name: policyNumber, exact: true }).click();
     await page.getByRole('heading', { name: policyNumber, exact: true }).waitFor();
     assert.equal(await page.getByRole('link', { name: 'Alacak ve tahsilatlar' }).count(), 0);
-    assert.equal(await page.getByRole('link', { name: 'Hasar dosyaları', exact: true }).count(), 1);
+    // The claims shortcut follows claim.read; the default staff template does not include it.
+    assert.equal(
+      await page.getByRole('link', { name: 'Hasar dosyaları', exact: true }).count(),
+      index === 0 ? 1 : 0,
+    );
     await page.reload();
     await page.getByRole('heading', { name: policyNumber, exact: true }).waitFor();
     await page.getByText('1.234,56 ₺', { exact: true }).waitFor();
@@ -1672,7 +1695,11 @@ try {
       await page.getByRole('link', { name: 'Acente Ayarları', exact: true }).click();
       await page.getByRole('heading', { name: 'Acente Ayarları', exact: true }).first().waitFor();
     }
-    await page.getByRole('link', { name: 'Kataloglar', exact: true }).click();
+    if (index === 0) await page.getByRole('link', { name: 'Kataloglar', exact: true }).click();
+    else {
+      assert.equal(await page.getByRole('link', { name: 'Kataloglar', exact: true }).count(), 0);
+      await page.goto('https://localhost:8443/catalogs');
+    }
     await page.getByRole('heading', { name: 'Kataloglar', exact: true }).first().waitFor();
     await page.getByRole('link', { name: 'Yenilemeler', exact: true }).click();
     await page.goBack();

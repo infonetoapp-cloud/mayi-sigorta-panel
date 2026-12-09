@@ -6,6 +6,7 @@ import { Header } from './Header';
 import { AccountMenu } from './AccountMenu';
 import { PageContainer } from './PageContainer';
 import { ClientUpdateNotice } from './ClientUpdateNotice';
+import { AccessProvider } from '../../access';
 import { AGENCY_OPERATIONS_PATH, navigation, workspaceSection } from './navigation';
 import { scrollWorkspace } from './workspace-scroll';
 import { useFollowupQueueReturn } from '../../pages/today-work/work-navigation';
@@ -181,7 +182,9 @@ export function AppShell({
         />
         <ClientUpdateNotice />
         <main id="main-content" ref={mainRef} tabIndex={-1} className="app-main">
-          <PageContainer>{children}</PageContainer>
+          <AccessProvider owner={session.isOwner} permissions={session.permissions ?? null}>
+            <PageContainer>{children}</PageContainer>
+          </AccessProvider>
         </main>
       </div>
     </div>

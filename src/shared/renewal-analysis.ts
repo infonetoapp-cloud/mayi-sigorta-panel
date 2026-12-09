@@ -44,7 +44,7 @@ export const analysisMetricLabels: Record<AnalysisMetric, string> = {
   won: 'Yenilenen',
   lost: 'Yenilenmeyen',
   open: 'Açık',
-  overdue: 'Vadesi geçmiş açık işler',
+  overdue: 'Vadesi geçip açık kalan yenilemeler',
   voided: 'Geçersiz',
   unverified: 'Doğrulanmamış sonuçlar',
   closed: 'Sonuçlanan işler',

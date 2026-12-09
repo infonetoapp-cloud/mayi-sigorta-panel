@@ -333,17 +333,21 @@ export default function RenewalListPage({ owner = false }: { owner?: boolean }) 
                           {item.policy.number} · {item.policy.insurerName}
                         </small>
                       </th>
-                      <td role="cell" data-label="Branş">
+                      <td role="cell" data-label="Branş" className="renewal-table-branch">
                         {item.policy.branchName}
                       </td>
-                      <td role="cell" data-label="Poliçe vadesi" className="renewal-table-date">
+                      <td
+                        role="cell"
+                        data-label={viewMode === 'NEXT' ? 'Takip zamanı' : 'Poliçe vadesi'}
+                        className="renewal-table-date"
+                      >
                         <time dateTime={item.nextFollowup?.dueAt ?? item.policy.endDate}>
                           {item.nextFollowup
                             ? interactionTime(item.nextFollowup.dueAt)
                             : storedPolicyDate(item.policy.endDate)}
                         </time>
                       </td>
-                      <td role="cell" data-label="Kalan süre">
+                      <td role="cell" data-label="Kalan süre" className="renewal-table-deadline">
                         {item.isOpen ? <RenewalDeadlineStatus {...deadline} /> : '—'}
                       </td>
                       <td role="cell" data-label="Sıradaki işlem" className="renewal-table-status">

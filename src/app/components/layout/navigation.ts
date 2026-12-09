@@ -45,14 +45,16 @@ export const navigation = [
     path: '/catalogs',
     label: 'Kataloglar',
     icon: Library,
+    requires: 'catalog.manage',
     description: 'Sigorta şirketleri, ürünler ve seçenekler.',
   },
-  // Settings reads are available to active members in the existing contract;
-  // mutation authority stays with the existing server permission checks.
+  // Catalog and settings reads stay open to members for forms; the menu shows the pages
+  // only to people who can change them, so nobody lands on buttons that answer "forbidden".
   {
     path: '/agency-settings',
     label: 'Acente Ayarları',
     icon: Settings2,
+    requires: 'agency.settings.manage',
     description: 'Acente çalışma ve yenileme ayarları.',
   },
   {
