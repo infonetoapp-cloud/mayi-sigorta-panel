@@ -20,14 +20,42 @@ const acceptedSchemas = {
   '0042': {
     last: '0042_shared_customer_visibility.sql',
     historyCount: 43,
+    tableCount: 64,
     indexCount: 245,
+    triggerCount: 247,
     hash: '3543294fcc612f150b81e96d8eff550502ac049a378b0127d5f94f897279a453',
   },
   '0044': {
     last: '0044_customer_demographics.sql',
     historyCount: 46,
+    tableCount: 64,
     indexCount: 247,
+    triggerCount: 247,
     hash: '821e67c5f746eeb10e348d65d5ab2483fca7a59292761268d3212853c9623490',
+  },
+  '0045': {
+    last: '0045_import_batches.sql',
+    historyCount: 47,
+    tableCount: 67,
+    indexCount: 255,
+    triggerCount: 247,
+    hash: '84cafe47ce1d7e09e78bcbdcc81c0d9efc1bb486d0642c18a05a0ade06a97fd4',
+  },
+  '0046': {
+    last: '0046_daily_write_budget.sql',
+    historyCount: 48,
+    tableCount: 68,
+    indexCount: 255,
+    triggerCount: 247,
+    hash: 'd587f341f9091bb5b66c5eb8cc86f37caacea6697fe6b50f3eda9a1723d46510',
+  },
+  '0047': {
+    last: '0047_customer_search_terms.sql',
+    historyCount: 49,
+    tableCount: 69,
+    indexCount: 256,
+    triggerCount: 249,
+    hash: '378d43c19a81fc575b20e85793c6ef799c3d0090b5d6251809786ec4b48c214b',
   },
 } as const;
 const currentSchema = acceptedSchemas[LOCAL_RESTORE_SCHEMA_VERSION];
@@ -78,15 +106,18 @@ function manifestForSchema<Version extends AuthSchemaVersion>(version: Version) 
       .array(z.strictObject({ id: z.number().int(), name: z.string(), sourceSha256: digest }))
       .length(schema.historyCount),
     counts: z.strictObject({
-      table: z.literal(64),
+      table: z.literal(schema.tableCount),
       index: z.literal(schema.indexCount),
-      trigger: z.literal(247),
+      trigger: z.literal(schema.triggerCount),
       view: z.literal(3),
     }),
   });
 }
 const manifestSchema = z.discriminatedUnion('schemaVersion', [
   manifestForSchema('0042'),
+  manifestForSchema('0044'),
+  manifestForSchema('0045'),
+  manifestForSchema('0046'),
   manifestForSchema(LOCAL_RESTORE_SCHEMA_VERSION),
 ]);
 export type AuthRestoreManifest = z.infer<typeof manifestSchema>;
@@ -196,7 +227,12 @@ function manifestFor(artifact: Artifact, artifactJson: string): AuthRestoreManif
     schemaVersion: LOCAL_RESTORE_SCHEMA_VERSION,
     highestMigration: currentSchema.last,
     history: migrations(LOCAL_RESTORE_SCHEMA_VERSION),
-    counts: { table: 64, index: currentSchema.indexCount, trigger: 247, view: 3 },
+    counts: {
+      table: currentSchema.tableCount,
+      index: currentSchema.indexCount,
+      trigger: currentSchema.triggerCount,
+      view: 3,
+    },
     schemaHash: authSchemaHash(artifact.schema),
     ...summary(artifact),
     artifactSha256: sha(artifactJson),

@@ -151,7 +151,7 @@ it('retries an uncertain write with the frozen body/key and locks edits', async 
   expect(
     screen.getByRole('button', { name: 'Sonucu ve takibi kaydet' }).hasAttribute('disabled'),
   ).toBe(true);
-  fireEvent.click(screen.getByRole('button', { name: 'Aynı işlemi tekrar kontrol et' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Tekrar dene' }));
   await waitFor(() => expect(s.changed).toHaveBeenCalledOnce());
   expect(s.bodies[1]).toBe(s.bodies[0]);
   expect(s.keys[1]).toBe(s.keys[0]);
@@ -162,7 +162,7 @@ it('uses GET-only after accepted success and preserves uncertain state on a malf
   fill();
   submit();
   await screen.findByText('Okuma kesildi');
-  fireEvent.click(screen.getByRole('button', { name: 'Kayıtlı sonucu doğrula' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Kaydı kontrol et' }));
   await waitFor(() => expect(s.changed).toHaveBeenCalledOnce());
   expect(s.posts()).toBe(1);
   cleanup();
@@ -171,7 +171,7 @@ it('uses GET-only after accepted success and preserves uncertain state on a malf
   fill();
   submit();
   await screen.findByText(/Kayıt yanıtı gönderilen/);
-  fireEvent.click(screen.getByRole('button', { name: 'Kayıtlı sonucu doğrula' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Kaydı kontrol et' }));
   await screen.findByText(/Sunucu kaydı kabul etti/);
   expect(malformed.posts()).toBe(1);
   expect(malformed.changed).not.toHaveBeenCalled();

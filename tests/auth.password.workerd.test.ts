@@ -43,7 +43,6 @@ describe.skip('historical native local PBKDF2 checkpoint (not current runtime su
       workers: [
         {
           config: {
-            type: 'worker',
             name: 'synthetic-password-primitive',
             compatibilityDate: '2026-09-01',
             compatibilityFlags: ['nodejs_compat'],

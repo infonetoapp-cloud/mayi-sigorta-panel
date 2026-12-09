@@ -67,6 +67,45 @@ it('shows compact real types and exact count in a customer row without per-row p
   expect(within(row).getByText('+1')).toBeTruthy();
   expect(fetcher.mock.calls).toHaveLength(1);
 });
+it('keeps each customer on one line with a callable phone and labelled empty fields', async () => {
+  const withPhone = customerDetailFixture('b', {
+    coverage,
+    phone: '+90 532 000 00 00',
+    displayName: 'Telefonlu müşteri',
+  });
+  const without = customerDetailFixture('c', {
+    phone: null,
+    email: null,
+    displayName: 'Bilgisiz müşteri',
+    coverage: {
+      ...coverage,
+      activePolicyCount: 0,
+      types: [],
+      additionalTypeCount: 0,
+      nearestExpiry: null,
+      policies: [],
+    },
+  });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => reply({ items: [withPhone, without], nextCursor: null, hasMore: false })),
+  );
+  render(
+    <MemoryRouter>
+      <CustomerListPage />
+    </MemoryRouter>,
+  );
+  const first = (await screen.findByRole('link', { name: 'Telefonlu müşteri' })).closest('tr')!;
+  expect(within(first).getByRole('link', { name: '+90 532 000 00 00' }).getAttribute('href')).toBe(
+    'tel:+905320000000',
+  );
+  expect(within(first).getByText('1 Oca 2099')).toBeTruthy();
+  const second = screen.getByRole('link', { name: 'Bilgisiz müşteri' }).closest('tr')!;
+  expect(within(second).getByText('Telefon: —')).toBeTruthy();
+  expect(within(second).getByLabelText('Vade yok')).toBeTruthy();
+  expect(within(second).getByLabelText('Referans kişi yok')).toBeTruthy();
+  expect(screen.queryByText('Aktif')).toBeNull();
+});
 it('shows coverage counts without repeating policy links in the policy section', async () => {
   vi.stubGlobal(
     'fetch',

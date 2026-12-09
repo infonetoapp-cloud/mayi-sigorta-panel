@@ -39,13 +39,13 @@
 }
 .coverage-scope {
   color: var(--muted-foreground);
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
   margin-bottom: 0;
 }
 .coverage-cell {
   max-width: 19rem;
 }
-@media (max-width: 900px) {
+@media (max-width: 700px) {
   .customer-table.customer-table-with-coverage,
   .customer-table.customer-table-with-coverage tbody {
     display: block;

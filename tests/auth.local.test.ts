@@ -277,3 +277,23 @@ describe('F-27 real local middleware/storage', () => {
     expect((await f.request('/api/me', 'GET', cookie)).status).toBe(401);
   });
 });
+
+describe('session menu permissions', () => {
+  it('lists a member’s permission codes and none for the owner', async () => {
+    const member = await f.seed('menu-member', 'MEMBER');
+    await f.db
+      .prepare(
+        "INSERT INTO membership_permissions(id,membership_id,permission_code,scope) VALUES('menu-grant-1','membership-menu-member','customer.read','AGENCY'),('menu-grant-2','membership-menu-member','renewal.read','ASSIGNED')",
+      )
+      .run();
+    const read = async (who: { id: string }) => {
+      const session = await f.session(who.id);
+      return (await json(await f.request('/api/auth/session', 'GET', session.cookie))).data;
+    };
+    expect(await read(member)).toMatchObject({
+      isOwner: false,
+      permissions: ['customer.read', 'renewal.read'],
+    });
+    expect(await read(owner)).toMatchObject({ isOwner: true, permissions: [] });
+  });
+});

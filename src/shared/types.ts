@@ -11,11 +11,19 @@ export interface ApiSuccessEnvelope<T> {
   timestamp: string;
 }
 
+/** Set on a 409 when the follow-up was already closed, so the screen can say who closed it and when. */
+export interface ClosedTaskInfo {
+  closedAt: string;
+  closedBy: string | null;
+  self: boolean;
+}
+
 export interface ApiErrorEnvelope {
   success: false;
   error: {
     code: string;
     message: string;
+    closedTask?: ClosedTaskInfo;
   };
   timestamp: string;
 }

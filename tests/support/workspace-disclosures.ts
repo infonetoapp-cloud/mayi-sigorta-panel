@@ -24,5 +24,5 @@ export function openWorkspaceSection(title: string) {
 
 /** Existing terminal fixtures start at outcomes; no eager tour through other operations. */
 export function openWorkspaceSections() {
-  openWorkspaceSection('Yenileme sonucu');
+  openWorkspaceSection('Sonuç');
 }

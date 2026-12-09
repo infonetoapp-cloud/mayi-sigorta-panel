@@ -188,7 +188,7 @@
 .sales-price-source {
   display: block;
   margin-block-start: 0.35rem;
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
   font-weight: 500;
   color: var(--muted-foreground);
 }
@@ -395,4 +395,115 @@
 }
 .sales-price-event-choice label {
   padding-block: 0.75rem;
+}
+
+/* Renewal offer comparison: one row per company, amount + status + next step. */
+.renewal-offer-table {
+  container-type: inline-size;
+  display: grid;
+  gap: 0.75rem;
+}
+.renewal-offer-table h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+.renewal-offer-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+.renewal-offer-table table {
+  inline-size: 100%;
+  border-collapse: collapse;
+}
+.renewal-offer-table th,
+.renewal-offer-table td {
+  padding: 0.6rem 0.75rem;
+  border-block-end: 1px solid var(--border);
+  text-align: start;
+  vertical-align: middle;
+}
+.renewal-offer-table thead th {
+  background: var(--table-heading);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.renewal-offer-table tbody tr:last-child > * {
+  border-block-end: 0;
+}
+.renewal-offer-table tbody th {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.renewal-offer-table tbody tr[data-state='CUSTOMER_ACCEPTED'] > * {
+  background: var(--success-surface);
+}
+.renewal-offer-table tbody tr[data-state='LEGACY'] {
+  color: var(--muted-foreground);
+}
+.renewal-offer-table input {
+  inline-size: 100%;
+  max-inline-size: 11rem;
+  min-block-size: 2.5rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--input, var(--border));
+  border-radius: 0.375rem;
+  background: var(--background);
+  font-variant-numeric: tabular-nums;
+}
+.renewal-offer-table .money-echo,
+.money-echo {
+  display: block;
+  min-block-size: 1.1rem;
+  margin-block-start: 0.2rem;
+  font-size: 0.8125rem;
+  color: var(--muted-foreground);
+}
+.renewal-offer-row-actions {
+  text-align: end;
+}
+.renewal-offer-row-actions > * + * {
+  margin-inline-start: 0.4rem;
+}
+.renewal-offer-table .renewal-offer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+.renewal-offer-hint {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--muted-foreground);
+}
+.renewal-offer-details > summary {
+  cursor: pointer;
+  padding-block: 0.4rem;
+  font-size: 0.875rem;
+  color: var(--muted-foreground);
+}
+/* Narrow panels: each company becomes a small card instead of a squeezed row. */
+@container (max-width: 34rem) {
+  .renewal-offer-table thead {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .renewal-offer-table tbody tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0.25rem 0.75rem;
+    padding: 0.6rem 0.75rem;
+    border-block-end: 1px solid var(--border);
+  }
+  .renewal-offer-table tbody tr > * {
+    padding: 0;
+    border: 0;
+  }
+  .renewal-offer-row-actions {
+    grid-column: 1 / -1;
+    text-align: start;
+  }
 }

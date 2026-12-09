@@ -70,7 +70,7 @@ export function sanitizeAuditMetadata(metadata: unknown): Record<string, unknown
       } else if (typeof val === 'string' && SAFE_TOKEN_REGEX.test(val)) {
         result[key] = val;
       }
-    } else if (key === 'changedFieldCount') {
+    } else if (key === 'changedFieldCount' || key === 'itemCount') {
       if (typeof val === 'number' && Number.isInteger(val) && val >= 0 && val <= 1000) {
         result[key] = val;
       }

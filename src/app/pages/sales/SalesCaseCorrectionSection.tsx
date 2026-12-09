@@ -420,7 +420,7 @@ export function SalesCaseCorrectionSection({
       )}
       {pending && (
         <Button type="button" variant="outline" disabled={busy} onClick={() => void send(pending)}>
-          {pending.accepted ? 'Kayıtlı sonucu doğrula' : 'Aynı işlemi tekrar kontrol et'}
+          {pending.accepted ? 'Kaydı kontrol et' : 'Tekrar dene'}
         </Button>
       )}
       {busy && <p role="status">Çalışma kontrol ediliyor…</p>}

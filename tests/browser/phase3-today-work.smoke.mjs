@@ -84,9 +84,7 @@ try {
         await page.locator('.today-task-row').first().waitFor();
         if (user.id === 'owner') {
           await button('Atanmamış işler').click();
-          await page
-            .getByText('Bu kuyrukta gösterilecek takip bulunmuyor.', { exact: true })
-            .waitFor();
+          await page.getByText('Bu listede gösterilecek takip yok.', { exact: true }).waitFor();
           await button('Açık işler').click();
           await page.locator('.today-task-row').first().waitFor();
         } else assert.equal(await button('Atanmamış işler').count(), 0);

@@ -269,7 +269,7 @@ it('redirects old daily-work addresses into the single current workspace', async
       />
     </MemoryRouter>,
   );
-  await screen.findByRole('heading', { name: 'Takip kuyruğu' });
+  await screen.findByRole('heading', { name: 'Takip listesi' });
   expect(screen.queryByText(/klasik çalışma alanı/i)).toBeNull();
   expect(screen.queryByText(/Modern iş kuyruğuna dön/)).toBeNull();
   await screen.findByRole('button', { name: /Müşteri a/ });
@@ -395,7 +395,7 @@ it('shows assigned and unassigned work together without team selectors or automa
   expect(screen.queryByRole('button', { name: 'Yeniden atama gerekenler' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: /Müşteri u/ }));
   expect(screen.getByText('u@example.test')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Görev işlemleri' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Sonraki arama' }));
   expect(screen.getByRole('button', { name: 'Takibi tamamla' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Görev atama seçeneklerini aç' })).toBeNull();
   expect(screen.queryByText(/Görev atanmamış durumda/)).toBeNull();

@@ -29,7 +29,6 @@ it('native local workerd proves raw stored fetch fails and exact production wrap
       workers: [
         {
           config: {
-            type: 'worker',
             name: 'synthetic-receiver',
             compatibilityDate: '2026-09-01',
             manifest: {

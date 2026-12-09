@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { SalesPricesSection, type PriceRisk } from './SalesPricesSection';
-import { OfferAmountForm } from './OfferAmountForm';
+import { RenewalOfferTable } from './RenewalOfferTable';
+import type { SalesPriceRevision } from '../../../shared/sales-prices';
 import { SalesWriteError, verifySalesCommand, type SalesAttempt } from './sales-write';
 import { readCustomerResource, useCustomerResource } from '../customers/customer-resource';
-import { Plus } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 
 const caseSchema = z.object({
@@ -36,8 +36,8 @@ export function RenewalPriceWorkspace({
   canOperate,
   onRisk,
   onContinue,
+  onIssue,
   readOnly = false,
-  multiCompany = false,
 }: {
   renewalId: string;
   customerId: string;
@@ -46,16 +46,16 @@ export function RenewalPriceWorkspace({
   canOperate: () => boolean;
   onRisk: (risk: PriceRisk) => void;
   onContinue?: () => void;
+  /** Opens the policy step with the price the customer chose. */
+  onIssue?: (price: SalesPriceRevision) => void;
   readOnly?: boolean;
-  multiCompany?: boolean;
 }) {
   const [visited, setVisited] = useState(active),
-    [adding, setAdding] = useState(false),
-    [lastSaved, setLastSaved] = useState(false),
+    [detailsOpen, setDetailsOpen] = useState(false),
+    [savedOnce, setSavedOnce] = useState(false),
     [savedCaseId, setSavedCaseId] = useState<string>(),
     [quickRisk, setQuickRisk] = useState(clean),
     [historyRisk, setHistoryRisk] = useState(clean),
-    [writableCaseId, setWritableCaseId] = useState<string>(),
     [historyVersion, setHistoryVersion] = useState(0);
   const admission = useRef<{ command: SalesAttempt; dueAt: string } | null>(null);
   const root = `/api/sales-cases?renewalId=${encodeURIComponent(renewalId)}&result=ALL&limit=1`;
@@ -71,11 +71,7 @@ export function RenewalPriceWorkspace({
   const context = useCustomerResource(needsCase ? contextUrl : null, taskSchema);
   const task = context.data;
   const canStart = !!task && matchesTask(task);
-  const canEdit = !!caseId && writableCaseId === caseId && !detailError;
-  const onAvailability = useCallback(
-    (id: string, writable: boolean) => setWritableCaseId(writable ? id : undefined),
-    [],
-  );
+  const canEdit = !!caseId && !detailError;
   const dirty = quickRisk.dirty || historyRisk.dirty;
   const unresolved = quickRisk.unresolved || historyRisk.unresolved;
   useEffect(() => {
@@ -183,54 +179,55 @@ export function RenewalPriceWorkspace({
           </Button>
         </div>
       )}
-      {/* Overlap the initial reads. After a save, wait for the refreshed case version. */}
-      {caseId && !detailError && (historyVersion === 0 || detail.data) && (
-        <SalesPricesSection
-          key={`${caseId}:${historyVersion}`}
+      {cases.data && !listError && (
+        <RenewalOfferTable
           caseId={caseId}
-          caseVersion={detail.data?.version ?? null}
-          canOperate={() => !readOnly && canOperate() && !quickRisk.dirty && !quickRisk.unresolved}
-          onChanged={detail.reload}
-          onRisk={setHistoryRisk}
-          onAvailability={onAvailability}
-          renewalHistory
-          guardNavigation={false}
+          refreshKey={historyVersion}
+          readOnly={readOnly}
+          enabled={!readOnly && (canStart || canEdit)}
+          canOperate={() => canOperate() && !historyRisk.dirty && !historyRisk.unresolved}
+          resolveCase={resolveCase}
+          onRisk={setQuickRisk}
+          onIssue={onIssue}
+          onSaved={(id) => {
+            setSavedCaseId(id);
+            setSavedOnce(true);
+            setHistoryVersion((previous) => previous + 1);
+            detail.reload();
+          }}
         />
       )}
-      {multiCompany && lastSaved && <p role="status">Teklif tutarı kaydedildi.</p>}
-      {!readOnly &&
-        (!multiCompany || adding || !caseId || quickRisk.unresolved ? (
-          <OfferAmountForm
-            companyRow={multiCompany}
-            defaultCompany={!multiCompany || !caseId}
-            customerId={customerId}
-            enabled={!readOnly && !listError && (canStart || canEdit)}
-            canOperate={() => canOperate() && !historyRisk.dirty && !historyRisk.unresolved}
-            resolveCase={resolveCase}
-            onRisk={setQuickRisk}
-            onContinue={readOnly ? undefined : onContinue}
-            onSaved={(id) => {
-              setSavedCaseId(id);
-              if (multiCompany) {
-                setAdding(false);
-                setLastSaved(true);
+      {savedOnce && onContinue && !readOnly && (
+        <Button variant="outline" onClick={onContinue}>
+          Sonuca geç
+        </Button>
+      )}
+      {caseId && !detailError && (
+        <details
+          className="renewal-offer-details"
+          onToggle={(event) => setDetailsOpen(event.currentTarget.open)}
+        >
+          <summary>Fiyat geçmişi ve ayrıntılı kayıt</summary>
+          {/* Terms, offered period, revision history and the full share/accept record. */}
+          {detailsOpen && (historyVersion === 0 || detail.data) && (
+            <SalesPricesSection
+              key={`${caseId}:${historyVersion}`}
+              caseId={caseId}
+              caseVersion={detail.data?.version ?? null}
+              canOperate={() =>
+                !readOnly && canOperate() && !quickRisk.dirty && !quickRisk.unresolved
               }
-              setHistoryVersion((previous) => previous + 1);
-              detail.reload();
-            }}
-          />
-        ) : (
-          <Button
-            variant="outline"
-            disabled={!canEdit || historyRisk.dirty || historyRisk.unresolved || !canOperate()}
-            onClick={() => {
-              setAdding(true);
-              setLastSaved(false);
-            }}
-          >
-            <Plus size={16} aria-hidden="true" /> Sigorta şirketi ekle
-          </Button>
-        ))}
+              onChanged={() => {
+                detail.reload();
+                setHistoryVersion((previous) => previous + 1);
+              }}
+              onRisk={setHistoryRisk}
+              renewalHistory
+              guardNavigation={false}
+            />
+          )}
+        </details>
+      )}
     </section>
   );
 }

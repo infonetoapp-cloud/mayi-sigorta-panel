@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronRight,
   SlidersHorizontal,
+  X,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
@@ -17,7 +18,6 @@ import {
   type AnalysisMetric,
   type RenewalAnalysisQuery,
 } from '../../../shared/renewal-analysis';
-import { BackLink } from '../../components/layout/BackLink';
 import { PageHeader } from '../../components/layout/PageContainer';
 import { useListReturn } from '../../components/layout/use-list-return';
 import { Button } from '../../components/ui/button';
@@ -416,10 +416,21 @@ function Analysis({
         </div>
       </details>
       {(branch || insurer) && (
-        <p className="renewal-analysis-period-note">
-          {data?.branchOptions.find(({ id }) => id === branch)?.name}
-          {branch && insurer && ' · '}
-          {data?.insurerOptions.find(({ id }) => id === insurer)?.name}
+        <p className="renewal-analysis-active-filters">
+          {branch && (
+            <Link to={asSearch({ ...cohort, branch: undefined })}>
+              Branş: {data?.branchOptions.find(({ id }) => id === branch)?.name ?? '…'}
+              <X size={14} aria-hidden="true" />
+              <span className="sr-only"> (filtreyi kaldır)</span>
+            </Link>
+          )}
+          {insurer && (
+            <Link to={asSearch({ ...cohort, insurer: undefined })}>
+              Şirket: {data?.insurerOptions.find(({ id }) => id === insurer)?.name ?? '…'}
+              <X size={14} aria-hidden="true" />
+              <span className="sr-only"> (filtreyi kaldır)</span>
+            </Link>
+          )}
         </p>
       )}
       {loading && <p role="status">Analiz hazırlanıyor…</p>}
@@ -439,6 +450,9 @@ function Analysis({
                 key={key}
                 to={asSearch({ ...cohort, metric: key })}
                 preventScrollReset
+                aria-current={
+                  metric === key && !reason && !currency && !comparison ? 'true' : undefined
+                }
                 className={`renewal-analysis-tile renewal-analysis-tile--${key}`}
               >
                 <span>
@@ -465,6 +479,7 @@ function Analysis({
               <Link
                 to={recoveryLink()}
                 preventScrollReset
+                aria-current={metric === 'recovered' ? 'true' : undefined}
                 className="renewal-analysis-tile renewal-analysis-tile--recovered"
               >
                 <span>Geri kazanılan müşteriler</span>
@@ -476,6 +491,7 @@ function Analysis({
               <Link
                 to={pendingLink()}
                 preventScrollReset
+                aria-current={metric === 'unrecovered' ? 'true' : undefined}
                 className="renewal-analysis-tile renewal-analysis-tile--unrecovered"
               >
                 <span>Geri kazanılamayan müşteriler</span>
@@ -536,13 +552,17 @@ function Analysis({
       )}
       {data && (
         <>
-          <RenewalYearComparison
-            summary={data}
-            period={period}
-            from={from}
-            to={to}
-            link={compareLink}
-          />
+          {/* One level only (audit "matruşka"): a chosen list replaces the summary sections;
+              the comparison table stays while comparing, because it switches that list. */}
+          {(!metric || comparison) && (
+            <RenewalYearComparison
+              summary={data}
+              period={period}
+              from={from}
+              to={to}
+              link={compareLink}
+            />
+          )}
           {comparison && selectedBranch && selectedRange && (
             <AnalysisRecords
               query={{
@@ -590,75 +610,79 @@ function Analysis({
               Bu branş ve dönem için görüntülenebilen kayıt yok. <Link to={base}>Özete dön</Link>
             </p>
           )}
-          <section className="renewal-analysis-card">
-            <h2>Primler</h2>
-            <p>Her para biriminin toplamı ayrı gösterilir.</p>
-            <div className="renewal-analysis-premiums">
-              {premiumMetrics.map((key) => (
-                <div key={key}>
-                  <h3>{analysisMetricLabels[key]}</h3>
-                  {data.premiums[key].length ? (
-                    data.premiums[key].map((amount) => (
-                      <Link
-                        key={amount.currency}
-                        to={asSearch({ ...cohort, metric: key, currency: amount.currency })}
-                        preventScrollReset
-                      >
-                        {showAmount(amount.minor, amount.currency)}{' '}
-                        <ArrowRight size={16} aria-hidden="true" />
-                      </Link>
-                    ))
-                  ) : (
-                    <span>—</span>
-                  )}
-                </div>
-              ))}
-            </div>
-          </section>
-          <section className="renewal-analysis-card">
-            <h2>Yenilenmeme nedenleri</h2>
-            {data.reasons.length ? (
-              <ul className="renewal-analysis-reasons">
-                {data.reasons.map(({ id, name, count, amounts }) => (
-                  <li key={id}>
-                    <div>
-                      <strong>{name}</strong>
-                      <small>
-                        {amounts
-                          .map(({ minor, currency }) => showAmount(minor, currency))
-                          .join(' · ')}
-                      </small>
+          {!metric && (
+            <>
+              <section className="renewal-analysis-card">
+                <h2>Primler</h2>
+                <p>Her para biriminin toplamı ayrı gösterilir.</p>
+                <div className="renewal-analysis-premiums">
+                  {premiumMetrics.map((key) => (
+                    <div key={key}>
+                      <h3>{analysisMetricLabels[key]}</h3>
+                      {data.premiums[key].length ? (
+                        data.premiums[key].map((amount) => (
+                          <Link
+                            key={amount.currency}
+                            to={asSearch({ ...cohort, metric: key, currency: amount.currency })}
+                            preventScrollReset
+                          >
+                            {showAmount(amount.minor, amount.currency)}{' '}
+                            <ArrowRight size={16} aria-hidden="true" />
+                          </Link>
+                        ))
+                      ) : (
+                        <span>—</span>
+                      )}
                     </div>
-                    <Link
-                      to={asSearch({ ...cohort, metric: 'lost', reason: id })}
-                      preventScrollReset
-                      aria-label={`${name}, ${count} kayıt`}
-                    >
-                      {number.format(count)} kayıt <ArrowRight size={16} aria-hidden="true" />
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p>Bu seçimde yenilenmeyen poliçe yok.</p>
-            )}
-          </section>
-          <div className="renewal-analysis-breakdowns">
-            <Breakdown
-              title="Branşa göre"
-              label="Branş"
-              groups={data.branches}
-              cohort={cohort}
-              field="branch"
-            />
-            <Breakdown
-              title="Sigorta şirketine göre"
-              label="Şirket"
-              groups={data.insurers}
-              cohort={cohort}
-              field="insurer"
-            />
-          </div>
+                  ))}
+                </div>
+              </section>
+              <section className="renewal-analysis-card">
+                <h2>Yenilenmeme nedenleri</h2>
+                {data.reasons.length ? (
+                  <ul className="renewal-analysis-reasons">
+                    {data.reasons.map(({ id, name, count, amounts }) => (
+                      <li key={id}>
+                        <div>
+                          <strong>{name}</strong>
+                          <small>
+                            {amounts
+                              .map(({ minor, currency }) => showAmount(minor, currency))
+                              .join(' · ')}
+                          </small>
+                        </div>
+                        <Link
+                          to={asSearch({ ...cohort, metric: 'lost', reason: id })}
+                          preventScrollReset
+                          aria-label={`${name}, ${count} kayıt`}
+                        >
+                          {number.format(count)} kayıt <ArrowRight size={16} aria-hidden="true" />
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>Bu seçimde yenilenmeyen poliçe yok.</p>
+                )}
+              </section>
+              <div className="renewal-analysis-breakdowns">
+                <Breakdown
+                  title="Branşa göre"
+                  label="Branş"
+                  groups={data.branches}
+                  cohort={cohort}
+                  field="branch"
+                />
+                <Breakdown
+                  title="Sigorta şirketine göre"
+                  label="Şirket"
+                  groups={data.insurers}
+                  cohort={cohort}
+                  field="insurer"
+                />
+              </div>
+            </>
+          )}
           <p className="renewal-analysis-period-note">
             Görüntüleme yetkinizdeki kayıtlar · Türkiye saati. Branş ve şirket eski poliçeye aittir.
             Son hesaplama {interactionTime(data.timestamp)}.
@@ -684,7 +708,6 @@ export default function RenewalAnalysisPage({ owner }: { owner: boolean }) {
         query.data.metric === (query.data.period === 'due' ? 'total' : 'closed')));
   return (
     <div className="customer-modern renewal-analysis">
-      <BackLink to="/renewals">Yenilemelere dön</BackLink>
       <PageHeader
         title="Yenileme Analizi"
         description="Yenileme sonuçları, geciken işler ve primler."

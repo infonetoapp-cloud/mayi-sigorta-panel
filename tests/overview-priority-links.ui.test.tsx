@@ -74,17 +74,19 @@ it('opens the existing authorized workflow for each priority task type', async (
       <FollowupQueueButton owner={false} />
     </MemoryRouter>,
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Takip kuyruğu' }));
-  const other = within(await screen.findByRole('dialog', { name: 'Takip kuyruğu' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Takip listesi' }));
+  const other = within(await screen.findByRole('dialog', { name: 'Takip listesi' }));
   expect(
-    (await other.findByRole('link', { name: /Genel takip.*Görevi aç/ })).getAttribute('href'),
+    (await other.findByRole('link', { name: /^Görevi aç: .*Genel takip/ })).getAttribute('href'),
   ).toBe('/tasks/general%2Fone');
 
   expect(
-    other.getByRole('link', { name: /Teklif takibi.*Teklif çalışmasını aç/ }).getAttribute('href'),
+    other
+      .getByRole('link', { name: /^Teklif çalışmasını aç: .*Teklif takibi/ })
+      .getAttribute('href'),
   ).toBe('/sales-cases/sale%2Fone');
   expect(
-    other.getByRole('link', { name: /Yenileme takibi.*Görüşmeyi aç/ }).getAttribute('href'),
+    other.getByRole('link', { name: /^Görüşmeyi aç: .*Yenileme takibi/ }).getAttribute('href'),
   ).toBe('/today-work?task=renewal%2Fone&queue=WORK&work=communication');
   expect(other.getAllByRole('listitem')).toHaveLength(3);
   expect(screen.queryByRole('link', { name: 'İşletim durumu' })).toBeNull();

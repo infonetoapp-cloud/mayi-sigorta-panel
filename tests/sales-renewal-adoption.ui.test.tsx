@@ -102,10 +102,10 @@ it('adopts the selected actual Task without asking for another date or creating 
 it('keeps the exact request/key on uncertain writes and only retries GET after accepted writes', async () => {
   const { fetcher, postCount } = setup({ uncertain: true, readbackFail: true });
   fireEvent.click(screen.getByRole('button', { name: 'Teklif çalışmasını aç' }));
-  const retry = await screen.findByRole('button', { name: 'Aynı işlemi tekrar kontrol et' });
+  const retry = await screen.findByRole('button', { name: 'Tekrar dene' });
   await waitFor(() => expect((retry as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(retry);
-  const readAgain = await screen.findByRole('button', { name: 'Kayıtlı sonucu doğrula' });
+  const readAgain = await screen.findByRole('button', { name: 'Kaydı kontrol et' });
   await waitFor(() => expect((readAgain as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(readAgain);
   await screen.findByRole('link', { name: 'Çalışmaya git' });

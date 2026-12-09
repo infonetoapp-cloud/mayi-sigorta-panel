@@ -14,8 +14,8 @@ import { installQuotePopBoundary } from '../src/app/pages/today-work/quote-navig
 import type { TodayTaskDto, TodayTasksResponseData } from '../src/shared/types';
 
 function openQuoteDocuments() {
-  openWorkspaceSection('Teklifler');
-  const details = screen.getByText('Teklif belgeleri ve önceki işlemler').closest('details')!;
+  openWorkspaceSection('Görüşme sonrası');
+  const details = screen.getByText('Eski teklif belgeleri').closest('details')!;
   if (!details.open) {
     details.open = true;
     fireEvent(details, new Event('toggle'));
@@ -201,7 +201,7 @@ function fixture(
   };
 }
 async function open() {
-  if (screen.queryByRole('button', { name: 'Teklifler' })) openQuoteDocuments();
+  if (screen.queryByRole('button', { name: 'Görüşme sonrası' })) openQuoteDocuments();
   {
     const read = screen.queryByRole('button', { name: 'Teklif geçmişini aç' });
     if (read) fireEvent.click(read);
@@ -711,30 +711,29 @@ it('preserves communication/task drafts and pins an unresolved SENT attempt thro
       if (read) fireEvent.click(read);
     }
     await screen.findByRole('button', { name: 'Teklifi gönderildi olarak kaydet' });
-    openWorkspaceSection('İletişim');
-    fireEvent.click(screen.getByRole('button', { name: 'İletişim kaydı ekle' }));
-    fireEvent.change(screen.getByLabelText('Görüşme sonucu'), { target: { value: 'NOTE' } });
-    fireEvent.change(screen.getByLabelText('İç not'), {
+    openWorkspaceSection('Görüşme sonrası');
+    fireEvent.click(await screen.findByRole('radio', { name: 'Yalnız not' }));
+    fireEvent.change(screen.getByLabelText('Not'), {
       target: { value: 'Korunan iletişim taslağı' },
     });
-    if (screen.queryByRole('button', { name: 'Teklifler' })) openQuoteDocuments();
+    if (screen.queryByRole('button', { name: 'Görüşme sonrası' })) openQuoteDocuments();
+    // A call note being typed does not block recording a sent offer; the note stays.
     fireEvent.click(screen.getByRole('button', { name: 'Teklifi gönderildi olarak kaydet' }));
-    await screen.findByText(/İletişim\/görev taslağını açıkça kapatın/);
     expect(
-      screen.queryByLabelText('Gönderildi olarak kaydedilecek teklif ve güncel sürüm'),
-    ).toBeNull();
-    expect((screen.getByLabelText('İç not') as HTMLTextAreaElement).value).toBe(
+      screen.getByLabelText('Gönderildi olarak kaydedilecek teklif ve güncel sürüm'),
+    ).toBeTruthy();
+    expect((screen.getByLabelText('Not') as HTMLTextAreaElement).value).toBe(
       'Korunan iletişim taslağı',
     );
-    openWorkspaceSection('İletişim');
-    fireEvent.click(screen.getByRole('button', { name: 'Görüşmelere dön' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Temizle' }));
     openQuoteDocuments();
-    openWorkspaceSection('Görev işlemleri');
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Yeni takip planla' }));
+    openWorkspaceSection('Sonraki arama');
+    fireEvent.click(screen.getByRole('button', { name: /Yarın/ }));
     fireEvent.change(screen.getByLabelText('Yeni takip zamanı (İstanbul)'), {
       target: { value: '2099-01-01T12:00' },
     });
-    if (screen.queryByRole('button', { name: 'Teklifler' })) openQuoteDocuments();
+    if (screen.queryByRole('button', { name: 'Görüşme sonrası' })) openQuoteDocuments();
     fireEvent.click(screen.getByRole('button', { name: 'Teklifi gönderildi olarak kaydet' }));
     expect((screen.getByLabelText('Yeni takip zamanı (İstanbul)') as HTMLInputElement).value).toBe(
       '2099-01-01T12:00',
@@ -742,10 +741,10 @@ it('preserves communication/task drafts and pins an unresolved SENT attempt thro
     expect(
       screen.queryByLabelText('Gönderildi olarak kaydedilecek teklif ve güncel sürüm'),
     ).toBeNull();
-    openWorkspaceSection('Görev işlemleri');
-    fireEvent.click(screen.getByRole('button', { name: 'Plan taslağını kapat' }));
+    openWorkspaceSection('Sonraki arama');
+    fireEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
     openQuoteDocuments();
-    if (screen.queryByRole('button', { name: 'Teklifler' })) openQuoteDocuments();
+    if (screen.queryByRole('button', { name: 'Görüşme sonrası' })) openQuoteDocuments();
     fireEvent.click(screen.getByRole('button', { name: 'Teklifi gönderildi olarak kaydet' }));
     fireEvent.change(
       screen.getByLabelText('Gönderildi olarak kaydedilecek teklif ve güncel sürüm'),
@@ -925,7 +924,7 @@ it.each(['quote-draft', 'sent-draft', 'sent-unresolved'])(
         target: { value: 'Korunan Phase4F taslağı' },
       });
     } else {
-      if (screen.queryByRole('button', { name: 'Teklifler' })) openQuoteDocuments();
+      if (screen.queryByRole('button', { name: 'Görüşme sonrası' })) openQuoteDocuments();
       fireEvent.click(screen.getByRole('button', { name: 'Teklifi gönderildi olarak kaydet' }));
       fireEvent.change(
         screen.getByLabelText('Gönderildi olarak kaydedilecek teklif ve güncel sürüm'),
@@ -936,9 +935,9 @@ it.each(['quote-draft', 'sent-draft', 'sent-unresolved'])(
         await screen.findByRole('button', { name: 'Aynı gönderildi isteğini yeniden dene' });
       }
     }
-    openWorkspaceSection('Yenileme sonucu');
+    openWorkspaceSection('Sonuç');
     fireEvent.click(screen.getByRole('button', { name: 'Yenilenmedi olarak sonuçlandır' }));
-    await screen.findByText(/Önce iletişim\/görev\/teklif taslağını/);
+    await screen.findByText(/kaydedilmemiş bilgiyi/);
     expect(screen.queryByRole('form', { name: 'LOST sonuçlandırma' })).toBeNull();
     if (kind === 'quote-draft')
       expect((screen.getByLabelText('Teklif koşulları') as HTMLTextAreaElement).value).toBe(

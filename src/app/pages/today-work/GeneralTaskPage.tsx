@@ -387,7 +387,7 @@ function GeneralTask({ id }: { id: string }) {
         <div className="policy-lifecycle-summary">
           <p>Sonuç doğrulanana kadar bilgiler korunuyor.</p>
           <Button disabled={busy} onClick={() => void send(pending)}>
-            {pending.result ? 'Kayıtlı sonucu doğrula' : 'Aynı işlemi tekrar kontrol et'}
+            {pending.result ? 'Kaydı kontrol et' : 'Tekrar dene'}
           </Button>
         </div>
       )}
@@ -484,7 +484,7 @@ function GeneralTask({ id }: { id: string }) {
                     <time dateTime={current.dueAt}>{date(current.dueAt)}</time>
                   </strong>
                 </p>
-                <p>Girdiğiniz saat taslakta kaldı. Bu saati uygulamak için tekrar kaydedin.</p>
+                <p>Girdiğiniz saat henüz kaydedilmedi. Uygulamak için tekrar kaydedin.</p>
               </div>
             )}
             <fieldset disabled={locked || needsReview}>
@@ -538,7 +538,7 @@ function GeneralTask({ id }: { id: string }) {
                   {mode === 'complete'
                     ? 'Bu müşteri takibi tamamlandı olarak kaydedilecek.'
                     : mode === 'cancel'
-                      ? 'Bu takip açık kuyruktan kalkacak ve müşteri satırında “İptal edildi” yazacak.'
+                      ? 'Bu takip açık takip listesinden kalkacak ve müşteri satırında “İptal edildi” yazacak.'
                       : canonicalOccurrence(due)
                         ? 'Yeni takip: ' + date(canonicalOccurrence(due)!)
                         : 'Yeni takip zamanını seçin.'}

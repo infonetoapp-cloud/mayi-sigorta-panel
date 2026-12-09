@@ -122,7 +122,7 @@ export function useVehicleWrite(onRead: (signal: AbortSignal) => Promise<void>) 
       await refresh(true);
     } catch {
       if (epoch === life.current)
-        setError('Sonuç doğrulanamadı. Aynı işlem anahtarıyla yeniden deneyin.');
+        setError('Kaydın ulaşıp ulaşmadığı belli değil. Yeniden deneyin; ikinci kayıt oluşmaz.');
     } finally {
       if (epoch === life.current) {
         lock.current = false;

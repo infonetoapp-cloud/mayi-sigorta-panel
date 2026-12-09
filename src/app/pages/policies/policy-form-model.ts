@@ -5,7 +5,7 @@ import {
 } from '../../../shared/policy-payments';
 import type { PolicyDetailDto } from '../../../shared/types';
 import type { PolicyFormCatalogs } from './policy-read-schemas';
-import { parseMoneyInput, MONEY_INPUT_HELP } from '../../lib/monetary';
+import { parseMoneyInput, moneyInputError } from '../../lib/monetary';
 export type PolicyDraft = {
   insurerId: string;
   branchId: string;
@@ -205,7 +205,8 @@ export function validatePolicy(
   if (!dateOnly(draft.endDate)) errors.endDate = 'Geçerli bir bitiş tarihi girin.';
   if (!errors.startDate && !errors.endDate && draft.startDate > draft.endDate)
     errors.endDate = 'Bitiş tarihi başlangıçtan önce olamaz.';
-  if (premiumMinor(draft.grossPremium.trim()) === null) errors.grossPremium = MONEY_INPUT_HELP;
+  if (premiumMinor(draft.grossPremium.trim()) === null)
+    errors.grossPremium = moneyInputError(draft.grossPremium);
   if (
     !/^[A-Z]{3}$/.test(draft.currency) ||
     !new Set(Intl.supportedValuesOf('currency')).has(draft.currency)

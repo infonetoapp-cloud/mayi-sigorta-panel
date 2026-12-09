@@ -1,3 +1,4 @@
+import type { ClosedTaskInfo } from '../../../shared/types';
 export type InteractionOutcome = 'CONTACT_CONFIRMED' | 'ATTEMPT_NO_RESPONSE' | 'NOTE';
 export type InteractionChannel = 'PHONE' | 'EMAIL' | 'WHATSAPP' | 'IN_PERSON' | 'OTHER';
 export type InteractionRisk = 'clean' | 'draft' | 'uncertain' | 'saved-unread';
@@ -76,4 +77,16 @@ export function canonicalOccurrence(value: string): string | null {
     .map((offset) => wanted - offset)
     .filter((time) => localOccurrence(new Date(time).toISOString()) === local);
   return candidates.length === 1 ? new Date(candidates[0]!).toISOString() : null;
+}
+
+export function closedTaskMessage(closed: ClosedTaskInfo | 'GONE') {
+  if (closed === 'GONE')
+    return 'Bu takip artık açık değil; başka bir oturumda tamamlanmış ya da size ait olmaktan çıkmış olabilir. Yeni kayıt yapılmadı.';
+  const who = closed.self
+    ? 'Siz (başka bir sekmede)'
+    : closed.closedBy
+      ? closed.closedBy
+      : 'Başka bir çalışan';
+  const when = interactionTime(closed.closedAt);
+  return `Bu takip zaten tamamlandı: ${who}${when ? `, ${when}` : ''}. Yeni kayıt yapılmadı.`;
 }

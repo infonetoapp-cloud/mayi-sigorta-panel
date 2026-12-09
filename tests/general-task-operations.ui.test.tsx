@@ -138,7 +138,7 @@ function setup(
           : '/tasks/t1',
       ]}
     >
-      <a href="/today-work">Takip kuyruğu</a>
+      <a href="/today-work">Takip listesi</a>
       <Routes>
         <Route path="/tasks/:taskId" element={<GeneralTaskPage />} />
         <Route path="/today-work" element={<p>Günlük liste</p>} />
@@ -178,7 +178,7 @@ it('requires explicit completion and verifies accepted writes with GET-only retr
   expect(postCount()).toBe(0);
   fireEvent.click(screen.getByRole('radio', { name: 'Takip tamamlandı' }));
   fireEvent.click(screen.getByRole('button', { name: 'Tamamlandığını kaydet' }));
-  const retry = await screen.findByRole('button', { name: 'Kayıtlı sonucu doğrula' });
+  const retry = await screen.findByRole('button', { name: 'Kaydı kontrol et' });
   await waitFor(() => expect((retry as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(retry);
   await screen.findByText('Müşteri takibi tamamlandı.');
@@ -192,10 +192,10 @@ it('preserves an uncertain body/key and blocks leaving before the same request i
   const { fetcher } = setup({ uncertain: true });
   await openFollowup();
   fireEvent.click(screen.getByRole('button', { name: 'Takip zamanını kaydet' }));
-  const retry = await screen.findByRole('button', { name: 'Aynı işlemi tekrar kontrol et' });
+  const retry = await screen.findByRole('button', { name: 'Tekrar dene' });
   await waitFor(() => expect((retry as HTMLButtonElement).disabled).toBe(false));
   expect(screen.getByLabelText('Kısa not (isteğe bağlı)').matches(':disabled')).toBe(true);
-  fireEvent.click(screen.getByRole('link', { name: 'Takip kuyruğu' }));
+  fireEvent.click(screen.getByRole('link', { name: 'Takip listesi' }));
   await screen.findByText(
     'Müşteri takibi kaydı henüz doğrulanmadı. Önce aynı işlemi veya kayıtlı bilgileri yeniden kontrol edin.',
   );

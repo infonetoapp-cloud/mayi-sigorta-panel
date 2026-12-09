@@ -296,6 +296,12 @@ async function checkRenewalAnalysis(page, account) {
         .locator('.renewal-analysis-record')
         .getByText('Yenilenmedi', { exact: true })
         .waitFor();
+      // A chosen list replaces the summary sections; the comparison table is back on the summary.
+      assert.equal(
+        await page.getByRole('region', { name: 'Geçen yılla karşılaştırma' }).count(),
+        0,
+      );
+      await page.getByRole('link', { name: 'Özete dön', exact: true }).click();
       const comparison = page.getByRole('region', { name: 'Geçen yılla karşılaştırma' });
       await comparison.getByRole('link', { name: /-100 yüzde puan fark/ }).click();
       const periodSwitch = page.getByRole('navigation', { name: 'Karşılaştırılan kayıt dönemi' });
@@ -362,14 +368,16 @@ async function checkRenewalAnalysis(page, account) {
     await pendingRow.getByText('Takip açık', { exact: true }).waitFor();
     await pending.getByRole('status').filter({ hasText: 'için takip planlandı' }).waitFor();
     const pendingUrl = page.url();
-    await pendingRow.getByRole('link').click();
+    await pendingRow.locator(`a[href="/customers/${caseCustomer}"]`).click();
     await page.waitForURL('**/customers/' + caseCustomer);
     await page.getByRole('link', { name: 'Analize dön', exact: true }).click();
     assert.equal(page.url(), pendingUrl);
     await pendingRow.getByText('Takip açık', { exact: true }).waitFor();
-    const customerName = await pendingRow.getByRole('link').innerText();
-    await pending.getByRole('button', { name: 'Takip kuyruğu', exact: true }).click();
-    const queue = page.getByRole('dialog', { name: 'Takip kuyruğu' });
+    const customerName = await pendingRow
+      .locator(`a[href="/customers/${caseCustomer}"]`)
+      .innerText();
+    await pending.getByRole('button', { name: 'Takip listesi', exact: true }).click();
+    const queue = page.getByRole('dialog', { name: 'Takip listesi' });
     await queue.getByRole('searchbox', { name: 'Müşteri, poliçe veya iş adı' }).fill(customerName);
     await queue.getByRole('button', { name: 'Ara', exact: true }).click();
     const queuedTask = queue.getByRole('link', { name: /Geri kazanım takibi/ });
@@ -404,7 +412,7 @@ async function checkRenewalAnalysis(page, account) {
       await pendingRow.getByRole('button', { name: 'Takibi geri al', exact: true }).click();
       await pendingRow.getByText('Takip açık', { exact: true }).waitFor();
       assert.equal(page.url(), pendingUrl);
-      await pending.getByRole('button', { name: 'Takip kuyruğu', exact: true }).click();
+      await pending.getByRole('button', { name: 'Takip listesi', exact: true }).click();
       await queue
         .getByRole('searchbox', { name: 'Müşteri, poliçe veya iş adı' })
         .fill(customerName);
@@ -426,7 +434,10 @@ async function checkRenewalAnalysis(page, account) {
         () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth + 1,
       ),
     );
-    await page.getByRole('link', { name: 'Yenilemelere dön', exact: true }).click();
+    await page
+      .getByRole('navigation', { name: 'Bulunduğunuz bölüm' })
+      .getByRole('link', { name: 'Çalışma alanı', exact: true })
+      .click();
     await page.getByRole('heading', { name: 'Yenilemeler', exact: true }).waitFor();
     console.info(`RENEWAL_ANALYSIS PASS account=${account} width=${width}`);
   }
@@ -664,9 +675,9 @@ async function checkFollowupQueue(page, owner) {
     await page.waitForURL('https://localhost:8443/renewals');
     assert.equal(await page.getByRole('link', { name: 'Genel Bakış', exact: true }).count(), 0);
     await page.goto(target);
-    const trigger = page.getByRole('button', { name: 'Takip kuyruğu', exact: true });
+    const trigger = page.getByRole('button', { name: 'Takip listesi', exact: true });
     await trigger.click();
-    const drawer = page.getByRole('dialog', { name: 'Takip kuyruğu', exact: true });
+    const drawer = page.getByRole('dialog', { name: 'Takip listesi', exact: true });
     await drawer.getByRole('search', { name: 'Takip araması' }).waitFor();
     assert.equal(page.url(), target);
     await drawer.locator('.followup-queue-row').first().waitFor();
@@ -693,7 +704,7 @@ async function checkFollowupQueue(page, owner) {
         .first();
       const task = await row.getAttribute('data-followup-task');
       await row.click();
-      const back = page.getByRole('button', { name: 'Takip kuyruğuna dön', exact: true });
+      const back = page.getByRole('button', { name: 'Takip listesine dön', exact: true });
       await back.waitFor();
       if (width === 320) await page.goBack();
       else await back.click();
@@ -725,11 +736,11 @@ async function checkFollowupQueue(page, owner) {
     .getByRole('link', { name: 'Çalışma alanı', exact: true })
     .click();
   await page.waitForURL('https://localhost:8443/renewals');
-  const overviewQueue = page.getByRole('button', { name: 'Takip kuyruğu' });
+  const overviewQueue = page.getByRole('button', { name: 'Takip listesi' });
   await overviewQueue.click();
   await page
-    .getByRole('dialog', { name: 'Takip kuyruğu' })
-    .getByRole('button', { name: 'Takip kuyruğunu kapat' })
+    .getByRole('dialog', { name: 'Takip listesi' })
+    .getByRole('button', { name: 'Takip listesini kapat' })
     .click();
   assert.equal(new URL(page.url()).pathname, '/renewals');
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -1623,10 +1634,10 @@ try {
     await page.getByRole('heading', { name: 'Deniz Yılmaz', exact: true }).waitFor();
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.getByRole('link', { name: 'Yenilemeler', exact: true }).click();
-    await page.getByRole('button', { name: 'Takip kuyruğu', exact: true }).click();
-    const queue = page.getByRole('dialog', { name: 'Takip kuyruğu' });
+    await page.getByRole('button', { name: 'Takip listesi', exact: true }).click();
+    const queue = page.getByRole('dialog', { name: 'Takip listesi' });
     await queue.waitFor();
-    await queue.getByRole('button', { name: 'Takip kuyruğunu kapat' }).click();
+    await queue.getByRole('button', { name: 'Takip listesini kapat' }).click();
     await queue.waitFor({ state: 'hidden' });
     assert.equal(await page.getByText('İş yükü özeti', { exact: true }).count(), 0);
     const work = await page.evaluate(async () =>

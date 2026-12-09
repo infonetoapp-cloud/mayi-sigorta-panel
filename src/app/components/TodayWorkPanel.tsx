@@ -941,7 +941,7 @@ export function TodayWorkPanel({ getCsrfToken, invalidateCsrfToken }: TodayWorkP
         <>
           {data.canAssign && (
             <p style={{ color: '#475569', margin: 0 }}>
-              Görevleri acente kuyruğundan atayabilirsiniz.
+              Görevleri atanmamış takiplerden atayabilirsiniz.
             </p>
           )}
           {showReassignment ? (

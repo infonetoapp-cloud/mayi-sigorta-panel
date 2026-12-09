@@ -11,6 +11,7 @@ const task = {
   customerDisplayName: 'Sentetik',
   policyId: 'old',
   policyNumber: 'OLD',
+  policyEndDate: '2026-12-31',
   taskVersion: 7,
   renewalVersion: 3,
   assigneeMembershipId: 'self',
@@ -88,6 +89,7 @@ beforeEach(() => invalidateCsrfToken());
 function fixture(
   override?: (url: string, init?: RequestInit) => Response | Promise<Response> | undefined,
   strict = false,
+  startWith?: { revisionId: string; n: number },
 ) {
   const applied = vi.fn(),
     read = vi.fn(async () => ({ current: { ...task }, apply: vi.fn() }));
@@ -108,6 +110,7 @@ function fixture(
     <WonPolicyOperation
       mode="CREATE_POLICY"
       task={task}
+      startWith={startWith}
       read={read}
       canOperate={() => true}
       blocked={() => false}
@@ -139,7 +142,7 @@ async function fill(premium = '1250.50') {
   await screen.findByText(/Poliçeyi kontrol edin/);
 }
 function submit() {
-  fireEvent.click(screen.getByLabelText('Poliçe ve ödeme bilgilerini kontrol ettim'));
+  // The review step is the confirmation; no extra checkbox.
   fireEvent.click(screen.getByRole('button', { name: 'Poliçeyi kaydet' }));
 }
 const writes = (f: ReturnType<typeof fixture>) =>
@@ -282,7 +285,7 @@ it.each([408, 429, 500, 503])(
     );
     await fill();
     submit();
-    await screen.findByText(/Poliçe kaydını doğrulayamadık/);
+    await screen.findByText(/Poliçe kaydının ulaşıp ulaşmadığı belli değil/);
     expect(
       screen.getByRole('button', { name: 'Poliçelendirmeden vazgeç' }).hasAttribute('disabled'),
     ).toBe(true);
@@ -401,18 +404,12 @@ it('keeps duplicate409 definitive, preserves number, compares original target, a
     ).toBe(false),
   );
   fireEvent.click(screen.getByRole('button', { name: 'Poliçe oluşturma bilgilerini karşılaştır' }));
-  await screen.findByRole('button', { name: 'Aynı takip ile oluşturma taslağını yeniden incele' });
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Aynı takip ile oluşturma taslağını yeniden incele' }),
-  );
+  await screen.findByRole('button', { name: 'Poliçe bilgilerini yeniden kontrol et' });
+  fireEvent.click(screen.getByRole('button', { name: 'Poliçe bilgilerini yeniden kontrol et' }));
   expect(
     (screen.getByLabelText('Yeni poliçe numarası *') as unknown as HTMLInputElement).value,
   ).toBe('NEW-1');
-  expect(
-    screen.queryByRole('checkbox', {
-      name: 'Poliçe ve ödeme bilgilerini kontrol ettim',
-    }),
-  ).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Poliçeyi kaydet' })).toBeNull();
   expect(writes(f)).toHaveLength(1);
 });
 it('never adopts replacement Task B after CREATE409', async () => {
@@ -599,4 +596,40 @@ it('D3 preserves edited policy fields when going backwards and requires a human 
     '2027-03-01',
   );
   expect(writes(f)).toHaveLength(0);
+});
+
+it('opens straight on the policy step for the price chosen on the offer table, dated from the old expiry', async () => {
+  const chosen = {
+    source: {
+      kind: 'PRICE_REVISION',
+      caseId: 'case1',
+      expectedCaseVersion: 6,
+      revisionId: 'rev-chosen',
+      acceptanceEventId: 'event1',
+    },
+    insurerId: 'i',
+    insurerName: 'Sigortacı',
+    branchId: 'b',
+    amountMinor: 1490000,
+    currency: 'TRY',
+    startDate: null,
+    endDate: null,
+  };
+  fixture(
+    (url) =>
+      url.endsWith('/won-price-options')
+        ? response({ options: [chosen], nextAfter: null })
+        : undefined,
+    false,
+    { revisionId: 'rev-chosen', n: 1 },
+  );
+  await screen.findByText('Düzenlenen poliçenin bilgileri');
+  expect((screen.getByLabelText('Brüt prim *') as HTMLInputElement).value).toBe('14900.00');
+  expect((screen.getByLabelText('Başlangıç tarihi *') as HTMLInputElement).value).toBe(
+    task.policyEndDate,
+  );
+  expect((screen.getByLabelText('Ödeme yöntemi *') as unknown as HTMLSelectElement).value).toBe(
+    'm',
+  );
+  expect(screen.queryByRole('button', { name: 'Poliçelendir' })).toBeNull();
 });

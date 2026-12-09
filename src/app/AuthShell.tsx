@@ -15,6 +15,8 @@ export interface AuthSessionDto {
   state: 'NORMAL' | 'ACTIVATION';
   email: string;
   isOwner: boolean;
+  /** Permission codes of a member, used only to hide menu items; empty for owners. */
+  permissions?: readonly string[];
 }
 export async function authMutation(path: string, body: unknown): Promise<Record<string, unknown>> {
   try {

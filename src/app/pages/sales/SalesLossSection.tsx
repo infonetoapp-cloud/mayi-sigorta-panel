@@ -515,7 +515,7 @@ export function SalesLossSection({
             disabled={busy || denied}
             onClick={() => void send(pending)}
           >
-            {pending.serverAccepted ? 'Kayıtlı sonucu doğrula' : 'Aynı işlemi tekrar kontrol et'}
+            {pending.serverAccepted ? 'Kaydı kontrol et' : 'Tekrar dene'}
           </Button>
         )}
       </CardContent>

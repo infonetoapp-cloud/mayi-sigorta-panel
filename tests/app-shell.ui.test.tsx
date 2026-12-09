@@ -43,9 +43,15 @@ const testFollowUp = {
   renewalState: 'CONTACT_PENDING',
   renewalVersion: 1,
 };
+let memberPermissions = ['customer.read', 'policy.read', 'renewal.read', 'task.read'];
 const fetcher = vi.fn(async (path: string) => {
   if (path === '/api/auth/session')
-    return reply({ state, email: 'staff@demo.invalid', isOwner: owner });
+    return reply({
+      state,
+      email: 'staff@demo.invalid',
+      isOwner: owner,
+      permissions: owner ? [] : memberPermissions,
+    });
   if (path.endsWith('csrf-token')) return reply({ token: 'synthetic-csrf' });
   if (path.startsWith('/api/tasks/today')) return reply(workPage);
   if (path.startsWith('/api/renewals?')) return reply({ items: [], nextCursor: null });
@@ -72,7 +78,7 @@ it('opens Renewals and loads the queue only when requested', async () => {
     '/customers',
   );
   expect(
-    (await screen.findByRole('button', { name: 'Takip kuyruğu' })).getAttribute('aria-haspopup'),
+    (await screen.findByRole('button', { name: 'Takip listesi' })).getAttribute('aria-haspopup'),
   ).toBe('dialog');
   expect(screen.queryByText(/M1-T01|FAIL-CLOSED|INDIVIDUAL|Sistem Temeli/)).toBeNull();
   expect(screen.queryByRole('link', { name: 'Genel Bakış' })).toBeNull();
@@ -87,7 +93,8 @@ it('opens Renewals and loads the queue only when requested', async () => {
 it('uses the shared breadcrumb to return home', async () => {
   window.history.replaceState(null, '', '/today-work');
   render(<AuthShell />);
-  await screen.findByRole('heading', { name: 'Takip kuyruğu' });
+  // First visit loads the follow-up page lazily; allow the same time as the other lazy page below.
+  await screen.findByRole('heading', { name: 'Takip listesi' }, { timeout: 4000 });
   const breadcrumb = screen.getByRole('navigation', { name: 'Bulunduğunuz bölüm' });
   expect(
     within(breadcrumb).getByRole('link', { name: 'Yenilemeler bölümüne dön' }).getAttribute('href'),
@@ -111,8 +118,8 @@ it('shows a recoverable failure in the owner queue panel', async () => {
     path.startsWith('/api/tasks/today') && ++attempts === 1 ? reply({}, 503) : fetcher(path),
   );
   render(<AuthShell />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Takip kuyruğu' }));
-  const drawer = within(await screen.findByRole('dialog', { name: 'Takip kuyruğu' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Takip listesi' }));
+  const drawer = within(await screen.findByRole('dialog', { name: 'Takip listesi' }));
   fireEvent.click(await drawer.findByRole('button', { name: 'Yeniden dene' }));
   await drawer.findByText('Açık takip bulunamadı.');
   expect(attempts).toBe(2);
@@ -152,8 +159,8 @@ it('puts the earliest urgent task first and opens its authorized assignment sect
       : fetcher(path),
   );
   render(<AuthShell />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Takip kuyruğu' }));
-  const renewals = within(await screen.findByRole('dialog', { name: 'Takip kuyruğu' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Takip listesi' }));
+  const renewals = within(await screen.findByRole('dialog', { name: 'Takip listesi' }));
   await renewals.findByText('Deniz Yılmaz');
   const [overdue, today, upcoming] = renewals.getAllByRole('listitem');
   if (!overdue || !today || !upcoming) throw new Error('Expected all three renewal rows');
@@ -187,8 +194,8 @@ it('surfaces the next authorized upcoming task when there is nothing due today',
       : fetcher(path),
   );
   render(<AuthShell />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Takip kuyruğu' }));
-  const lead = within(await screen.findByRole('dialog', { name: 'Takip kuyruğu' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Takip listesi' }));
+  const lead = within(await screen.findByRole('dialog', { name: 'Takip listesi' }));
   expect(await lead.findByText('Yaklaşan')).toBeTruthy();
   expect(lead.getByRole('link', { name: /Görüşmeyi aç/ }).getAttribute('href')).toBe(
     '/today-work?task=later&queue=WORK&work=communication',
@@ -251,12 +258,14 @@ it('returns a focused conversation to the same filtered queue row', async () => 
     return fetcher(path);
   });
   render(<AuthShell />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Takip kuyruğu' }));
-  const firstPanel = within(await screen.findByRole('dialog', { name: 'Takip kuyruğu' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Takip listesi' }));
+  const firstPanel = within(await screen.findByRole('dialog', { name: 'Takip listesi' }));
   fireEvent.change(firstPanel.getByRole('searchbox'), { target: { value: 'Deniz' } });
   fireEvent.click(firstPanel.getByRole('button', { name: 'Ara' }));
   fireEvent.click(await firstPanel.findByRole('button', { name: 'Daha fazla takip yükle' }));
-  const conversation = await firstPanel.findByRole('link', { name: /Deniz Yılmaz.*Görüşmeyi aç/ });
+  const conversation = await firstPanel.findByRole('link', {
+    name: /^Görüşmeyi aç: Deniz Yılmaz, /,
+  });
   await act(async () => fireEvent.click(conversation));
   await screen.findByRole('heading', { name: 'Deniz Yılmaz', level: 1 }, { timeout: 4000 });
   expect(screen.getByText(task.customerPhone)).toBeTruthy();
@@ -277,17 +286,19 @@ it('returns a focused conversation to the same filtered queue row', async () => 
   expect(details?.open).toBe(false);
   expect(screen.queryByRole('button', { name: 'Listeyi yenile' })).toBeNull();
   const toolbar = screen.getByRole('toolbar', { name: 'İşlem seçimi' });
-  const communication = screen.getByRole('region', { name: 'İletişim' });
-  expect(within(toolbar).getByRole('button', { name: 'İletişim', pressed: true })).toBeTruthy();
+  const communication = screen.getByRole('region', { name: 'Görüşme sonrası' });
   expect(
-    await within(communication).findByRole('button', { name: 'İletişim kaydı ekle' }),
+    within(toolbar).getByRole('button', { name: 'Görüşme sonrası', pressed: true }),
+  ).toBeTruthy();
+  expect(
+    await within(communication).findByRole('radiogroup', { name: 'Görüşme sonucu' }),
   ).toBeTruthy();
   expect(branches.compareDocumentPosition(toolbar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(
     toolbar.compareDocumentPosition(communication) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Takip kuyruğuna dön' }));
-  const returnedPanel = within(await screen.findByRole('dialog', { name: 'Takip kuyruğu' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Takip listesine dön' }));
+  const returnedPanel = within(await screen.findByRole('dialog', { name: 'Takip listesi' }));
   const returnedRow = await returnedPanel.findByRole('link', { name: /Deniz Yılmaz/ });
   expect(returnedPanel.getByRole('searchbox')).toHaveProperty('value', 'Deniz');
   await waitFor(() => expect(document.activeElement).toBe(returnedRow));
@@ -408,4 +419,20 @@ it('keeps logout CSRF protocol and clears the shell', async () => {
     expect(fetcher.mock.calls.some((call) => call[0] === '/api/auth/logout')).toBe(true),
   );
   expect(screen.queryByRole('navigation', { name: 'Ana menü' })).toBeNull();
+});
+it('hides menu items the member cannot open', async () => {
+  owner = false;
+  memberPermissions = ['customer.read', 'renewal.read'];
+  try {
+    window.history.replaceState(null, '', '/renewals');
+    render(<AuthShell />);
+    const menu = await screen.findByRole('navigation', { name: 'Ana menü' });
+    await screen.findByRole('link', { name: 'Müşteriler' });
+    expect(menu.textContent).not.toContain('Hasar Dosyaları');
+    expect(menu.textContent).not.toContain('Poliçeler');
+    expect(menu.textContent).not.toContain('Personel ve İzinler');
+    expect(menu.textContent).toContain('Kataloglar');
+  } finally {
+    memberPermissions = ['customer.read', 'policy.read', 'renewal.read', 'task.read'];
+  }
 });

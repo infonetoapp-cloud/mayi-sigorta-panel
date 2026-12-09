@@ -146,6 +146,30 @@ it('merges a conversation note before pagination and enforces interaction and he
     conversationKey,
   );
   expect(conversation.status, await conversation.clone().text()).toBe(201);
+  // A second tab still showing the old follow-up learns that it was closed, by whom and when.
+  const staleTab = await post(
+    '/api/renewals/history-renewal/interactions',
+    {
+      outcome: 'ATTEMPT_NO_RESPONSE',
+      channel: 'PHONE',
+      occurredAt: new Date(Date.now() - 30000).toISOString(),
+      companyContactId: null,
+      note: null,
+      followup: {
+        taskId: 'history-original-task',
+        expectedTaskVersion: 1,
+        expectedRenewalVersion: 1,
+        replacementDueAt: dueAt,
+      },
+    },
+    crypto.randomUUID(),
+  );
+  const staleBody = (await staleTab.json()) as {
+    error: { closedTask?: { closedAt: string; self: boolean } };
+  };
+  expect(staleTab.status, JSON.stringify(staleBody)).toBe(409);
+  expect(staleBody.error.closedTask).toMatchObject({ self: true });
+  expect(Date.parse(staleBody.error.closedTask!.closedAt)).not.toBeNaN();
   const {
     data: { interactionId, followup },
   } = (await conversation.json()) as {

@@ -306,7 +306,7 @@ export function RenewalReopenForm({
           disabled={busy || denied || !!(pending.accepted && !pending.result)}
           onClick={() => void send(pending)}
         >
-          {pending.accepted ? 'Kayıtlı sonucu doğrula' : 'Aynı işlemi tekrar kontrol et'}
+          {pending.accepted ? 'Kaydı kontrol et' : 'Tekrar dene'}
         </Button>
       )}
       {!pending && !busy && (stale || resource.error || cycle?.canRecall === false) && (

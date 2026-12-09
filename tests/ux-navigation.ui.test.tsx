@@ -90,26 +90,25 @@ it('closes the mobile drawer before the dirty navigation decision and keeps the 
   expect(screen.getByRole('link', { name: 'Müşteri profilini aç' }).getAttribute('href')).toBe(
     '/customers/c',
   );
-  openWorkspaceSection('İletişim');
-  fireEvent.click(await screen.findByRole('button', { name: 'İletişim kaydı ekle' }));
-  fireEvent.change(screen.getByLabelText('Görüşme sonucu'), { target: { value: 'NOTE' } });
-  fireEvent.change(screen.getByLabelText('İç not'), { target: { value: 'Korunan taslak' } });
+  openWorkspaceSection('Görüşme sonrası');
+  fireEvent.click(await screen.findByRole('radio', { name: 'Yalnız not' }));
+  fireEvent.change(screen.getByLabelText('Not'), { target: { value: 'Korunan taslak' } });
   fireEvent.click(screen.getByRole('button', { name: 'Menüyü aç' }));
   const sidebar = screen.getByRole('complementary', { name: 'Çalışma alanı menüsü' });
   expect(sidebar.getAttribute('data-mobile-open')).toBe('true');
   fireEvent.click(screen.getByRole('link', { name: 'Müşteriler' }));
-  await screen.findByText('Hedefi değiştirmeden önce');
+  await screen.findByText('Kaydedilmemiş değişiklik var');
   expect(sidebar.getAttribute('data-mobile-open')).toBe('false');
   fireEvent.click(screen.getByRole('button', { name: 'Bu ekranda kal' }));
   await waitFor(() =>
-    expect((screen.getByLabelText('İç not') as HTMLTextAreaElement).value).toBe('Korunan taslak'),
+    expect((screen.getByLabelText('Not') as HTMLTextAreaElement).value).toBe('Korunan taslak'),
   );
-  expect(screen.queryByText('Hedefi değiştirmeden önce')).toBeNull();
+  expect(screen.queryByText('Kaydedilmemiş değişiklik var')).toBeNull();
   expect(document.activeElement?.textContent).toBe('Deneme');
   revealCustomerDetails();
   fireEvent.click(screen.getByRole('link', { name: 'Poliçeyi aç' }));
   const dialog = await screen.findByRole('dialog');
   fireEvent(dialog, new Event('cancel', { cancelable: true }));
   expect(screen.queryByRole('dialog')).toBeNull();
-  expect((screen.getByLabelText('İç not') as HTMLTextAreaElement).value).toBe('Korunan taslak');
+  expect((screen.getByLabelText('Not') as HTMLTextAreaElement).value).toBe('Korunan taslak');
 });

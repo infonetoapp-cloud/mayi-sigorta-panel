@@ -278,7 +278,7 @@ it('validates exact decimal premium, ISO currency and dependent product without 
   await fill();
   fireEvent.change(screen.getByLabelText('Brüt prim'), { target: { value: '1,250' } });
   fireEvent.click(screen.getByRole('button', { name: 'Poliçeyi oluştur' }));
-  await screen.findByText(/12500,50 veya 12500.50/, { selector: '.customer-field-error' });
+  await screen.findByText(/12500 veya 12.500,50/, { selector: '.customer-field-error' });
   fireEvent.change(screen.getByLabelText('Brüt prim'), { target: { value: '90071992547409.92' } });
   fireEvent.change(screen.getByLabelText('Para birimi'), { target: { value: 'ZZZ' } });
   fireEvent.change(screen.getByLabelText('Sigorta şirketi'), { target: { value: 'other-i' } });

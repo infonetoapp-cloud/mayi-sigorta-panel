@@ -220,7 +220,7 @@ it('requests the server-filtered page, keeps cursor context and opens a Task-ind
   ).toBe(true);
   expect(children.quotes).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Teklifler' }));
-  fireEvent.click(screen.getByText('Teklif belgeleri ve önceki işlemler'));
+  fireEvent.click(screen.getByText('Eski teklif belgeleri'));
   await waitFor(() => expect(children.quotes).toHaveBeenCalled());
   expect(children.quotes.mock.calls.at(-1)?.[0]).toMatchObject({
     renewalId: 'r1',
@@ -427,7 +427,7 @@ it('keeps closed renewals read-only while showing their company quotes and polic
   await screen.findByRole('heading', { name: 'Örnek Müşteri' });
   expect(screen.getByText('Geçersiz')).toBeTruthy();
   expect(children.quotes).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText('Teklif belgeleri ve önceki işlemler'));
+  fireEvent.click(screen.getByText('Eski teklif belgeleri'));
   await waitFor(() => expect(children.quotes).toHaveBeenCalled());
   expect(children.quotes.mock.calls.at(-1)?.[0]).toMatchObject({ renewalOpen: false });
   expect(children.interactions).not.toHaveBeenCalled();

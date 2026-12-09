@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { parseMoneyInput } from '../../lib/monetary';
 
 export const priceInsurersSchema = z
   .array(
@@ -13,15 +14,8 @@ export const priceInsurersSchema = z
       .passthrough(),
   )
   .max(1000);
+/** Offer amounts use the same reading as every other money field (no guessing 12.500). */
 export function priceMinor(value: string): number | null {
-  let amount = value.trim();
-  if (amount.length > 24) return null;
-  if (amount.includes(',')) {
-    if (!/^(?:\d+|\d{1,3}(?:\.\d{3})+),\d{1,2}$/.test(amount)) return null;
-    amount = amount.replaceAll('.', '').replace(',', '.');
-  } else if (/^\d{1,3}(?:\.\d{3})+$/.test(amount)) amount = amount.replaceAll('.', '');
-  if (!/^\d+(?:\.\d{1,2})?$/.test(amount)) return null;
-  const [whole, decimal = ''] = amount.split('.');
-  const minor = BigInt(whole!) * 100n + BigInt(decimal.padEnd(2, '0'));
-  return minor <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(minor) : null;
+  const parsed = parseMoneyInput(value);
+  return parsed ? Number(parsed.minor) : null;
 }

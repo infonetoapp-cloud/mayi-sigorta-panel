@@ -61,7 +61,7 @@ it('actual scheduled handler only dispatches deterministic Workflow creation', a
   await worker.scheduled(
     {
       scheduledTime: Date.parse('2026-11-24T21:00:00Z'),
-      cron: '0 21 * * *',
+      cron: '0 21-23 * * *',
     } as ScheduledController,
     { BACKUP_WORKFLOW: { create, get } } as never,
   );
@@ -95,7 +95,7 @@ it.each([200, 503] as const)(
       await worker.scheduled(
         {
           scheduledTime: Date.parse('2026-11-24T23:00:00Z'),
-          cron: '0 23 * * *',
+          cron: '0 21-23 * * *',
         } as ScheduledController,
         {
           BACKUP_WORKFLOW: { create },
@@ -180,8 +180,8 @@ it('scheduled event duplicate uses same deterministic create ID then get; no sec
   });
   const binding = { create, get };
   const time = Date.parse('2026-10-08T21:00:00Z');
-  await scheduledBackup(time, '0 21 * * *', binding, { head: async () => null });
-  await scheduledBackup(time, '0 21 * * *', binding, { head: async () => null });
+  await scheduledBackup(time, '0 21-23 * * *', binding, { head: async () => null });
+  await scheduledBackup(time, '0 21-23 * * *', binding, { head: async () => null });
   expect(ids.size).toBe(1);
   expect(create.mock.calls[0]![0].id).toBe(create.mock.calls[1]![0].id);
   expect(get).toHaveBeenCalledOnce();
@@ -190,7 +190,7 @@ it('Cron create error never treated as successful duplicate without get confirma
   await expect(
     scheduledBackup(
       Date.parse('2026-10-08T21:00:00Z'),
-      '0 21 * * *',
+      '0 21-23 * * *',
       {
         create: async () => {
           throw new Error('secret signed URL');

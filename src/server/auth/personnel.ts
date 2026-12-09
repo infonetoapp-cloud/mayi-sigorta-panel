@@ -135,6 +135,11 @@ function commandKey(c: Context<{ Bindings: Env }>) {
     throw new AuthHttpError(400, 'IDEMPOTENCY_REQUIRED', 'İşlem anahtarı gerekli.');
   return key;
 }
+/** Yalnız acente sahibine açık güvenli yollar (D3: oturum katmanı çalışana 401 yerine 403 döner). */
+export const OWNER_ONLY_SECURE_PATHS: ReadonlySet<string> = new Set([
+  '/secure/api/personnel/grants',
+  '/secure/api/personnel/commands',
+]);
 async function authorizeOwner(c: Context<{ Bindings: Env }>, csrf = true): Promise<SessionRow> {
   const principal = await createLocalSessionVerifier({
     config: parseLocalSessionConfig(c.env),

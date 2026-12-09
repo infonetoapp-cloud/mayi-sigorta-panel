@@ -20,7 +20,7 @@ import { registerLocalAuthRoutes, auditAuthDenial } from './auth/routes';
 import { REAUTH_PAGE, REAUTH_SCRIPT } from './auth/reauth-page';
 import { isSessionRejection, SessionVerificationError } from './auth/errors';
 import { sessionBoundDatabase } from './auth/session-database';
-import { registerPersonnelRoutes } from './auth/personnel';
+import { registerPersonnelRoutes, OWNER_ONLY_SECURE_PATHS } from './auth/personnel';
 import type { PasswordHasher } from './auth/password';
 import type { PasswordKdfDurableObject } from './auth/password-do';
 import type { DocumentUploadDurableObject } from './documents/upload-do';
@@ -195,6 +195,30 @@ export function createApp(
         return c.json({ success: false, error: { code: 'SERVICE_UNAVAILABLE' } }, 503);
       }
       if (path.startsWith('/secure/')) await auditAuthDenial(c, 'auth.secure.denied');
+      // D3: Oturumu geçerli ama şifresi yakın zamanda doğrulanmamış bir çalışana, yalnız sahibe açık bir
+      // işlem için önce şifre sorup sonra "yalnız sahip" demek yerine doğrudan 403 dönülür. Sahibin eski
+      // oturumu 401 (yeniden doğrulama) kalır.
+      const staleSession =
+        error instanceof SessionVerificationError && error.code === 'REAUTH_REQUIRED'
+          ? getRequestSession(c.req.raw)
+          : undefined;
+      if (
+        staleSession &&
+        OWNER_ONLY_SECURE_PATHS.has(path) &&
+        !(await c.env.DB.prepare(
+          "SELECT 1 FROM agency_memberships WHERE id=? AND agency_id=? AND type='OWNER' AND status='ACTIVE'",
+        )
+          .bind(staleSession.membership_id, staleSession.agency_id)
+          .first())
+      )
+        return c.json(
+          {
+            success: false,
+            error: { code: 'OWNER_REQUIRED', message: 'Bu işlem yalnız acente sahibine açıktır.' },
+            timestamp: new Date().toISOString(),
+          },
+          403,
+        );
       if (
         error instanceof SessionVerificationError &&
         error.code === 'REAUTH_REQUIRED' &&

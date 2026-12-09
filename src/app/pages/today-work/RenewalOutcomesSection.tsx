@@ -25,6 +25,8 @@ interface Props {
   lossCycleFrom?: string;
   directAction?: 'renew' | 'lost' | 'manage';
   completedFollowup?: boolean;
+  /** "Poliçeleştir" on an offer row: open the policy step with that chosen price. */
+  issueRequest?: { revisionId: string; n: number };
   onDismissRenewal?: () => void;
   read: (signal: AbortSignal) => Promise<TaskReadback>;
   canOperate: () => boolean;
@@ -248,7 +250,7 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
               : cause instanceof CustomerReadError && [404, 409].includes(cause.status)
                 ? 'Bu yenilemenin açık takip bilgisi değişti. Yenilemeler listesinden kaydı tekrar açın.'
                 : 'Kapatma seçenekleri yüklenemedi. Bağlantıyı kontrol edip tekrar deneyin.'
-            : 'Kayıp nedenleri yetkili olarak okunamadı. Taslak korunur; yeni gönderim kapalıdır.',
+            : 'Kayıp nedenleri okunamadı. Yazdıklarınız duruyor; sayfayı yenileyip yeniden deneyin.',
         );
       }
     } finally {
@@ -413,7 +415,9 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
       await verify(saved, e, c);
     } catch {
       if (alive(e, c))
-        setError('Yenileme sonucunu doğrulayamadık. Aynı işlemi bu ekrandan yeniden deneyin.');
+        setError(
+          'Kaydın ulaşıp ulaşmadığı belli değil. Bu ekrandan yeniden deneyin; ikinci kayıt oluşmaz.',
+        );
     } finally {
       controllers.current.delete(c);
       lock.current = false;
@@ -452,7 +456,7 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
     } catch {
       if (alive(e, c)) {
         setMasked(true);
-        setError('Güncel yetkili karşılaştırma okunamadı. Taslak ve eski hedef korunur.');
+        setError('Güncel bilgiler okunamadı. Yazdıklarınız duruyor; yeniden deneyin.');
       }
     } finally {
       controllers.current.delete(c);
@@ -582,14 +586,14 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
         ) {
           setConfirmed(false);
           setError(
-            'Seçilen kayıp nedeni değişti veya pasif. Taslak korunur; nedeni açıkça yeniden seçip onaylayın.',
+            'Seçilen kayıp nedeni artık kullanılmıyor. Başka bir neden seçip yeniden kaydedin.',
           );
           return;
         }
       } catch {
         if (alive(e, c)) {
           setReasons(null);
-          setError('Kayıp nedenleri okunamadı; taslak korundu, gönderim yapılmadı.');
+          setError('Kayıp nedenleri okunamadı. Yazdıklarınız duruyor; kayıt yapılmadı.');
         }
         return;
       } finally {
@@ -645,7 +649,7 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
             id={editorId}
             title={kind === 'LOST' ? 'Yenilenmedi olarak kapat' : 'Hatalı yenileme kaydını düzelt'}
             titleRef={heading}
-            back="Yenileme sonucuna dön"
+            back="Sonuca dön"
             onBack={close}
             locked={unresolved}
             context={
@@ -821,8 +825,7 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
                         </fieldset>
                       ) : cycleMatches ? (
                         <p>
-                          Yenileme sonucuna dönüp teklif çalışmasını açın. Tutarı daha sonra
-                          girebilirsiniz.
+                          Sonuca dönüp teklif çalışmasını açın. Tutarı daha sonra girebilirsiniz.
                         </p>
                       ) : (
                         <p>Güncel takip bilgisi doğrulanana kadar kayıt yapılamaz.</p>
@@ -862,7 +865,7 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
                   </fieldset>
                 </>
               )}
-              {masked && <p>Yetkili bağlam doğrulanamadı; korunan hedef ayrıntıları gizlendi.</p>}
+              {masked && <p>Bu kaydı görme izniniz doğrulanamadı; ayrıntılar gizlendi.</p>}
               {error && <p role="alert">{error}</p>}
               {kind === 'LOST' && !reasons?.length && !pending && !accepted && !busy && (
                 <Button
@@ -894,9 +897,7 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
                       setComparison(null);
                       setNeedsCompare(false);
                       setConfirmed(false);
-                      setError(
-                        'Güncel aynı hedef benimsendi. Nedeni kontrol edip son onayı yeniden verin.',
-                      );
+                      setError('Güncel takip açıldı. Nedeni kontrol edip yeniden kaydedin.');
                     }}
                   >
                     Güncel aynı hedefi benimse
@@ -963,7 +964,7 @@ export function RenewalOutcomesSection(props: Props) {
   }, [dirty, unresolved, props.onRisk]);
   return (
     <section aria-label="Yenileme sonuçlandırma" className="today-outcomes">
-      {!props.directAction && <h3>Yenileme sonucu</h3>}
+      {!props.directAction && <h3>Sonuç</h3>}
       <div className="today-outcome-choices">
         <div
           className="today-outcome-choice"
@@ -973,6 +974,7 @@ export function RenewalOutcomesSection(props: Props) {
             {...props}
             mode="CREATE_POLICY"
             autoStart={props.directAction === 'renew'}
+            startWith={props.issueRequest}
             onDismiss={props.directAction === 'renew' ? props.onDismissRenewal : undefined}
             blocked={() =>
               lostRisk.current.dirty ||

@@ -66,7 +66,7 @@ export function OperationSelector({
                   ●
                 </span>
                 <span id={`${riskIds}-${item.id}`} className="sr-only">
-                  {item.unresolved ? 'Sonuç doğrulanmalı' : 'Taslak korunuyor'}
+                  {item.unresolved ? 'Kayıt sonucu bekleniyor' : 'Kaydedilmemiş bilgi var'}
                 </span>
               </>
             )}
@@ -75,12 +75,12 @@ export function OperationSelector({
       </div>
       {showRetainedWork && items.some((item) => item.risk && item.id !== active) && (
         <div className="crm-retained-work" role="status">
-          <span>İşlem korunuyor</span>
+          <span>Yarım kalan iş</span>
           {items
             .filter((item) => item.risk && item.id !== active)
             .map((item) => (
               <button type="button" key={item.id} onClick={() => activate(item.id)}>
-                {item.label} — {item.unresolved ? 'sonucu doğrula' : 'taslağa dön'}
+                {item.label} — {item.unresolved ? 'kontrol et' : 'kaydetmeye dön'}
               </button>
             ))}
         </div>

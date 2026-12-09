@@ -44,7 +44,7 @@
 }
 .crm-workspace .page-heading p {
   margin: 0.15rem 0 0;
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
 }
 .crm-workspace .today-toolbar {
   gap: 0.45rem;
@@ -54,7 +54,7 @@
   min-height: 2.2rem;
   height: auto;
   padding: 0.35rem 0.7rem;
-  font-size: 0.78rem;
+  font-size: 0.8125rem;
 }
 .crm-workspace .today-workspace {
   flex: 1;
@@ -96,7 +96,7 @@
 .crm-queue-filters small {
   grid-column: 1 / -1;
   color: var(--muted-foreground);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
 }
 .crm-workspace .today-task-row {
   border-color: transparent;
@@ -116,7 +116,7 @@
   box-shadow: inset 3px 0 var(--workspace-accent);
 }
 .crm-workspace .today-queue h3 {
-  font-size: 0.7rem;
+  font-size: 0.8125rem;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   padding-left: 0.25rem;
@@ -139,7 +139,7 @@
   align-self: flex-start;
   min-height: 1.9rem;
   height: auto;
-  font-size: 0.74rem;
+  font-size: 0.8125rem;
   padding: 0.25rem 0.45rem;
 }
 .crm-workspace .today-summary {
@@ -148,7 +148,7 @@
 }
 .crm-workspace .today-summary-heading h3 {
   margin: 0.2rem 0;
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
 }
 .crm-workspace .today-context-links {
   gap: 0.3rem;
@@ -156,7 +156,7 @@
 .crm-workspace .today-context-links [data-slot='button'] {
   min-height: 1.8rem;
   height: auto;
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   padding: 0.15rem 0.4rem;
 }
 .crm-workspace .today-summary .today-task-facts {
@@ -165,15 +165,15 @@
   margin: 0.45rem 0;
 }
 .crm-workspace .today-summary .today-task-facts dt {
-  font-size: 0.67rem;
+  font-size: 0.8125rem;
 }
 .crm-workspace .today-summary .today-task-facts dd {
-  font-size: 0.78rem;
+  font-size: 0.8125rem;
   margin: 0.1rem 0;
 }
 .crm-workspace .today-summary .workspace-help {
   margin: 0;
-  font-size: 0.72rem;
+  font-size: 0.8125rem;
 }
 .crm-operation-selector {
   flex: none;
@@ -216,7 +216,7 @@
 }
 .crm-risk-dot {
   color: #a16207;
-  font-size: 0.65rem;
+  font-size: 0.8125rem;
 }
 .crm-retained-work {
   display: flex;
@@ -228,7 +228,7 @@
   border: 1px solid #fde68a;
   border-radius: 0.45rem;
   padding: 0.35rem 0.6rem;
-  font-size: 0.76rem;
+  font-size: 0.8125rem;
   margin-top: 0.4rem;
 }
 .crm-retained-work button {
@@ -308,7 +308,7 @@
   gap: 0.45rem;
 }
 .crm-workspace .interaction-form label {
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
   font-weight: 550;
 }
 .crm-workspace .interaction-confirm {
@@ -353,7 +353,7 @@
   padding: 0.5rem 0.7rem;
   background: #eff6ff;
   color: #1e40af;
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
 }
 .crm-workspace .quote-expiry-notice {
   color: #854d0e;
@@ -446,7 +446,7 @@
     gap: 0.3rem;
   }
   .crm-workspace .today-toolbar [data-slot='button'] {
-    font-size: 0.7rem;
+    font-size: 0.8125rem;
     min-height: 2rem;
   }
   .crm-workspace .today-overview > [data-slot='card-content'] {
@@ -458,14 +458,14 @@
     gap: 0.25rem 0.5rem;
   }
   .crm-workspace .today-summary .today-task-facts dd {
-    font-size: 0.72rem;
+    font-size: 0.8125rem;
   }
   .crm-workspace .crm-operation-region {
     padding: 0.7rem;
   }
   .crm-operation-selector [role='toolbar'] > button {
     padding: 0.4rem 0.2rem;
-    font-size: 0.72rem;
+    font-size: 0.8125rem;
     min-height: 2.7rem;
   }
 }

@@ -43,5 +43,17 @@ export function formatMoneyMinor(minor: number, currency: string): string {
       .find((part) => part.type === 'currency')?.value ?? currency;
   return `${negative ? '-' : ''}${new Intl.NumberFormat('tr-TR').format(absolute / 100n)},${(absolute % 100n).toString().padStart(2, '0')} ${symbol}`;
 }
+/** The one plain message for an amount that cannot be read; names the fix for 12.500-style input. */
+export function moneyInputError(text: string): string {
+  const raw = text.trim();
+  if (/^[1-9]\d{0,2}(?:\.\d{3})+$/.test(raw))
+    return `"${raw}" iki türlü okunabilir. Binlik ise ${raw},00 ya da ${raw.replaceAll('.', '')} yazın.`;
+  return 'Tutarı 12500 veya 12.500,50 biçiminde, en fazla iki ondalıkla yazın.';
+}
+/** What the system will save for a typed amount, so a missing digit is visible before saving. */
+export function moneyEcho(text: string, currency = 'TRY'): string | null {
+  const parsed = text.trim() ? parseMoneyInput(text) : null;
+  return parsed ? formatMoneyMinor(Number(parsed.minor), currency) : null;
+}
 export const MONEY_INPUT_HELP =
-  '12500,50 veya 12500.50 yazın; Türkçe binlik gösterim: 12.500,50. En fazla iki ondalık kullanın; 12.500 gibi belirsiz girişler kabul edilmez.';
+  '12500 veya 12.500,50 yazın; en fazla iki ondalık. 12.500 gibi iki türlü okunabilen yazım kabul edilmez.';

@@ -10,6 +10,7 @@ import { findAnadoluInsurer } from '../../lib/insurer-preference';
 import { CustomerFormContext } from '../customers/CustomerFormContext';
 import { readCustomerResource, useCustomerResource } from '../customers/customer-resource';
 import { priceInsurersSchema, priceMinor } from './price-input';
+import { moneyEcho, moneyInputError } from '../../lib/monetary';
 import type { PriceRisk } from './SalesPricesSection';
 import { verifyPriceCommand, type PriceAttempt } from './sales-price-write';
 import { SalesWriteError } from './sales-write';
@@ -157,7 +158,7 @@ export function OfferAmountForm({
     if (!enabled || !canOperate() || locked || !selected) return;
     const minor = priceMinor(amount);
     if (minor === null) {
-      setError('Tutarı 12.500,50 biçiminde veya tam sayı olarak girin.');
+      setError(moneyInputError(amount));
       return;
     }
     void save({ amountMinor: minor, insurerId: selected.id });
@@ -199,7 +200,7 @@ export function OfferAmountForm({
           <p role="status">{saved}</p>
           {onContinue && (
             <Button type="button" variant="outline" onClick={onContinue}>
-              Yenileme sonucuna geç
+              Sonuca geç
             </Button>
           )}
         </div>
@@ -244,9 +245,10 @@ export function OfferAmountForm({
                 name="amount"
                 inputMode="decimal"
                 value={amount}
-                placeholder="Örn. 12.500,50"
+                placeholder="Örn. 12500"
                 required
                 maxLength={24}
+                aria-describedby={id + '-echo'}
                 onChange={(event) => {
                   setAmount(event.target.value);
                   setSaved('');
@@ -254,6 +256,9 @@ export function OfferAmountForm({
                 }}
               />
             </label>
+            <small id={id + '-echo'} className="money-echo" aria-live="polite">
+              {moneyEcho(amount) ? 'Kaydedilecek: ' + moneyEcho(amount) : ''}
+            </small>
           </div>
           {!companyRow && preferred && active.length > 1 && (
             <details>

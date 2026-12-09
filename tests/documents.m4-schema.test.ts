@@ -40,6 +40,8 @@ function expectSuccess(result: CommandResult): void {
   expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
 }
 
+// Testlerin 420_000 ms sınırı: her test onlarca yerel wrangler komutu çalıştırır; tek başına 70–155 sn sürer.
+// Tam takımın paralel yükünde 180 sn yetmedi (komut başına süre wrangler 4.133 ve 4.172'de aynı, ~2 sn).
 describe('M4 belge metadata/version gerçek yerel D1 şeması', () => {
   beforeAll(() => {
     runnerDir = mkdtempSync(join(tmpdir(), 'mayi-documents-m4-'));
@@ -439,7 +441,7 @@ describe('M4 belge metadata/version gerçek yerel D1 şeması', () => {
     const rerun = run(['d1', 'migrations', 'apply', 'DB', '--local', '--persist-to', stateDir]);
     expectSuccess(rerun);
     expect(`${rerun.stdout}\n${rerun.stderr}`).toContain('No migrations to apply');
-  }, 180_000);
+  }, 420_000);
 
   it('tarama kanıtı yalnız tamamlanmış lease sonucuna bağlanır ve eski CLEAN yeni INFECTED sonucunu geçemez', async () => {
     const leaseHash = 'd'.repeat(64);
@@ -1236,7 +1238,7 @@ describe('M4 belge metadata/version gerçek yerel D1 şeması', () => {
           updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id='reconcile-job-stale';
       `),
     );
-  }, 180_000);
+  }, 420_000);
 
   it('0014 tabanından 0015/0016/0017 upgrade kayıtları korur, tenant FK/trigger envanterini kurar ve no-op olur', () => {
     const upgradeDir = mkdtempSync(join(tmpdir(), 'mayi-documents-m4-upgrade-'));
@@ -1580,7 +1582,7 @@ describe('M4 belge metadata/version gerçek yerel D1 şeması', () => {
       stateDir = priorStateDir;
       rmSync(upgradeDir, { recursive: true, force: true });
     }
-  }, 180_000);
+  }, 420_000);
 
   it('persists queue dead-letter events idempotently and forbids mutation', () => {
     const triggers = execute(`

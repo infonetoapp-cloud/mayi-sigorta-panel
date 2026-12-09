@@ -5,8 +5,15 @@ import { customerCoverageSchema } from './customer-read-schemas';
 import { Button } from '../../components/ui/button';
 import { ArrowRight } from 'lucide-react';
 import { policyDate } from '../policies/policy-display';
+import { LoadingSkeleton } from '../../components/ui/loading-skeleton';
 
-export function CoverageBrief({ summary }: { summary?: CustomerCoverageSummary }) {
+export function CoverageBrief({
+  summary,
+  withExpiry = true,
+}: {
+  summary?: CustomerCoverageSummary;
+  withExpiry?: boolean;
+}) {
   if (!summary || typeof summary.available !== 'boolean')
     return <span className="text-muted-foreground">Poliçe özeti alınamadı.</span>;
   if (!summary.available)
@@ -30,7 +37,7 @@ export function CoverageBrief({ summary }: { summary?: CustomerCoverageSummary }
           </span>
         )}
       </div>
-      {summary.nearestExpiry && (
+      {withExpiry && summary.nearestExpiry && (
         <span className="coverage-brief-expiry">
           En yakın vade{' '}
           <time dateTime={summary.nearestExpiry.endDate}>
@@ -69,7 +76,7 @@ export function CustomerCoverage({
       aria-label="Sigorta özeti"
     >
       <h2 className={countsOnly ? 'sr-only' : undefined}>Sigorta özeti</h2>
-      {state.loading && <p role="status">Poliçe özeti yükleniyor…</p>}
+      {state.loading && <LoadingSkeleton label="Poliçe özeti yükleniyor…" lines={3} />}
       {state.error && (
         <div role="alert">
           <p>Poliçe özeti alınamadı. Bu durum poliçe bulunmadığı anlamına gelmez.</p>
@@ -148,4 +155,9 @@ export function CustomerCoverage({
       )}
     </section>
   );
+}
+/** "tel:" target for a stored phone: digits and a leading plus only. */
+export function telHref(phone: string) {
+  const digits = phone.replace(/[^\d+]/g, '').replace(/(?!^)\+/g, '');
+  return digits.replace(/\D/g, '').length >= 7 ? 'tel:' + digits : null;
 }

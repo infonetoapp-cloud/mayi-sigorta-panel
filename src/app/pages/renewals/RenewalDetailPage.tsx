@@ -29,6 +29,7 @@ import { RenewalActionWorkspace } from './RenewalActionWorkspace';
 import type { TaskOperationRisk } from '../today-work/TaskOperationsSection';
 import { RenewalPriceWorkspace } from '../sales/RenewalPriceWorkspace';
 import type { PriceRisk } from '../sales/SalesPricesSection';
+import { LoadingSkeleton } from '../../components/ui/loading-skeleton';
 
 function initialRenewalSection(search: string) {
   const section = new URLSearchParams(search).get('section');
@@ -290,7 +291,7 @@ function Detail({ id }: { id: string }) {
                         {interactionTime(followupTask.dueAt)}
                       </time>
                     ) : conversation.loading ? (
-                      'Yükleniyor…'
+                      <LoadingSkeleton label="Takip bilgisi yükleniyor…" lines={1} />
                     ) : conversation.error || conversation.data?.followupUnavailable ? (
                       'Takip bilgisi alınamadı'
                     ) : (
@@ -305,7 +306,12 @@ function Detail({ id }: { id: string }) {
                 </dt>
                 <dd>{item.policy.insurerName}</dd>
               </div>
-              <CustomerCallFact phone={item.phone} primaryContact={followupTask?.primaryContact} />
+              <CustomerCallFact
+                key={'call:' + item.customer.id}
+                customerId={item.customer.id}
+                phone={item.phone}
+                primaryContact={followupTask?.primaryContact}
+              />
             </dl>
             <CustomerBranchSummary coverage={coverage} />
             <details className="renewal-record-more" ref={advanced}>
@@ -462,7 +468,6 @@ function Detail({ id }: { id: string }) {
                   renewalId={id}
                   customerId={item.customer.id}
                   active={section === 'quotes'}
-                  multiCompany
                   canOperate={() =>
                     item.isOpen &&
                     !risk.current.quote.dirty &&
@@ -480,7 +485,7 @@ function Detail({ id }: { id: string }) {
                     if (e.currentTarget.open) setLegacyVisited(true);
                   }}
                 >
-                  <summary>Teklif belgeleri ve önceki işlemler</summary>
+                  <summary>Eski teklif belgeleri</summary>
                   <p>
                     Önceden oluşturulan tekliflerin paylaşım ve poliçe bağlantıları burada korunur.
                   </p>

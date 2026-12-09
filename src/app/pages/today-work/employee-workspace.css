@@ -38,7 +38,7 @@
   border-radius: 0.6rem;
 }
 .employee-workspace .today-toolbar a[href$='/legacy'] {
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   background: transparent;
 }
 .crm-workspace.employee-workspace .today-workspace {
@@ -85,7 +85,7 @@
 .quote-comparison th {
   background: #f8fafc;
   color: #596b80;
-  font-size: 0.72rem;
+  font-size: 0.8125rem;
   font-weight: 600;
   text-align: left;
   padding: 0.8rem 0.9rem;
@@ -99,7 +99,7 @@
 .quote-comparison small {
   display: block;
   color: #64748b;
-  font-size: 0.74rem;
+  font-size: 0.8125rem;
   margin-top: 0.2rem;
 }
 .work-branch,
@@ -107,7 +107,7 @@
   display: inline-flex;
   padding: 0.2rem 0.55rem;
   border-radius: 0.5rem;
-  font-size: 0.74rem;
+  font-size: 0.8125rem;
   font-weight: 600;
   color: #275a99;
   background: #edf4ff;
@@ -138,7 +138,7 @@
   margin: 0.8rem 0;
 }
 .crm-workspace.employee-workspace .today-summary .today-task-facts dt {
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
 }
 .crm-workspace.employee-workspace .today-summary .today-task-facts dd {
   font-size: 0.88rem;
@@ -246,7 +246,7 @@
 .today-contact-status .work-status-label {
   min-block-size: 1.75rem;
   padding-inline: var(--space-2);
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
 }
 .employee-workspace[data-detail='true'] .today-summary {
   display: grid;
@@ -543,16 +543,8 @@
   .renewal-interactions .interaction-capture fieldset {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .interaction-capture
-    fieldset
-    > :not(
-      :has(> :is(#interaction-outcome, #interaction-contact, #interaction-followup-due)),
-      .interaction-followup-choice
-    ) {
+  .interaction-capture fieldset > :not(:has(> #interaction-contact)) {
     grid-column: 1 / -1;
-  }
-  .interaction-capture .interaction-followup-choice {
-    align-self: start;
   }
   .interaction-capture .interaction-settings-fields {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -604,22 +596,125 @@
   flex: none;
   margin: 0;
 }
-.interaction-capture .interaction-followup-choice {
+.interaction-field-label,
+.followup-time-label {
+  font-size: var(--text-label, 0.875rem);
+  font-weight: 600;
+}
+.interaction-outcome-choices,
+.followup-time-presets {
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
   gap: var(--space-2);
-  cursor: pointer;
+}
+.interaction-outcome-choice {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--target-touch);
+  padding-inline: var(--space-4);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: var(--space-2) var(--space-3);
+  background: var(--card, #fff);
+  font-weight: 600;
+  cursor: pointer;
 }
-.interaction-capture .interaction-followup-choice:has(input:checked) {
+.interaction-outcome-choice input {
+  position: absolute;
+  opacity: 0;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: 0;
+}
+.interaction-outcome-choice:has(input:checked),
+.followup-time-chip[aria-pressed='true'] {
   border-color: var(--tab-border);
   background: var(--selected-surface);
   color: var(--selected-text);
 }
-.interaction-capture .interaction-followup-choice input {
-  min-block-size: 0;
+.interaction-outcome-choice:has(input:focus-visible),
+.followup-time-chip:focus-visible,
+.today-due-change:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.followup-time-choices {
+  display: grid;
+  gap: var(--space-2);
+}
+.followup-time-chip {
+  display: inline-grid;
+  justify-items: start;
+  gap: 0.1rem;
+  min-block-size: var(--target-touch);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card, #fff);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.followup-time-chip small {
+  font-size: 0.8125rem;
+  color: var(--muted-foreground);
+}
+.followup-time-chip[aria-pressed='true'] small {
+  color: inherit;
+}
+.followup-time-chip:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.interaction-inline > h3 {
+  margin-block-end: var(--space-3);
+}
+.interaction-next-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block-start: var(--space-4);
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--border);
+}
+.interaction-blocked-note {
+  margin-block-end: var(--space-3);
+}
+.today-due-fact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+.today-due-change {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--primary);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  min-block-size: 1.5rem;
+}
+.today-reschedule,
+.today-reschedule-receipt {
+  margin-block: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.today-reschedule-receipt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.today-reschedule-receipt p {
   margin: 0;
 }
 .employee-workspace .quote-comparison-scroll {
@@ -660,7 +755,7 @@
   border-color: #edf1f6;
 }
 .employee-workspace .quote-record h4 {
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
   color: #64748b;
   margin: 0.3rem 0;
 }
@@ -823,7 +918,7 @@
 .employee-workspace .work-branch,
 .employee-workspace .work-quote-status {
   border-radius: 3px;
-  font-size: 12px;
+  font-size: 0.8125rem;
   line-height: 18px;
   font-weight: 600;
   padding: 2px 6px;
@@ -918,7 +1013,7 @@
   margin-inline-end: 0.75rem;
 }
 .quote-price-label {
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
   color: #1d4ed8;
 }
 .quote-price-history summary:focus-visible {
@@ -990,7 +1085,7 @@
   border-radius: 0.3rem;
   color: var(--work-planned-text);
   background: var(--work-planned-surface);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -1041,7 +1136,7 @@
   border-radius: 0.25rem;
   background: var(--muted);
   color: var(--work-planned-text);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
 }
 .employee-workspace .work-queue-table {

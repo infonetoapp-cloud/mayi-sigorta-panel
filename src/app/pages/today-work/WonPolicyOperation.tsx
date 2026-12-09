@@ -27,6 +27,7 @@ import {
 interface Props {
   mode?: 'LINK_POLICY' | 'CREATE_POLICY';
   autoStart?: boolean;
+  startWith?: { revisionId: string; n: number };
   completedFollowup?: boolean;
   onDismiss?: () => void;
   task: TodayTaskDto;
@@ -364,7 +365,9 @@ export function WonPolicyOperation(props: Props) {
   function fail(cause: unknown) {
     if (cause instanceof CustomerReadError && [401, 403, 404].includes(cause.status))
       setMasked(true);
-    setError('Yetkili okuma doğrulanamadı. Taslak korunur; korunan seçimleri yeniden doğrulayın.');
+    setError(
+      'Güncel bilgiler okunamadı. Yazdıklarınız duruyor; seçimleri kontrol edip yeniden deneyin.',
+    );
   }
   async function list(
     t: TodayTaskDto,
@@ -435,6 +438,14 @@ export function WonPolicyOperation(props: Props) {
       }
     });
   }
+  const startedWith = useRef(0);
+  useEffect(() => {
+    const request = props.startWith;
+    if (!request || startedWith.current === request.n || !creating) return;
+    if (props.blocked() || !props.canOperate()) return;
+    startedWith.current = request.n;
+    void start();
+  });
   const autoStarted = useRef(false);
   useEffect(() => {
     if (!props.autoStart) autoStarted.current = false;
@@ -650,7 +661,9 @@ export function WonPolicyOperation(props: Props) {
         await verify(saved, e, c);
       } catch {
         if (alive(e, c))
-          setError('Poliçe kaydını doğrulayamadık. Aynı işlemi bu ekrandan yeniden deneyin.');
+          setError(
+            'Poliçe kaydının ulaşıp ulaşmadığı belli değil. Bu ekrandan yeniden deneyin; ikinci kayıt oluşmaz.',
+          );
       }
     });
   }
@@ -672,7 +685,7 @@ export function WonPolicyOperation(props: Props) {
     )
       return;
     if (!allocation || !confirmed) {
-      setError('Primin tamamının tahsisini ve kazanıldı son onayını ayrı ayrı doğrulayın.');
+      setError('Primin tamamını bu poliçeye bağladığınızı onaylayın.');
       return;
     }
     if (
@@ -686,7 +699,7 @@ export function WonPolicyOperation(props: Props) {
       (!canonical(quote.version.valid_until) || Date.parse(quote.version.valid_until) <= Date.now())
     ) {
       setConfirmed(false);
-      setError('Seçili teklifin süresi doldu. Yetkili teklifleri yeniden okuyup açıkça seçin.');
+      setError('Seçili teklifin süresi doldu. Listeden güncel bir teklif seçin.');
       return;
     }
     if (diff.length && !/^[A-Z][A-Z0-9_]{2,63}$/.test(reason)) {
@@ -781,7 +794,7 @@ export function WonPolicyOperation(props: Props) {
         setMasked(false);
         setComparison({ task: { ...fresh.current }, policy: p });
         setError(
-          'Eski ve güncel sürümleri karşılaştırın. Yeni işlem için aynı Task açıkça benimsenmeli, poliçe ve varsa teklif yeniden seçilmelidir.',
+          'Bu takip az önce değişti. Güncel hâlini açıp poliçeyi ve varsa teklifi yeniden seçin.',
         );
       } catch (cause) {
         if (alive(e, c)) fail(cause);
@@ -895,7 +908,7 @@ export function WonPolicyOperation(props: Props) {
             id={editorId}
             title="Yenilemeden yeni poliçe oluştur"
             titleRef={heading}
-            back={props.onDismiss ? 'Görüşmelere dön' : 'Yenileme sonucuna dön'}
+            back={props.onDismiss ? 'Görüşmelere dön' : 'Sonuca dön'}
             onBack={reset}
             locked={unresolved}
             context={
@@ -910,6 +923,8 @@ export function WonPolicyOperation(props: Props) {
               <WonCreatePolicyForm
                 task={target}
                 sourcePolicyId={props.autoStart ? (target.policyId ?? undefined) : undefined}
+                preferredPriceRevisionId={props.startWith?.revisionId}
+                suggestedStartDate={target.policyEndDate ?? undefined}
                 masked={masked}
                 disabled={busy || !!pending || !!accepted || conflict}
                 onBusy={setFormBusy}
@@ -951,7 +966,7 @@ export function WonPolicyOperation(props: Props) {
                   });
                 }}
               />
-              {masked && <p>Yetkili bağlam doğrulanamadı; korunan oluşturma taslağı gizlendi.</p>}
+              {masked && <p>Bu kaydı görme izniniz doğrulanamadı; ayrıntılar gizlendi.</p>}
               {error && <p role="alert">{error}</p>}
               {pending && (
                 <Button disabled={busy} onClick={() => void transmit(pending)}>
@@ -982,11 +997,11 @@ export function WonPolicyOperation(props: Props) {
                       setCreateComparison(null);
                       setConflict(false);
                       setError(
-                        'Aynı takip açıkça benimsendi. Korunan poliçe taslağını yeniden inceleyip ayrı onay verin.',
+                        'Güncel takip açıldı. Poliçe bilgilerini kontrol edip yeniden kaydedin.',
                       );
                     }}
                   >
-                    Aynı takip ile oluşturma taslağını yeniden incele
+                    Poliçe bilgilerini yeniden kontrol et
                   </Button>
                 </>
               )}
@@ -1007,7 +1022,7 @@ export function WonPolicyOperation(props: Props) {
           disabled={unresolved || props.blocked()}
           onClick={() => void start()}
         >
-          Kazanıldı — mevcut poliçeyi bağla
+          Poliçe zaten kesildi — bağla
         </Button>
       )}
       {target && (
@@ -1015,7 +1030,7 @@ export function WonPolicyOperation(props: Props) {
           id={editorId}
           title="Mevcut poliçeyi bağla"
           titleRef={heading}
-          back="Yenileme sonucuna dön"
+          back="Sonuca dön"
           onBack={reset}
           locked={unresolved}
           context={
@@ -1278,11 +1293,7 @@ export function WonPolicyOperation(props: Props) {
                 </fieldset>
               </>
             )}
-            {masked && (
-              <p>
-                Yetkili bağlam doğrulanamadı; korunan hedef ve poliçe/teklif ayrıntıları gizlendi.
-              </p>
-            )}
+            {masked && <p>Bu kaydı görme izniniz doğrulanamadı; ayrıntılar gizlendi.</p>}
             {error && <p role="alert">{error}</p>}
             {busy && <p role="status">Kazanıldı işlemi veya sonuç kontrolü sürüyor…</p>}
             {conflict && !pending && !accepted && (

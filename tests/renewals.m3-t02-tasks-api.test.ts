@@ -1092,8 +1092,28 @@ describe('M3-T02 scoped Today’s Work API', () => {
         env,
       );
 
+    const closure = () =>
+      app.request(
+        'https://panel.mayisigorta.com/api/renewals/task-renewal-unassigned/tasks/task-primary-unassigned/closure',
+        { method: 'GET' },
+        env,
+      );
+    const open = await closure();
+    expect(open.status, await open.clone().text()).toBe(200);
+    expect(((await open.json()) as { data: unknown }).data).toEqual({ closedTask: null });
+
     const first = await request();
     expect(first.status, await first.clone().text()).toBe(200);
+    const closedRead = await closure();
+    expect(((await closedRead.json()) as { data: unknown }).data).toEqual({
+      closedTask: expect.objectContaining({ closedAt: '2026-09-24T06:00:00.000Z', self: true }),
+    });
+    const unknown = await app.request(
+      'https://panel.mayisigorta.com/api/renewals/task-renewal-unassigned/tasks/no-such-task/closure',
+      { method: 'GET' },
+      env,
+    );
+    expect(unknown.status).toBe(404);
     const firstEnvelope = (await first.json()) as {
       success: boolean;
       data: {
@@ -1263,6 +1283,31 @@ describe('M3-T02 scoped Today’s Work API', () => {
       env,
     );
     expect(otherTargetConflict.status).toBe(409);
+
+    // A second tab completing the same follow-up with a new key learns who closed it and when.
+    const staleTab = await app.request(
+      'https://panel.mayisigorta.com/api/renewals/task-renewal-unassigned/tasks/task-primary-unassigned/complete',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'https://panel.mayisigorta.com',
+          'X-CSRF-Token': csrf,
+          'Idempotency-Key': 'task-complete-stale-tab-key',
+        },
+        body: JSON.stringify(body),
+      },
+      env,
+    );
+    const staleBody = (await staleTab.json()) as {
+      error: { code: string; closedTask?: { closedAt: string; self: boolean } };
+    };
+    expect(staleTab.status, JSON.stringify(staleBody)).toBe(409);
+    expect(staleBody.error.code).toBe('CONFLICT');
+    expect(staleBody.error.closedTask).toMatchObject({
+      closedAt: '2026-09-24T06:00:00.000Z',
+      self: true,
+    });
   });
 
   it('rolls back primary Task completion when replacement Task insertion fails', async () => {

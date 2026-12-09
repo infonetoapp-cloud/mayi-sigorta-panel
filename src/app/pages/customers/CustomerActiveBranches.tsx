@@ -1,6 +1,7 @@
 import { CarFront, HeartPulse, House, ShieldCheck } from 'lucide-react';
 import { useCustomerCoverage } from './CustomerCoverage';
 import type { CustomerCoverageSummary } from '../../../shared/customer-coverage';
+import { LoadingSkeleton } from '../../components/ui/loading-skeleton';
 
 const branchIcons = [
   [/sağlık/i, HeartPulse],
@@ -38,13 +39,13 @@ export function CustomerBranchSummary({
             );
           })}
         </ul>
+      ) : loading ? (
+        <LoadingSkeleton label="Branşlar yükleniyor…" lines={1} />
       ) : (
-        <p role={loading ? 'status' : undefined}>
-          {loading
-            ? 'Yükleniyor…'
-            : error || !data?.available
-              ? 'Branş özeti görüntülenemiyor.'
-              : 'Yürürlükte poliçe bulunmuyor.'}
+        <p>
+          {error || !data?.available
+            ? 'Branş özeti görüntülenemiyor.'
+            : 'Yürürlükte poliçe bulunmuyor.'}
         </p>
       )}
     </div>

@@ -145,7 +145,6 @@ it.each([false, true])(
     }
     fireEvent.click(screen.getByRole('button', { name: 'Devam et' }));
     expect(screen.getByText('Müşterinin kabul ettiği fiyat')).toBeTruthy();
-    fireEvent.click(screen.getByLabelText('Poliçe ve ödeme bilgilerini kontrol ettim'));
     fireEvent.click(screen.getByRole('button', { name: 'Poliçeyi kaydet' }));
     await waitFor(() => expect(f.changed).toHaveBeenCalledWith(result));
     expect(f.writes()).toHaveLength(1);
@@ -204,9 +203,9 @@ it('links with an explicit no-quote reason, retries ambiguous POST exactly, and 
   fireEvent.click(screen.getByLabelText('Poliçeyi kontrol ettim, takibi kapat'));
   fireEvent.click(screen.getByRole('button', { name: 'Poliçeyi bağla' }));
   await screen.findByText(/Kayıt sonucu belirsiz/);
-  fireEvent.click(screen.getByRole('button', { name: 'Aynı işlemi tekrar kontrol et' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Tekrar dene' }));
   await screen.findByText(/Sonuç henüz doğrulanamadı/);
-  fireEvent.click(screen.getByRole('button', { name: 'Kayıtlı sonucu doğrula' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Kaydı kontrol et' }));
   await waitFor(() => expect(f.changed).toHaveBeenCalledWith({ ...result, createdPolicy: false }));
   expect(f.writes()).toHaveLength(2);
   expect(f.writes()[0]).toEqual(f.writes()[1]);
@@ -220,7 +219,7 @@ it('keeps another task out of the workflow', async () => {
   const f = setup((url) =>
     url.endsWith('/issue-context') ? ok({ ...context, taskId: 'other' }) : undefined,
   );
-  await screen.findByText(/Takip değişti/);
+  await screen.findByText(/Bu takip az önce değişti/);
   expect(screen.queryByRole('button', { name: 'Yeni poliçe kaydet' })).toBeNull();
   expect(f.writes()).toHaveLength(0);
 });

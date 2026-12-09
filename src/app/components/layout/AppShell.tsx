@@ -23,7 +23,7 @@ const detailTitles = [
   ['/policies/:id/*', 'Poliçe detayı'],
   [RENEWAL_ANALYSIS_PATH, 'Yenileme Analizi'],
   ['/renewals/:id', 'Yenileme detayı'],
-  ['/today-work/*', 'Takip kuyruğu'],
+  ['/today-work/*', 'Takip listesi'],
   ['/tasks/:taskId', 'Görev detayı'],
   ['/sales-cases/:caseId', 'Teklif çalışması'],
   ['/account/password', 'Şifremi değiştir'],
@@ -145,6 +145,7 @@ export function AppShell({
       {mobileOpen && <div className="sidebar-scrim" aria-hidden="true" onClick={closeDrawer} />}
       <Sidebar
         owner={session.isOwner}
+        permissions={session.permissions}
         collapsed={collapsed}
         mobileOpen={mobileOpen}
         sidebarRef={sidebarRef}

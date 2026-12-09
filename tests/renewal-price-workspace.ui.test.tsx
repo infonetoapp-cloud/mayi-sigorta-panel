@@ -12,7 +12,13 @@ vi.mock('../src/app/pages/today-work/RenewalQuotesSection', () => ({
   },
 }));
 vi.mock('../src/app/pages/today-work/RenewalInteractionsSection', () => ({
-  RenewalInteractionsSection: () => <p>Görüşmeler alanı</p>,
+  // The call form is replaced; the offer amounts it hosts stay real.
+  RenewalInteractionsSection: ({ between }: { between?: import('react').ReactNode }) => (
+    <>
+      <p>Görüşmeler alanı</p>
+      {between}
+    </>
+  ),
 }));
 const price = {
   source: 'PRICE_REVISION',
@@ -218,80 +224,85 @@ afterEach(() => {
   vi.unstubAllGlobals();
   legacy.mockClear();
 });
-it('uses the bounded company-price workspace by default, preserves a draft across sections and guards leaving', async () => {
+const anadolu = () => screen.findByLabelText<HTMLInputElement>('Anadolu Sigorta');
+const posts = (requests: ReturnType<typeof setup>) =>
+  requests.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => url);
+it('shows every company as a row with its saved amount, keeps a typed amount across sections and guards leaving', async () => {
   const fetcher = setup();
-  await screen.findByText('12.500,50 ₺');
+  const table = within(await screen.findByRole('form', { name: 'Teklif tutarları' }));
+  await table.findByText('Kayıtlı: 12.500,50 ₺');
+  expect(table.getByText('Tutar kaydedildi')).toBeTruthy();
+  expect(table.getByLabelText('Örnek Sigorta')).toBeTruthy();
   expect(fetcher.mock.calls.some(([url]) => String(url).includes('operation-context'))).toBe(false);
-  fireEvent.click(await screen.findByRole('button', { name: 'Fiyatı güncelle' }));
-  fireEvent.change(screen.getByLabelText('Fiyat (zorunlu)'), { target: { value: '14.200,50' } });
+  fireEvent.change(await anadolu(), { target: { value: '14.200,50' } });
+  expect(table.getByText('Kaydedilecek: 14.200,50 ₺')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Görüşmeler' }));
   fireEvent.click(screen.getByRole('button', { name: 'Teklifler' }));
-  expect((screen.getByLabelText('Fiyat (zorunlu)') as HTMLInputElement).value).toBe('14.200,50');
+  expect((await anadolu()).value).toBe('14.200,50');
   expect(legacy).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('link', { name: 'Yenilemelere dön' }));
   await screen.findByRole('button', { name: 'Bu ekranda kal' });
   expect(screen.queryByText('Yenilemeler listesi')).toBeNull();
 });
-it('loads the saved prices in parallel while authorization of the case detail is pending', async () => {
+it('reads the saved amounts without waiting for the case detail', async () => {
   let releaseDetail!: () => void;
   const detailGate = new Promise<void>((resolve) => {
     releaseDetail = resolve;
   });
   const fetcher = setup(false, false, false, false, '/renewals/r1', () => 'task1', detailGate);
   try {
-    await waitFor(() => {
-      const urls = fetcher.mock.calls.map(([url]) => String(url));
-      expect(urls).toContain('/api/sales-cases/case1');
-      expect(urls).toContain('/api/sales-cases/case1/prices?limit=20');
-    });
-    expect(screen.queryByText('12.500,50 ₺')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Fiyatı güncelle' })).toBeNull();
+    await screen.findByText('Kayıtlı: 12.500,50 ₺');
+    const urls = fetcher.mock.calls.map(([url]) => String(url));
+    expect(urls).toContain('/api/sales-cases/case1/prices?limit=50');
   } finally {
     releaseDetail();
   }
-  await screen.findByText('12.500,50 ₺');
-  await screen.findByRole('button', { name: 'Fiyatı güncelle' });
 });
-it('saves the first Anadolu quote amount directly and opens the linked case in the background', async () => {
+it('saves the first Anadolu amount, starting the renewal case once, and retries an unconfirmed save safely', async () => {
   const requests = setup(false, false, true, true);
-  const form = within(await screen.findByRole('form', { name: 'Teklif kaydı' }));
-  expect(await form.findByLabelText('Sigorta şirketi')).toHaveProperty('value', 'i1');
-  expect(screen.queryByRole('button', { name: 'Teklif çalışmasını aç' })).toBeNull();
-  expect(requests.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
-  fireEvent.change(form.getByLabelText('Teklif tutarı (TL)'), { target: { value: '15.620,50' } });
-  fireEvent.click(form.getByRole('button', { name: 'Tutarı kaydet' }));
-  await form.findByRole('alert');
-  fireEvent.click(form.getByRole('button', { name: 'Kaydı doğrula' }));
+  const input = await anadolu();
+  expect(posts(requests)).toEqual([]);
+  fireEvent.change(input, { target: { value: '15.620,50' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Tutarı kaydet' }));
+  await screen.findByText(/Anadolu Sigorta tutarı kaydedilmedi/);
+  // The same button retries; the write that already landed is only confirmed, not repeated.
+  fireEvent.click(screen.getByRole('button', { name: 'Tutarı kaydet' }));
   await screen.findByText('Teklif tutarı kaydedildi.');
-  await screen.findByText('15.620,50 ₺');
-  expect(
-    requests.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => url),
-  ).toEqual(['/api/customers/c1/sales-cases', '/api/sales-cases/case1/prices']);
+  await screen.findByText('Kayıtlı: 15.620,50 ₺');
+  expect(posts(requests)).toEqual([
+    '/api/customers/c1/sales-cases',
+    '/api/sales-cases/case1/prices',
+  ]);
 });
 it('records the next Anadolu amount as a new revision of the existing price', async () => {
   const requests = setup();
-  const add = await screen.findByRole('button', { name: 'Sigorta şirketi ekle' });
-  await waitFor(() => expect((add as HTMLButtonElement).disabled).toBe(false));
-  fireEvent.click(add);
-  const form = within(await screen.findByRole('form', { name: 'Teklif kaydı' }));
-  const insurer = await form.findByLabelText('Sigorta şirketi');
-  await form.findByRole('option', { name: 'Anadolu Sigorta' });
-  fireEvent.change(insurer, { target: { value: 'i1' } });
-  fireEvent.change(form.getByLabelText('Teklif tutarı (TL)'), { target: { value: '15.620,50' } });
-  fireEvent.click(form.getByRole('button', { name: 'Tutarı kaydet' }));
+  await screen.findByText('Kayıtlı: 12.500,50 ₺');
+  fireEvent.change(await anadolu(), { target: { value: '15.620,50' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Tutarı kaydet' }));
   await screen.findByText('Teklif tutarı kaydedildi.');
-  await screen.findByText('15.620,50 ₺');
-  expect(
-    requests.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => url),
-  ).toEqual(['/api/sales-cases/case1/prices/price1/revisions']);
+  await screen.findByText('Kayıtlı: 15.620,50 ₺');
+  expect(posts(requests)).toEqual(['/api/sales-cases/case1/prices/price1/revisions']);
+});
+it('refuses an amount that can be read two ways and says how to write it', async () => {
+  const requests = setup();
+  await screen.findByText('Kayıtlı: 12.500,50 ₺');
+  fireEvent.change(await anadolu(), { target: { value: '15.620' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Tutarı kaydet' }));
+  await screen.findByText(/"15.620" iki türlü okunabilir. Binlik ise 15.620,00 ya da 15620 yazın./);
+  expect(posts(requests)).toEqual([]);
 });
 it('keeps cancelled/archived renewal price history readable and exposes no create or update controls', async () => {
   const fetcher = setup(true);
+  await screen.findByText('12.500,50 ₺');
+  expect(screen.queryByRole('textbox', { name: 'Anadolu Sigorta' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Tutar.* kaydet|Müşteri bunu seçti/ })).toBeNull();
+  const details = screen.getByText('Fiyat geçmişi ve ayrıntılı kayıt').closest('details')!;
+  details.open = true;
+  fireEvent(details, new Event('toggle'));
   fireEvent.click(await screen.findByRole('button', { name: 'Fiyat geçmişi' }));
   await screen
     .findByRole('region', { name: 'Anadolu Sigorta fiyat geçmişi' })
     .catch(() => screen.findByRole('heading', { name: 'Anadolu Sigorta · Fiyat geçmişi' }));
-  expect(screen.queryByLabelText('Teklif tutarı (TL)')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Fiyatı güncelle' })).toBeNull();
   expect(fetcher.mock.calls.some(([url]) => String(url).includes('/history'))).toBe(true);
   expect(legacy).not.toHaveBeenCalled();
@@ -299,46 +310,52 @@ it('keeps cancelled/archived renewal price history readable and exposes no creat
 it('does not create a case or request a private Task when the case-list DTO is malformed', async () => {
   const fetcher = setup(false, true);
   await screen.findByText('Teklif kayıtları yüklenemedi.');
-  expect(screen.queryByLabelText('Teklif tutarı (TL)')).toBeNull();
+  expect(screen.queryByRole('textbox', { name: 'Anadolu Sigorta' })).toBeNull();
   expect(fetcher.mock.calls.some(([url]) => String(url).includes('operation-context'))).toBe(false);
 });
 
 async function openOfferFromCall() {
   fireEvent.click(await screen.findByRole('button', { name: /Görüşmeyi aç.*Örnek Müşteri/ }));
-  expect(screen.getByRole('button', { name: 'İletişim' }).getAttribute('aria-pressed')).toBe(
+  // Offer amounts are part of the call panel that opens first.
+  expect(screen.getByRole('button', { name: 'Görüşme sonrası' }).getAttribute('aria-pressed')).toBe(
     'true',
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Teklifler' }));
-  const form = within(await screen.findByRole('form', { name: 'Teklif kaydı' }));
-  await form.findByText('Anadolu Sigorta', { selector: 'p' });
-  return form;
+  return anadolu();
 }
-it('uses the shared quick offer from a selected call and preserves the draft and return to work', async () => {
+it('saves an offer amount from a selected call, keeps it across sections and returns to work', async () => {
   const requests = setup(false, false, true, false, '/today-work');
-  const form = await openOfferFromCall();
+  const input = await openOfferFromCall();
   expect(legacy).not.toHaveBeenCalled();
-  fireEvent.change(form.getByLabelText('Teklif tutarı (TL)'), { target: { value: '15.620,50' } });
-  fireEvent.click(screen.getByRole('button', { name: 'İletişim' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Teklifler' }));
-  expect(form.getByLabelText<HTMLInputElement>('Teklif tutarı (TL)').value).toBe('15.620,50');
-  fireEvent.click(form.getByRole('button', { name: 'Tutarı kaydet' }));
-  await form.findByText('Teklif tutarı kaydedildi.');
-  await screen.findByText('15.620,50 ₺');
-  expect(
-    requests.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => url),
-  ).toEqual(['/api/customers/c1/sales-cases', '/api/sales-cases/case1/prices']);
+  fireEvent.change(input, { target: { value: '15.620,50' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Sonuç' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Görüşme sonrası' }));
+  expect((await anadolu()).value).toBe('15.620,50');
+  fireEvent.click(screen.getByRole('button', { name: 'Tutarı kaydet' }));
+  await screen.findByText('Teklif tutarı kaydedildi.');
+  await screen.findByText('Kayıtlı: 15.620,50 ₺');
+  expect(posts(requests)).toEqual([
+    '/api/customers/c1/sales-cases',
+    '/api/sales-cases/case1/prices',
+  ]);
+  // The cleared state passes through the offer, workspace and page layers before leaving is free.
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Tutarı kaydet' }).hasAttribute('disabled')).toBe(
+      true,
+    ),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 20));
   fireEvent.click(screen.getByRole('button', { name: 'Görev listesine dön' }));
-  await screen.findByRole('heading', { name: 'Takip kuyruğu' });
+  await screen.findByRole('heading', { name: 'Takip listesi' });
 });
 it('does not start a first offer against a different task that replaced the selected one', async () => {
   let currentTask = 'task1';
   const requests = setup(false, false, true, false, '/today-work', () => currentTask);
-  const form = await openOfferFromCall();
+  const input = await openOfferFromCall();
   currentTask = 'successor';
-  fireEvent.change(form.getByLabelText('Teklif tutarı (TL)'), { target: { value: '15.620,50' } });
-  fireEvent.click(form.getByRole('button', { name: 'Tutarı kaydet' }));
-  await form.findByText('Teklif kaydı için bu yenilemenin açık takibine erişim gerekiyor.');
-  expect(form.getByLabelText<HTMLInputElement>('Teklif tutarı (TL)').value).toBe('15.620,50');
+  fireEvent.change(input, { target: { value: '15.620,50' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Tutarı kaydet' }));
+  await screen.findByText(/Teklif kaydı için bu yenilemenin açık takibine erişim gerekiyor/);
+  expect((await anadolu()).value).toBe('15.620,50');
   expect(requests.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
 });
 

@@ -52,6 +52,36 @@ it.each([
   },
 );
 
+it.each(['/secure/api/personnel/commands', '/secure/api/personnel/grants'] as const)(
+  'D3: %s oturumu açık çalışana yeniden doğrulama istemeden 403 OWNER_REQUIRED döner; eski sahip oturumu 401 kalır',
+  async (path) => {
+    const call = async (cookie: string) =>
+      createWorker(f.app).fetch(
+        new Request(`https://panel.mayisigorta.com${path}`, {
+          method: 'POST',
+          headers: {
+            cookie,
+            origin: 'https://panel.mayisigorta.com',
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({}),
+        }),
+        f.env,
+        {} as ExecutionContext,
+      );
+    const member = await f.seed(`d3-member-${path.length}`, 'MEMBER');
+    for (const recent of [false, true]) {
+      const response = await call((await f.session(member.id, recent)).cookie);
+      expect(response.status).toBe(403);
+      expect(await response.text()).toContain('OWNER_REQUIRED');
+    }
+    const owner = await f.seed(`d3-owner-${path.length}`, 'OWNER');
+    const stale = await call((await f.session(owner.id)).cookie);
+    expect(stale.status).toBe(401);
+    expect(await stale.text()).toContain('UNAUTHORIZED');
+  },
+);
+
 it('native D1 secure freshness denies even if the server clock captured before batch still says recent', async () => {
   const actor = await f.seed('native-freshness');
   const now = Date.now();

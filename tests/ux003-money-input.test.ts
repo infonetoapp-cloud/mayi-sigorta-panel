@@ -62,3 +62,17 @@ it.each([
 });
 it('formats the maximum integer exactly without a floating point major-unit division', () =>
   expect(policyMoney(Number.MAX_SAFE_INTEGER, 'TRY')).toBe('90.071.992.547.409,91 ₺'));
+it('reads an amount the same way in offer, policy and finance fields and names the fix for 12.500', async () => {
+  const { priceMinor } = await import('../src/app/pages/sales/price-input');
+  const { parseMoneyInput, moneyInputError, moneyEcho } = await import('../src/app/lib/monetary');
+  for (const text of ['12500', '12500,50', '12.500,50', '12.50', '12.500', '12,500', '1e3', ''])
+    expect(priceMinor(text)).toBe(
+      premiumMinor(text) === null ? null : Number(parseMoneyInput(text)!.minor),
+    );
+  expect(moneyInputError('12.500')).toBe(
+    '"12.500" iki türlü okunabilir. Binlik ise 12.500,00 ya da 12500 yazın.',
+  );
+  expect(moneyEcho('12500')).toBe('12.500,00 ₺');
+  expect(moneyEcho('12.50')).toBe('12,50 ₺');
+  expect(moneyEcho('12.500')).toBeNull();
+});

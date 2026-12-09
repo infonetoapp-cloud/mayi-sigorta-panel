@@ -1,6 +1,8 @@
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import { API_PREFIX } from '../../shared/constants';
+import type { ClosedTaskInfo } from '../../shared/types';
+import { readClosedRenewalTask } from '../tasks/service';
 import {
   RENEWAL_ANALYSIS_API,
   renewalAnalysisQuery,
@@ -84,10 +86,15 @@ export function registerRenewalCommandRoutes(
     status: 400 | 401 | 403 | 404 | 409 | 413 | 415 | 500 | 503,
     code: string,
     message: string,
+    closedTask?: ClosedTaskInfo,
   ) => {
     c.header('Cache-Control', 'private, no-store');
     return c.json(
-      { success: false, error: { code, message }, timestamp: new Date().toISOString() },
+      {
+        success: false,
+        error: closedTask ? { code, message, closedTask } : { code, message },
+        timestamp: new Date().toISOString(),
+      },
       status,
     );
   };
@@ -1387,6 +1394,17 @@ export function registerRenewalCommandRoutes(
       )
         return fail(c, 404, 'NOT_FOUND', 'İşlem için uygun takip bulunamadı.');
       if (error instanceof RenewalCommandError) {
+        const followupTaskId = (raw as { followup?: { taskId?: unknown } }).followup?.taskId;
+        const closed =
+          error.status === 409 && typeof followupTaskId === 'string'
+            ? await readClosedRenewalTask(
+                authenticated.context,
+                c.env.DB,
+                renewalId,
+                followupTaskId,
+              ).catch(() => null)
+            : null;
+        if (closed) return fail(c, 409, error.code, 'Bu takip zaten tamamlandı.', closed);
         const message =
           error.status === 403
             ? 'Erişim reddedildi.'

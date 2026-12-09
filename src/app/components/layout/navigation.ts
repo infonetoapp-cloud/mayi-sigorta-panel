@@ -24,18 +24,21 @@ export const navigation = [
     path: '/customers',
     label: 'Müşteriler',
     icon: Users,
+    requires: 'customer.read',
     description: 'Acente müşterileri ve ortak müşteri geçmişi.',
   },
   {
     path: '/policies',
     label: 'Poliçeler',
     icon: FileCheck2,
+    requires: 'policy.read',
     description: 'Poliçe kayıtları ve dönem bilgileri.',
   },
   {
     path: '/claims',
     label: 'Hasar Dosyaları',
     icon: FolderOpen,
+    requires: 'claim.read',
     description: 'Hasar dosyaları, durum ve not geçmişi.',
   },
   {
@@ -65,7 +68,17 @@ export const navigation = [
   icon: LucideIcon;
   description: string;
   ownerOnly?: boolean;
+  requires?: string;
 }>;
+
+/** Menu items this person can open: owners see all, members see what their permissions allow. */
+export function visibleNavigation(owner: boolean, permissions: readonly string[] = []) {
+  return navigation.filter((item) => {
+    if (owner) return true;
+    const rules: { ownerOnly?: boolean; requires?: string } = item;
+    return !rules.ownerOnly && (!rules.requires || permissions.includes(rules.requires));
+  });
+}
 
 export function workspaceSection(pathname: string) {
   if (pathname.startsWith('/today-work') || pathname.startsWith('/tasks/')) return RENEWALS_HOME;

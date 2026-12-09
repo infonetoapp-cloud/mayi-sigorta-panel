@@ -7,15 +7,21 @@ import type {
   RenewalTaskPlanDto,
   RenewalTaskReplacementCompletionDto,
   ApiResponse,
+  ClosedTaskInfo,
 } from '../../../shared/types';
 import { Button } from '../../components/ui/button';
-import { Input } from '../../components/ui/input';
 import { RecordEditorPanel } from '../../components/layout/RecordEditorLayout';
 import { getCsrfToken, invalidateCsrfToken } from '../../csrf';
 import { parseAppError } from '../../App';
 import { readCustomerResource, CustomerReadError } from '../customers/customer-resource';
-import { canonicalOccurrence, interactionTime, localOccurrence } from './interaction-model';
+import {
+  canonicalOccurrence,
+  closedTaskMessage,
+  interactionTime,
+  localOccurrence,
+} from './interaction-model';
 import { followupReasons, type FollowupReason } from '../../../shared/followup-reasons';
+import { FollowupTimeChoices } from './FollowupTimeChoices';
 export interface TaskReadback {
   current: TodayTaskDto | undefined;
   cancelledTaskId?: string;
@@ -39,7 +45,7 @@ interface Props {
   planOnly?: boolean;
   historyAction?: 'reschedule' | 'cancel' | 'restore';
   task: TaskOperationTarget;
-  read: (signal: AbortSignal, resultTaskId?: string) => Promise<TaskReadback>;
+  read: (signal: AbortSignal, resultTaskId?: string, closed?: boolean) => Promise<TaskReadback>;
   canOperate: () => boolean;
   onRisk: (risk: TaskOperationRisk) => void;
   onApplied: (message: string) => void;
@@ -143,7 +149,7 @@ function useOperation(kind: Kind, props: Props, blocked: () => boolean) {
     [snapshot, setSnapshot] = useState<TaskOperationTarget | null>(() =>
       embeddedPlan ? { ...props.task } : null,
     ),
-    [due, setDue] = useState(() =>
+    [dueValue, setDue] = useState(() =>
       rescheduleOnly ? localOccurrence(props.task.dueAt).slice(0, 16) : '',
     ),
     [planFollowup, setPlanFollowup] = useState(alwaysPlan),
@@ -153,6 +159,7 @@ function useOperation(kind: Kind, props: Props, blocked: () => boolean) {
     [compared, setCompared] = useState(false),
     [comparison, setComparison] = useState<TodayTaskDto | null>(null),
     [mustCompare, setMustCompare] = useState(false),
+    [closed, setClosed] = useState<ClosedTaskInfo | 'GONE' | null>(null),
     [busy, setBusy] = useState(false),
     [pending, setPending] = useState<Attempt | null>(null),
     [saved, setSaved] = useState<Attempt | null>(null),
@@ -250,15 +257,12 @@ function useOperation(kind: Kind, props: Props, blocked: () => boolean) {
       setDenied(false);
       setCompared(true);
       setMustCompare(!current.current);
-      if (!current.current)
-        setError(
-          'Seçtiğiniz takip güncel iş listenizde bulunamadı. Başka bir takip otomatik seçilmez. Yeni kayıt gönderilmez; listeyi yenileyin.',
-        );
+      if (!current.current) setClosed('GONE');
     } catch {
       if (e === epoch.current && !c.signal.aborted) {
         setOptions(null);
         setDenied(true);
-        setError('Güncel yetkili durum okunamadı. Taslağınız korundu; yeniden karşılaştırın.');
+        setError('Güncel durum okunamadı. Yazdıklarınız duruyor; yeniden deneyin.');
       }
     } finally {
       controllers.current.delete(c);
@@ -273,7 +277,11 @@ function useOperation(kind: Kind, props: Props, blocked: () => boolean) {
     setBusy(true);
     setError('');
     try {
-      const fresh = await props.read(c.signal, attempt.resultTaskId);
+      const fresh = await props.read(
+        c.signal,
+        attempt.resultTaskId,
+        kind === 'complete' && !attempt.resultTaskId,
+      );
       if (e !== epoch.current || c.signal.aborted) return;
       if (attempt.resultTaskId) {
         if (attempt.url.endsWith('/cancel')) {
@@ -304,7 +312,7 @@ function useOperation(kind: Kind, props: Props, blocked: () => boolean) {
           throw new Error('INCONSISTENT_READBACK');
         props.onApplied(
           restored
-            ? 'Takip kuyruğuna geri alındı.'
+            ? 'Takip listesine geri alındı.'
             : rescheduled
               ? 'Takip zamanı güncellendi.'
               : 'Yeni takip planlandı.',
@@ -337,9 +345,7 @@ function useOperation(kind: Kind, props: Props, blocked: () => boolean) {
       fresh.apply();
     } catch {
       if (e === epoch.current && !c.signal.aborted)
-        setError(
-          'Kayıt kabul edildi; iş listeniz henüz güncellenemedi. Yalnız listeyi yeniden kontrol edin; kayıt tekrar gönderilmeyecek.',
-        );
+        setError('Kaydedildi; liste henüz güncellenemedi. "Listeyi yenile" ile tekrar deneyin.');
     } finally {
       controllers.current.delete(c);
       if (e === epoch.current) setBusy(false);
@@ -378,6 +384,14 @@ function useOperation(kind: Kind, props: Props, blocked: () => boolean) {
         if (r.status >= 500 || [408, 429].includes(r.status)) throw new Error('UNCERTAIN');
         setPending(null);
         setConfirm(false);
+        const closedTask =
+          r.status === 409 && result && !result.success ? result.error.closedTask : undefined;
+        if (closedTask) {
+          // Someone (or another tab) already closed this follow-up: say who and when, stop here.
+          setClosed(closedTask);
+          setError('');
+          return;
+        }
         if (r.status === 403) invalidateCsrfToken();
         if ([403, 404, 409].includes(r.status)) {
           setMustCompare(true);
@@ -386,7 +400,7 @@ function useOperation(kind: Kind, props: Props, blocked: () => boolean) {
         }
         setError(
           r.status === 409
-            ? 'Takip bilgileri değişti. Taslağınız korundu. Güncel takibi karşılaştırıp yeniden onaylayın.'
+            ? 'Bu takip az önce değişti. Yazdıklarınız duruyor; "Güncel durumu göster" ile kontrol edip yeniden kaydedin.'
             : parseAppError(r.status, result && !result.success ? result.error : undefined).message,
         );
         return;
@@ -402,7 +416,7 @@ function useOperation(kind: Kind, props: Props, blocked: () => boolean) {
     } catch {
       if (e === epoch.current && !c.signal.aborted)
         setError(
-          'Takip işleminin sonucu henüz doğrulanmadı. Aynı işlemi bu ekrandan yeniden deneyin.',
+          'Bağlantı kesildi; kaydın ulaşıp ulaşmadığı belli değil. "Yeniden dene" aynı işlemi ikinci kez yapmaz.',
         );
     } finally {
       controllers.current.delete(c);
@@ -410,7 +424,8 @@ function useOperation(kind: Kind, props: Props, blocked: () => boolean) {
       if (e === epoch.current) setBusy(false);
     }
   }
-  function submit() {
+  function submit(chosenDue?: string) {
+    const due = chosenDue ?? dueValue;
     const starting = snapshot ?? (inlineComplete ? props.task : null);
     if (
       !starting ||
@@ -424,7 +439,7 @@ function useOperation(kind: Kind, props: Props, blocked: () => boolean) {
       blocked()
     )
       return;
-    if ((kind === 'assign' || (planFollowup && !standaloneAction)) && !confirm) {
+    if (kind === 'assign' && !confirm) {
       setError('İşlemi açıkça onaylayın.');
       return;
     }
@@ -510,7 +525,7 @@ function useOperation(kind: Kind, props: Props, blocked: () => boolean) {
       );
     },
     snapshot,
-    due,
+    due: dueValue,
     planFollowup,
     setPlanFollowup(value: boolean) {
       setPlanFollowup(value);
@@ -536,6 +551,7 @@ function useOperation(kind: Kind, props: Props, blocked: () => boolean) {
     compared,
     comparison,
     mustCompare,
+    closed,
     compare,
     busy,
     pending,
@@ -558,7 +574,7 @@ function useOperation(kind: Kind, props: Props, blocked: () => boolean) {
     heading,
     trigger,
     dateField,
-    dirty: opened || (inlineComplete && planFollowup),
+    dirty: !closed && (opened || (inlineComplete && planFollowup)),
     unresolved: !!pending || !!saved || busy,
   };
 }
@@ -571,9 +587,7 @@ export function TaskOperationsSection(props: Props) {
   function blocked(kind: Kind) {
     const other = kind === 'assign' ? sibling.current.complete : sibling.current.assign;
     if (other?.dirty || other?.unresolved) {
-      setNotice(
-        'Diğer görev işleminin açık taslağını kapatın veya belirsiz sonucunu doğrulayın. İki işlem birbirinin taslağını/sürümlerini değiştirmez.',
-      );
+      setNotice('Önce açık olan diğer işlemi kaydedin veya vazgeçin.');
       return true;
     }
     return false;
@@ -601,9 +615,17 @@ export function TaskOperationsSection(props: Props) {
   const cancelOnly = props.historyAction === 'cancel';
   const restoreOnly = props.historyAction === 'restore';
   const rescheduleOnly = props.historyAction === 'reschedule';
+  const closedBy = complete.closed ?? assign.closed;
+  if (closedBy)
+    return (
+      <section aria-label="Sonraki arama" className="renewal-interactions">
+        <p role="alert">{closedTaskMessage(closedBy)}</p>
+        {props.onCompleted && <Button onClick={() => props.onCompleted?.()}>Listeye dön</Button>}
+      </section>
+    );
   return (
     <section
-      aria-label={embeddedPlan ? 'Görüşme için takip planlama' : 'Görev işlemleri'}
+      aria-label={embeddedPlan ? 'Görüşme için takip planlama' : 'Sonraki arama'}
       className="renewal-interactions"
     >
       {notice && <p role="alert">{notice}</p>}
@@ -664,7 +686,7 @@ export function TaskOperationsSection(props: Props) {
                 </p>
               )}
               {op.error && <p role="alert">{op.error}</p>}
-              {op.busy && <p role="status">Yetkili işlem sürüyor…</p>}
+              {op.busy && <p role="status">Kaydediliyor…</p>}
               {!op.opened && !inline && (
                 <Button
                   ref={op.trigger}
@@ -680,22 +702,12 @@ export function TaskOperationsSection(props: Props) {
               )}
               {op.pending && (
                 <Button disabled={op.busy} onClick={op.retry}>
-                  Aynı{' '}
-                  {restoreOnly
-                    ? 'geri alma'
-                    : cancelOnly
-                      ? 'iptal'
-                      : kind === 'complete'
-                        ? 'tamamlama'
-                        : 'atama'}{' '}
-                  isteğini yeniden dene
+                  Yeniden dene
                 </Button>
               )}
               {op.saved && (
                 <Button disabled={op.busy} onClick={op.recover}>
-                  {cancelOnly || restoreOnly
-                    ? 'Takip durumunu yeniden oku'
-                    : `Yalnız ${kind === 'complete' ? 'tamamlama' : 'atama'} kuyruğunu yeniden oku`}
+                  Listeyi yenile
                 </Button>
               )}
               {(op.opened || inline) && (
@@ -703,7 +715,7 @@ export function TaskOperationsSection(props: Props) {
                   {!props.followupOnly && (op.mustCompare || op.compared) && (
                     <p>
                       İlk kayıt: yenileme v{op.snapshot?.renewalVersion} / görev v
-                      {op.snapshot?.taskVersion}. Yeni sürümler taslağa sessizce geçirilmez.
+                      {op.snapshot?.taskVersion}. Güncel bilgiler kendiliğinden uygulanmaz.
                     </p>
                   )}
                   {(op.mustCompare || op.compared) && (
@@ -713,13 +725,12 @@ export function TaskOperationsSection(props: Props) {
                         disabled={op.busy || !!op.pending || !!op.saved}
                         onClick={() => void op.compare()}
                       >
-                        Güncel {kind === 'complete' ? 'tamamlama' : 'atama'} durumunu karşılaştır
+                        Güncel durumu göster
                       </Button>
                       {op.comparison && (
                         <p role="status">
-                          Karşılaştırılan: yenileme v{op.comparison.renewalVersion} / görev v
-                          {op.comparison.taskVersion}, takip {interactionTime(op.comparison.dueAt)}.
-                          Aşağıdaki onay bu güncel bilgilerle yeni istek içindir.
+                          Güncel takip zamanı: {interactionTime(op.comparison.dueAt)}. Kontrol edip
+                          yeniden kaydedebilirsiniz.
                         </p>
                       )}
                     </>
@@ -749,29 +760,31 @@ export function TaskOperationsSection(props: Props) {
                         {restoreOnly ? (
                           <p>
                             Takip <strong>{interactionTime(props.task.dueAt)}</strong> tarih ve
-                            saatiyle takip kuyruğuna döner.
+                            saatiyle takip listesine döner.
                           </p>
                         ) : cancelOnly ? (
-                          <p>Takip kuyruğundan kaldırılır. Yenileme açık kalır.</p>
+                          <p>Takip listesinden kaldırılır. Yenileme açık kalır.</p>
                         ) : kind === 'complete' ? (
                           <>
                             {inline && (
-                              <label className="interaction-confirm">
-                                <input
-                                  type="checkbox"
-                                  checked={op.planFollowup}
-                                  onChange={(event) => op.setPlanFollowup(event.target.checked)}
-                                />
-                                Yeni takip planla
-                              </label>
+                              <FollowupTimeChoices
+                                id="replacement-time"
+                                label="Sonraki arama"
+                                none="Yeni takip açma"
+                                fieldLabel="Yeni takip zamanı (İstanbul)"
+                                fieldRef={op.dateField}
+                                value={op.planFollowup ? op.due : ''}
+                                onChange={(value) => {
+                                  op.setPlanFollowup(!!value);
+                                  op.setDue(value);
+                                }}
+                              />
                             )}
                             {op.planFollowup && (
                               <>
                                 {(!embeddedPlan || (props.planningReasons && !rescheduleOnly)) && (
                                   <>
-                                    <label htmlFor="followup-reason">
-                                      Poliçelendirme neden bekliyor?
-                                    </label>
+                                    <label htmlFor="followup-reason">Neden tekrar arıyoruz?</label>
                                     <select
                                       id="followup-reason"
                                       value={op.followupReason}
@@ -788,19 +801,34 @@ export function TaskOperationsSection(props: Props) {
                                     </select>
                                   </>
                                 )}
-                                <label htmlFor="replacement-time">
-                                  {rescheduleOnly
-                                    ? 'Takip zamanı (İstanbul)'
-                                    : 'Yeni takip zamanı (İstanbul)'}
-                                </label>
-                                <Input
-                                  ref={op.dateField}
-                                  id="replacement-time"
-                                  type="datetime-local"
-                                  step={embeddedPlan ? 60 : 1}
-                                  value={op.due}
-                                  onChange={(event) => op.setDue(event.target.value)}
-                                />
+                                {!inline && (
+                                  <FollowupTimeChoices
+                                    id="replacement-time"
+                                    label={rescheduleOnly ? 'Yeni zaman' : 'Sonraki arama'}
+                                    fieldLabel={
+                                      rescheduleOnly
+                                        ? 'Takip zamanı (İstanbul)'
+                                        : 'Yeni takip zamanı (İstanbul)'
+                                    }
+                                    fieldRef={op.dateField}
+                                    value={op.due}
+                                    onChange={op.setDue}
+                                    onPick={
+                                      rescheduleOnly
+                                        ? (value) => {
+                                            op.setDue(value);
+                                            op.submit(value);
+                                          }
+                                        : undefined
+                                    }
+                                  />
+                                )}
+                                {rescheduleOnly && (
+                                  <small>
+                                    Hazır seçenek hemen kaydedilir. Başka bir zaman için tarihi
+                                    yazıp &ldquo;Tarihi kaydet&rdquo;e basın.
+                                  </small>
+                                )}
                               </>
                             )}
                           </>
@@ -833,17 +861,14 @@ export function TaskOperationsSection(props: Props) {
                             </select>
                           </>
                         )}
-                        {(kind === 'assign' ||
-                          (op.planFollowup && !props.planOnly && !props.historyAction)) && (
+                        {kind === 'assign' && (
                           <label className="interaction-confirm">
                             <input
                               type="checkbox"
                               checked={op.confirm}
                               onChange={(event) => op.setConfirm(event.target.checked)}
                             />
-                            {kind === 'complete'
-                              ? 'Mevcut takibi tamamlayıp yenisini planlamayı onaylıyorum'
-                              : 'Görev ve yenileme sorumlusunu değiştirmeyi onaylıyorum'}
+                            Görev ve yenileme sorumlusunu değiştirmeyi onaylıyorum
                           </label>
                         )}
                       </fieldset>
@@ -871,7 +896,7 @@ export function TaskOperationsSection(props: Props) {
                         disabled={op.busy || !!op.pending || !!op.saved}
                         onClick={op.close}
                       >
-                        {kind === 'complete' ? 'Plan taslağını kapat' : 'Atama taslağını kapat'}
+                        Vazgeç
                       </Button>
                     )}
                 </>

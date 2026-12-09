@@ -37,7 +37,7 @@
   align-items: center;
   max-width: 100%;
   border-radius: 0.45rem;
-  font-size: 0.78rem;
+  font-size: 0.8125rem;
   line-height: 1.5;
   padding: 0.25rem 0.55rem;
   background: var(--surface-subtle);
@@ -96,7 +96,7 @@
   display: block;
   margin-top: 0.3rem;
   color: var(--muted-foreground);
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
   font-weight: 400;
   line-height: 1.5;
 }
@@ -130,7 +130,7 @@
   font-weight: 550;
 }
 .workspace-pinned {
-  font-size: 0.7rem;
+  font-size: 0.8125rem;
   padding: 0.25rem 0.45rem;
   color: #735316;
   background: #fff8e8;
@@ -140,7 +140,7 @@
 .workspace-pinned-help {
   margin: 0 0 0.75rem;
   color: var(--muted-foreground);
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
 }
 .workspace-help {
   margin-block: 0.8rem;
@@ -193,7 +193,7 @@
   font-variant-numeric: tabular-nums;
 }
 .quote-current-price span {
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
   font-weight: 400;
   color: var(--muted-foreground);
 }
@@ -245,7 +245,7 @@
     gap: 0.5rem;
   }
   .workspace-section-description {
-    font-size: 0.78rem;
+    font-size: 0.8125rem;
   }
   .workspace-section-indicator {
     flex-wrap: wrap;
@@ -324,7 +324,7 @@
 .today-task-row time,
 .today-task-row small {
   color: var(--muted-foreground);
-  font-size: 0.78rem;
+  font-size: 0.8125rem;
 }
 .today-task-row[aria-pressed='true'] {
   border-color: var(--primary);
@@ -342,7 +342,7 @@
 }
 .today-task-facts dt {
   color: var(--muted-foreground);
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
 }
 .today-task-facts dd {
   margin: 0.25rem 0 0;

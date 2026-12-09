@@ -486,6 +486,9 @@ export function QuoteSentOperation(props: Props) {
               </option>
             ))}
           </select>
+          <Button variant="outline" disabled={locked} onClick={closeEditor}>
+            Vazgeç
+          </Button>
         </>
       )}
       {target && (

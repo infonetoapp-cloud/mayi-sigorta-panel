@@ -450,7 +450,7 @@ export function PolicyLifecycleSection({
           <div className="policy-lifecycle-summary">
             <p>Sonuç doğrulanana kadar bilgiler korunuyor. Yeni bir işlem başlatmayın.</p>
             <Button disabled={busy} onClick={() => void execute(attempt)}>
-              {attempt.result ? 'Kayıtlı sonucu doğrula' : 'Aynı işlemi tekrar kontrol et'}
+              {attempt.result ? 'Kaydı kontrol et' : 'Tekrar dene'}
             </Button>
           </div>
         )}

@@ -128,7 +128,7 @@ function WriteNotice({ state }: { state: ReturnType<typeof useWrite> }) {
         <div className="policy-lifecycle-summary">
           <p>Sonuç doğrulanana kadar bilgiler korunuyor.</p>
           <Button disabled={state.busy} onClick={state.retry}>
-            {state.pending.result ? 'Kayıtlı sonucu doğrula' : 'Aynı işlemi tekrar kontrol et'}
+            {state.pending.result ? 'Kaydı kontrol et' : 'Tekrar dene'}
           </Button>
         </div>
       )}

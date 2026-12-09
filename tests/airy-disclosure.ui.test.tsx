@@ -76,41 +76,34 @@ it('starts with a compact workspace and never collapses a real communication dra
   expect(screen.queryByRole('button', { name: 'Teklif geçmişini aç' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Takibi tamamla' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Yenilenmedi olarak sonuçlandır' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Teklifler' }));
-  expect(screen.getByRole('button', { name: 'İletişim' }).getAttribute('aria-pressed')).toBe(
+  // Three sections; offer amounts are part of "Görüşme sonrası".
+  expect(screen.queryByRole('button', { name: 'Teklifler' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Sonuç' }));
+  expect(screen.getByRole('button', { name: 'Görüşme sonrası' }).getAttribute('aria-pressed')).toBe(
     'false',
   );
-  expect(screen.getByRole('button', { name: 'Teklifler' }).getAttribute('aria-pressed')).toBe(
-    'true',
-  );
-  fireEvent.click(screen.getByRole('button', { name: 'İletişim' }));
-  expect(screen.getByRole('button', { name: 'Teklifler' }).getAttribute('aria-pressed')).toBe(
-    'false',
-  );
-  fireEvent.click(await screen.findByRole('button', { name: 'İletişim kaydı ekle' }));
-  fireEvent.change(screen.getByLabelText('Görüşme sonucu'), { target: { value: 'NOTE' } });
-  fireEvent.change(screen.getByLabelText('İç not'), { target: { value: 'Kaybolmayan taslak' } });
-  const disclosure = screen.getByRole('button', { name: 'İletişim' });
+  fireEvent.click(screen.getByRole('button', { name: 'Görüşme sonrası' }));
+  expect(screen.getByRole('button', { name: 'Sonuç' }).getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(await screen.findByRole('radio', { name: 'Yalnız not' }));
+  fireEvent.change(screen.getByLabelText('Not'), { target: { value: 'Kaybolmayan taslak' } });
+  const disclosure = screen.getByRole('button', { name: 'Görüşme sonrası' });
   fireEvent.click(disclosure);
   expect(disclosure.getAttribute('aria-pressed')).toBe('true');
-  expect((screen.getByLabelText('İç not') as HTMLTextAreaElement).value).toBe('Kaybolmayan taslak');
-  fireEvent.click(screen.getByRole('button', { name: 'Görev işlemleri' }));
+  expect((screen.getByLabelText('Not') as HTMLTextAreaElement).value).toBe('Kaybolmayan taslak');
+  fireEvent.click(screen.getByRole('button', { name: 'Sonraki arama' }));
   expect(screen.getByRole('toolbar', { name: 'İşlem seçimi' })).toBe(toolbar);
   expect(toolbar.closest('nav')?.nextElementSibling).toBe(panels);
   expect(screen.getByText('Müşteri ve poliçe ayrıntıları', { selector: 'summary' })).toBe(summary);
   const draftLabel = disclosure.getAttribute('aria-describedby');
-  expect(document.getElementById(draftLabel!)?.textContent).toBe('Taslak korunuyor');
-  expect(screen.queryByRole('textbox', { name: 'İç not' })).toBeNull();
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Yeni takip planla' }));
+  expect(document.getElementById(draftLabel!)?.textContent).toBe('Kaydedilmemiş bilgi var');
+  expect(screen.queryByRole('textbox', { name: 'Not' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /Yarın/ }));
   fireEvent.change(screen.getByLabelText('Yeni takip zamanı (İstanbul)'), {
     target: { value: '2099-01-01T11:15' },
   });
-  fireEvent.click(
-    screen.getByLabelText('Mevcut takibi tamamlayıp yenisini planlamayı onaylıyorum'),
-  );
   fireEvent.click(screen.getByRole('button', { name: 'Takibi tamamla ve planla' }));
   expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
-  expect((screen.getByLabelText('İç not') as HTMLTextAreaElement).value).toBe('Kaybolmayan taslak');
+  expect((screen.getByLabelText('Not') as HTMLTextAreaElement).value).toBe('Kaybolmayan taslak');
 });
 it('keeps children mounted and field values intact across clean disclosure changes', () => {
   const mounted = vi.fn(),
