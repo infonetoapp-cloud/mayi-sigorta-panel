@@ -36,13 +36,18 @@ async function post(url: string, body: unknown, key = crypto.randomUUID(), cooki
 it('merges stored premiums, amendments, notes and all price revisions in one authorized timeline', async () => {
   await f.policy('history-policy', customer);
   await f.policy('history-health', customer, 'health');
-  await f.db
-    .prepare(
+  // The timeline orders by time, then kind, then id. Rows written back to back can share a
+  // millisecond, so give the policy and its amendment distinct past times.
+  await f.db.batch([
+    f.db.prepare(
+      "UPDATE policies SET created_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-2 minutes') WHERE id IN ('history-policy','history-health')",
+    ),
+    f.db.prepare(
       `INSERT INTO policy_amendments
-    (id,agency_id,policy_id,external_reference,effective_date,description,premium_difference_minor,currency)
-    VALUES('history-amendment','agency-auth-test','history-policy','ZEYIL-H','2026-10-17','Araç bilgisi güncellendi.',-1250,'TRY')`,
-    )
-    .run();
+    (id,agency_id,policy_id,external_reference,effective_date,description,premium_difference_minor,currency,created_at)
+    VALUES('history-amendment','agency-auth-test','history-policy','ZEYIL-H','2026-10-17','Araç bilgisi güncellendi.',-1250,'TRY',strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 minute'))`,
+    ),
+  ]);
   const note = await post(`/api/customers/${customer}/notes`, {
     content: 'Saat 16.00 sonrası aranabilir.',
   });
