@@ -85,3 +85,49 @@
 .followup-queue-row-action svg {
   flex: none;
 }
+.followup-queue-selectable {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  padding-inline-start: var(--space-3);
+}
+.followup-queue-selectable > input,
+.followup-bulk-all input {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  accent-color: var(--primary);
+}
+.followup-bulk-bar {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  font-size: var(--text-small);
+}
+.followup-bulk-all {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: var(--target-touch);
+}
+.followup-bulk-bar select {
+  min-block-size: 2.375rem;
+  max-inline-size: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--background);
+  color: var(--foreground);
+  padding-inline: var(--space-2);
+}
+.followup-bulk-bar [role='alert'] {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--danger);
+}

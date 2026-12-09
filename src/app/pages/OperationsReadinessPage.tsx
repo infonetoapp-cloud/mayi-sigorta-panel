@@ -4,6 +4,7 @@ import {
   ChevronDown,
   Database,
   Files,
+  Gauge,
   HardDrive,
   RefreshCw,
 } from 'lucide-react';
@@ -30,6 +31,20 @@ const responseSchema = z.object({
     documentWorkerEnabled: z.boolean(),
     documentScheduleEnabled: z.boolean(),
     documentLastSuccessAt: z.iso.datetime().nullable(),
+    writeBudget: z
+      .discriminatedUnion('status', [
+        z.object({
+          status: z.enum(['OK', 'LOW', 'EXHAUSTED']),
+          used: z.number().int().nonnegative(),
+          cap: z.number().int().positive(),
+          remaining: z.number().int().nonnegative(),
+          renewalGeneration: z.number().int().nonnegative(),
+          import: z.number().int().nonnegative(),
+          resetsAt: z.iso.datetime(),
+        }),
+        z.object({ status: z.literal('UNKNOWN') }),
+      ])
+      .optional(),
     checkedAt: z.iso.datetime(),
   }),
 });
@@ -41,7 +56,44 @@ const dateTime = new Intl.DateTimeFormat('tr-TR', {
   timeStyle: 'short',
 });
 const localDate = new Intl.DateTimeFormat('tr-TR', { timeZone: 'UTC', dateStyle: 'medium' });
+const count = new Intl.NumberFormat('tr-TR');
+const clock = new Intl.DateTimeFormat('tr-TR', {
+  timeZone: 'Europe/Istanbul',
+  timeStyle: 'short',
+});
 const istanbulDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' });
+
+function writeBudgetCheck(budget: NonNullable<Status['writeBudget']>) {
+  if (budget.status === 'UNKNOWN')
+    return {
+      title: 'Arka plan yazma bütçesi',
+      icon: Gauge,
+      tone: 'waiting' as const,
+      label: 'Doğrulanamadı',
+      detail: 'Bugünkü kullanım okunamadı.',
+    };
+  const resets = clock.format(new Date(budget.resetsAt));
+  return {
+    title: 'Arka plan yazma bütçesi',
+    icon: Gauge,
+    tone: budget.status === 'OK' ? ('success' as const) : ('info' as const),
+    label: { OK: 'Yeterli', LOW: 'Azalıyor', EXHAUSTED: 'Bugünlük doldu' }[budget.status],
+    detail: (
+      <>
+        <span className="block">
+          Bugün {count.format(budget.used)} / {count.format(budget.cap)} yazım kullanıldı (yenileme{' '}
+          {count.format(budget.renewalGeneration)}, içe aktarma {count.format(budget.import)}).
+        </span>
+        <span className="block">
+          {budget.status === 'EXHAUSTED'
+            ? `Kalan yenileme ve içe aktarma işleri ${resets}'te devam eder.`
+            : `Bütçe her gün ${resets}'te yenilenir.`}{' '}
+          Çalışanların işlemleri bu bütçeden etkilenmez.
+        </span>
+      </>
+    ),
+  };
+}
 
 function ReadinessReport({ data }: { data: Status }) {
   const database = data.database === 'OK' && data.schema === 'OK';
@@ -170,6 +222,7 @@ function ReadinessReport({ data }: { data: Status }) {
         'Son tamamlanan taramanın tarihi alınamadı.'
       ),
     },
+    ...(data.writeBudget ? [writeBudgetCheck(data.writeBudget)] : []),
     {
       title: 'Belge işleri',
       icon: Files,

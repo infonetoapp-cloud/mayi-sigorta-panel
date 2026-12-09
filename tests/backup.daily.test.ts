@@ -2,7 +2,7 @@
 import { expect, it, vi } from 'vitest';
 import { readCapacity } from '../src/server/d1-backup/capacity';
 import { generationPrefix } from '../src/server/d1-backup/core';
-import { BACKUP_CRONS, scheduledBackup } from '../src/server/d1-backup/scheduler';
+import { BACKUP_CRON, scheduledBackup } from '../src/server/d1-backup/scheduler';
 
 const midnight = Date.parse('2026-11-24T21:00:00Z');
 const id = 'd1-backup-daily-2026-11-25';
@@ -28,12 +28,7 @@ function night(status: string) {
     completed,
     recovery,
     tick: (stage: 0 | 1 | 2, delayMs = 0) =>
-      scheduledBackup(
-        midnight + stage * 3600000 + delayMs,
-        BACKUP_CRONS[stage],
-        { get, create },
-        recovery,
-      ),
+      scheduledBackup(midnight + stage * 3600000 + delayMs, BACKUP_CRON, { get, create }, recovery),
   };
 }
 
@@ -49,7 +44,10 @@ it('uses the canonical slot when Cloudflare supplies a timestamp seconds after t
   await expect(f.tick(1, 17_971)).resolves.toEqual({ id, outcome: 'COMPLETE', sqlPrefix: prefix });
   await expect(f.tick(2, 48_912)).resolves.toEqual({ id, outcome: 'COMPLETE', sqlPrefix: prefix });
   expect([...f.started]).toEqual([id]);
-  await expect(f.tick(0, 3_600_000)).rejects.toThrow('cron-create');
+  // Tek ifadede aşamayı saat belirler: 22:00 damgası yeniden deneme aşamasıdır; pencere dışı saat reddedilir.
+  await expect(f.tick(0, 3_600_000)).resolves.toMatchObject({ id, outcome: 'COMPLETE' });
+  await expect(f.tick(0, -3_600_000)).rejects.toThrow('cron-create');
+  await expect(f.tick(2, 3_600_000)).rejects.toThrow('cron-create');
 });
 
 it('uses the Istanbul date and preserves one successful daily backup even if the workflow errored after publication', async () => {

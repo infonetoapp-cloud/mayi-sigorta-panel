@@ -1,13 +1,12 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from 'cloudflare:workers';
 import { runBackup, type BackupEnv } from './core';
 import { BackupFailure, safeFailure } from './provider';
-import { BACKUP_CRONS, scheduledBackup } from './scheduler';
+import { BACKUP_STAGES, backupStage, scheduledBackup } from './scheduler';
 import { readCapacity } from './capacity';
 import { validateBackupEvidence } from '../backup-monitor/evidence';
 import { GZIP_SQL_FILE } from './format';
 import { openBackupTrace, traceError, withinTraceDeadline } from './trace';
 
-const cronOperations = ['primary', 'retry', 'check'] as const;
 const istanbulOffset = 3 * 60 * 60 * 1_000;
 const workflowStatuses = new Set([
   'queued',
@@ -31,8 +30,9 @@ async function readWorkflowStatus(workflow: Workflow, id: string) {
 }
 
 function cronTrace(controller: ScheduledController, recovery: R2Bucket) {
-  const operation = cronOperations[BACKUP_CRONS.findIndex((cron) => cron === controller.cron)];
-  if (!operation) return;
+  const stage = backupStage(controller.cron, controller.scheduledTime);
+  if (stage === -1) return;
+  const operation = BACKUP_STAGES[stage];
   const eventTime = new Date(controller.scheduledTime);
   const scheduledAt = Number.isFinite(eventTime.getTime()) ? eventTime.toISOString() : null;
   const date = new Date((scheduledAt ? eventTime.getTime() : Date.now()) + istanbulOffset)
@@ -130,7 +130,7 @@ export class D1BackupWorkflow extends WorkflowEntrypoint<BackupEnv> {
 // No fetch handler. No route/workers.dev/previews; only private Workflow management and schedule.
 export default {
   async scheduled(controller: ScheduledController, env: BackupEnv & { BACKUP_WORKFLOW: Workflow }) {
-    const check = controller.cron === '0 23 * * *';
+    const check = backupStage(controller.cron, controller.scheduledTime) === 2;
     let size: number | null = null;
     let phase = check ? 'find-completion-marker' : 'schedule-workflow';
     const trace = cronTrace(controller, env.RECOVERY);

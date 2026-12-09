@@ -1,9 +1,10 @@
 import { ArrowRight, PanelRightOpen, Search } from 'lucide-react';
-import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { CustomerEditDialog } from '../../components/CustomerEditDialog';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
+import { BulkAssignBar } from './BulkAssignBar';
 import { useTaskQueue } from './use-task-queue';
 import { useWorkNavigation, workUrl } from './work-navigation';
 import { workActionHref, workActionLabel, WorkStatus } from './work-presentation';
@@ -24,10 +25,21 @@ function FollowupQueue({ owner }: { owner: boolean }) {
     },
   );
   const [search, setSearch] = useState(bookmark?.queueSearch ?? '');
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const [bulkMessage, setBulkMessage] = useState<string | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const restored = useRef(false);
   const items = queue.view === 'UNASSIGNED' ? queue.data?.unassignedItems : queue.data?.items;
   const hasMore = queue.view === 'UNASSIGNED' ? queue.data?.unassignedHasMore : queue.data?.hasMore;
+  // Toplu atama yalnız sahip için ve atama gerektiren görünümlerde; genel işler kapsam dışı.
+  const bulk =
+    !!queue.data?.canAssign && (queue.view === 'UNASSIGNED' || queue.view === 'REASSIGNMENT');
+  const assignable = useMemo(
+    () => (bulk ? (items ?? []).filter((task) => task.kind !== 'GENERAL') : []),
+    [bulk, items],
+  );
+  const selected = assignable.filter((task) => picked.has(task.taskId));
+  useEffect(() => setPicked(new Set()), [queue.view, queue.searchTerm]);
   const previousKey: unknown = location.state?.listPositionKey;
   const message: unknown = location.state?.followupQueueMessage;
   const origin = {
@@ -89,6 +101,7 @@ function FollowupQueue({ owner }: { owner: boolean }) {
   return (
     <div className="followup-queue-panel" ref={panel}>
       {typeof message === 'string' && <p role="status">{message}</p>}
+      {bulkMessage && <p role="status">{bulkMessage}</p>}
       <form role="search" aria-label="Takip araması" onSubmit={searchQueue}>
         <Input
           type="search"
@@ -139,6 +152,21 @@ function FollowupQueue({ owner }: { owner: boolean }) {
         </div>
       )}
       {!queue.loading && !queue.failure && items?.length === 0 && <p>Açık takip bulunamadı.</p>}
+      {bulk && assignable.length > 0 && (
+        <BulkAssignBar
+          selected={selected}
+          loaded={assignable.length}
+          onSelectAll={(all) =>
+            setPicked(all ? new Set(assignable.map((task) => task.taskId)) : new Set())
+          }
+          onClear={() => setPicked(new Set())}
+          onDone={(text) => {
+            setPicked(new Set());
+            setBulkMessage(text);
+            queue.refresh();
+          }}
+        />
+      )}
       {!!items?.length && (
         <ul className="followup-queue-rows" role="list">
           {items.map((task) => {
@@ -149,7 +177,25 @@ function FollowupQueue({ owner }: { owner: boolean }) {
                 : null;
             const assignRenewal = queue.data?.canAssign && assignment && task.kind !== 'GENERAL';
             return (
-              <li key={task.taskId}>
+              <li
+                key={task.taskId}
+                className={
+                  bulk && task.kind !== 'GENERAL' ? 'followup-queue-selectable' : undefined
+                }
+              >
+                {bulk && task.kind !== 'GENERAL' && (
+                  <input
+                    type="checkbox"
+                    aria-label={`${task.customerDisplayName} takibini seç`}
+                    checked={picked.has(task.taskId)}
+                    onChange={(event) => {
+                      const next = new Set(picked);
+                      if (event.target.checked) next.add(task.taskId);
+                      else next.delete(task.taskId);
+                      setPicked(next);
+                    }}
+                  />
+                )}
                 <Link
                   className="followup-queue-row"
                   data-followup-task={task.taskId}

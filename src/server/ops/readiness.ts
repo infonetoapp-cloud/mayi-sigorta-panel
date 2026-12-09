@@ -7,6 +7,8 @@ import { SessionVerificationError } from '../auth/errors';
 import { createLocalSessionVerifier, parseLocalSessionConfig } from '../auth/session';
 import { dailyBackupReadiness, type Decision } from '../backup-monitor/evidence';
 import { readPublishedBackupObservation } from '../backup-monitor/status-reader';
+import { RENEWAL_GENERATION_TOUR_RESERVE } from '../renewals/generation';
+import { readWriteBudget } from '../write-budget';
 
 const expectedMigrations = journal.entries.map(({ tag }) => `${tag}.sql`);
 export const OPS_READINESS_PATH = '/api/ops/readiness';
@@ -119,9 +121,28 @@ export function registerOpsReadiness(app: Hono<{ Bindings: Env }>, deps: AppDepe
       probe(async () =>
         documentWorkerEnabled || documentScheduleEnabled ? readDocumentWork(db, agencyId) : null,
       ),
+      probe(() => readWriteBudget(db, new Date())),
     ] as const);
     const now = Date.now();
-    const [dbRead, schemaRead, renewalRead, backupRead, documentRead] = reads;
+    const [dbRead, schemaRead, renewalRead, backupRead, documentRead, budgetRead] = reads;
+    // Y4: Arka plan bütçesi hazır olma kararına girmez; dolması yalnız işin ertesi güne kaymasıdır.
+    const budget = budgetRead.status === 'fulfilled' ? budgetRead.value : null;
+    const writeBudget = budget
+      ? {
+          status:
+            budget.remaining < RENEWAL_GENERATION_TOUR_RESERVE
+              ? ('EXHAUSTED' as const)
+              : budget.remaining < budget.cap / 10
+                ? ('LOW' as const)
+                : ('OK' as const),
+          used: budget.used,
+          cap: budget.cap,
+          remaining: budget.remaining,
+          renewalGeneration: budget.bySource.RENEWAL_GENERATION,
+          import: budget.bySource.IMPORT,
+          resetsAt: budget.resetsAt,
+        }
+      : { status: 'UNKNOWN' as const };
     const database = dbRead.status === 'fulfilled' && dbRead.value === 1 ? 'OK' : 'UNKNOWN';
     const schema =
       schemaRead.status === 'rejected'
@@ -191,6 +212,7 @@ export function registerOpsReadiness(app: Hono<{ Bindings: Env }>, deps: AppDepe
           documentWorkerEnabled,
           documentScheduleEnabled,
           documentLastSuccessAt: documentWork?.latest ?? null,
+          writeBudget,
           checkedAt: new Date(now).toISOString(),
         },
       },

@@ -1,8 +1,22 @@
 import { generationPrefix, type BackupEnv } from './core';
 import { safeFailure } from './provider';
 
-export const BACKUP_CRONS = ['0 21 * * *', '0 22 * * *', '0 23 * * *'] as const;
+/**
+ * O5: Tek cron ifadesi üç aşamayı (21:00 birincil, 22:00 yeniden deneme, 23:00 UTC denetim) taşır.
+ * Cloudflare Free hesap başına 5 cron tetikleyicisi verir; üç ayrı ifade yerine bir ifade iki yuva boşaltır.
+ * Aşama, ifadeden değil zamanlanmış saatten (UTC) çıkarılır.
+ */
+export const BACKUP_CRON = '0 21-23 * * *';
+export const BACKUP_CRONS = [BACKUP_CRON] as const;
+export const BACKUP_STAGES = ['primary', 'retry', 'check'] as const;
 const hour = 3600000;
+
+/** Zamanlanmış çağrının aşaması (0 birincil, 1 yeniden deneme, 2 denetim); tanınmayan çağrıda -1. */
+export function backupStage(cron: string | undefined, scheduledTime: number): -1 | 0 | 1 | 2 {
+  if (cron !== BACKUP_CRON || !Number.isSafeInteger(scheduledTime) || scheduledTime < 0) return -1;
+  const stage = new Date(scheduledTime).getUTCHours() - 21;
+  return stage === 0 || stage === 1 || stage === 2 ? stage : -1;
+}
 type Instance = { id: string; status(): Promise<{ status: string }> };
 export interface WorkflowCreator {
   create(options: { id: string; params: { scheduledAt: string } }): Promise<Instance>;
@@ -30,14 +44,8 @@ export async function scheduledBackup(
   binding: WorkflowCreator,
   recovery: Pick<BackupEnv['RECOVERY'], 'head'>,
 ) {
-  const stage = BACKUP_CRONS.findIndex((entry) => entry === cron);
-  if (
-    stage < 0 ||
-    !Number.isSafeInteger(scheduledTime) ||
-    scheduledTime < 0 ||
-    new Date(scheduledTime).getUTCHours() !== 21 + stage
-  )
-    throw safeFailure('cron-create', 'local-failure');
+  const stage = backupStage(cron, scheduledTime);
+  if (stage < 0) throw safeFailure('cron-create', 'local-failure');
   // Cloudflare can supply a timestamp after the hour. Keep one key for the scheduled slot.
   const slotTime = scheduledTime - (scheduledTime % hour);
   const primarySlot = slotTime - stage * hour;

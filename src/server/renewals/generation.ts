@@ -1,8 +1,20 @@
 import { z } from 'zod';
+import {
+  BACKGROUND_DAILY_WRITE_CAP,
+  meterWrites,
+  readWriteBudget,
+  recordWrites,
+} from '../write-budget';
 
 // Four original nine-statement writes leave room below the Free 50-query ceiling.
 export const RENEWAL_GENERATION_BATCH_SIZE = 4;
 export const RENEWAL_CONTINUATION_CRON = '* * * * *';
+/**
+ * Y4: Bir zamanlanmış turun bütçeden ayırdığı üst tahmin (satır + indeks yazımları). Kalan arka plan
+ * bütçesi bunun altındaysa tur başlamaz ve iş ertesi UTC gününe devreder. Gerçek kullanım tur sonunda
+ * `meta.rows_written` ile deftere yazılır; tahmin yalnız başlama kararında kullanılır.
+ */
+export const RENEWAL_GENERATION_TOUR_RESERVE = RENEWAL_GENERATION_BATCH_SIZE * 80 + 40;
 
 type GenerationAgencyRow = {
   status: 'PROVISIONING' | 'ACTIVE';
@@ -835,9 +847,50 @@ async function getContinuationSchedule(db: D1Database, now: Date): Promise<strin
   );
 }
 
+export interface ScheduledRenewalGenerationResult {
+  agenciesProcessed: number;
+  createdCount: number;
+  existingCount: number;
+  /** Günlük arka plan yazma bütçesi yetmediği için tur başlamadı. */
+  deferredForBudget: boolean;
+  /** Bu turda D1'in bildirdiği satır yazımı (deftere işlenen). */
+  rowsWritten: number;
+}
+
 export async function runScheduledRenewalGeneration(
   db: D1Database,
   continuationOnly = false,
+  options: { readonly dailyCap?: number } = {},
+): Promise<ScheduledRenewalGenerationResult> {
+  // Y4: Kullanıcı payını korumak için arka plan bütçesi önce kontrol edilir; sıra işareti de yazılmaz.
+  const budgetAt = new Date();
+  const budget = await readWriteBudget(
+    db,
+    budgetAt,
+    options.dailyCap ?? BACKGROUND_DAILY_WRITE_CAP,
+  );
+  if (budget.remaining < RENEWAL_GENERATION_TOUR_RESERVE)
+    return {
+      agenciesProcessed: 0,
+      createdCount: 0,
+      existingCount: 0,
+      deferredForBudget: true,
+      rowsWritten: 0,
+    };
+  const meter = meterWrites(db);
+  try {
+    const result = await runScheduledTour(meter.db, continuationOnly);
+    return { ...result, deferredForBudget: false, rowsWritten: meter.rowsWritten() };
+  } finally {
+    // Boş turda (sırası gelen acente yok) defter yazımı da yapılmaz.
+    if (meter.rowsWritten() > 0)
+      await recordWrites(db, 'RENEWAL_GENERATION', meter.rowsWritten(), budgetAt);
+  }
+}
+
+async function runScheduledTour(
+  db: D1Database,
+  continuationOnly: boolean,
 ): Promise<{ agenciesProcessed: number; createdCount: number; existingCount: number }> {
   // One agency per invocation shares the same conservative statement budget.
   // A durable round-robin turn is independent of progress and wall-clock time:

@@ -4,6 +4,7 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { generationPrefix, runBackup } from '../src/server/d1-backup/core';
 import { safeFailure } from '../src/server/d1-backup/provider';
 import worker, { D1BackupWorkflow } from '../src/server/d1-backup/worker';
+import { BACKUP_CRON } from '../src/server/d1-backup/scheduler';
 
 vi.mock('cloudflare:workers', () => ({ WorkflowEntrypoint: class {} }));
 vi.mock(import('../src/server/d1-backup/core'), async (original) => ({
@@ -58,7 +59,8 @@ function env(bucket = recovery) {
 
 function cron(day: string, hour: 21 | 22 | 23) {
   return {
-    cron: `0 ${hour} * * *`,
+    // O5: tek ifade; aşamayı zamanlanmış saat belirler.
+    cron: BACKUP_CRON,
     scheduledTime: Date.parse(`${day}T${hour}:00:12Z`),
   } as ScheduledController;
 }

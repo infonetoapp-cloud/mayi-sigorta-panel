@@ -65,6 +65,12 @@ function listUrl(filter: CustomerListFilters, cursor?: string | null) {
   return `/api/customers?${params}`;
 }
 
+/** Y3: Sunucu en az 2 karakterlik bir kelime ister; daha kısa yazı listeyi süzmez ve istek göndermez. */
+function searchable(value: string) {
+  const trimmed = value.trim();
+  return /[\p{L}\p{N}]{2}/u.test(trimmed) ? trimmed : '';
+}
+
 export default function CustomerListPage() {
   const memory = useCustomerListContext();
   const route = useLocation();
@@ -89,7 +95,7 @@ export default function CustomerListPage() {
   const identityTrigger = useRef<HTMLButtonElement>(null);
   const requested = useMemo(
     () => ({
-      search: search.trim(),
+      search: searchable(search),
       type,
       reference: reference.trim(),
       referenceMembershipId,
@@ -196,9 +202,17 @@ export default function CustomerListPage() {
                   placeholder="Ad, unvan, telefon"
                   maxLength={200}
                   value={search}
+                  aria-describedby={
+                    search.trim() && !searchable(search) ? 'customer-search-hint' : undefined
+                  }
                   onChange={(event) => setSearch(event.target.value)}
                 />
               </div>
+              {search.trim() && !searchable(search) && (
+                <p id="customer-search-hint" className="customer-search-hint">
+                  Aramak için en az 2 harf veya rakam yazın.
+                </p>
+              )}
             </div>
             <div className="customer-list-filter-row">
               <details className="customer-list-filters directory-filter" ref={advanced}>

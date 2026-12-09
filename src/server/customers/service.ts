@@ -987,14 +987,25 @@ export async function listCustomers(
     }
   }
 
+  // Y3: Arama, indeksli belirteç tablosundan aday kimlikleri sürer (CROSS JOIN sırası sabitler);
+  // müşteri satırları yalnız eşleşenler için okunur.
   const term = typeof query.search === 'string' ? query.search.trim() : '';
+  let from = 'customers';
+  const fromParams: unknown[] = [];
   if (term) {
     if (term.length > 200)
       throw new ValidationError('Müşteri araması en fazla 200 karakter olabilir.');
-    conditions.push(
-      `(instr(${turkishNameSql('display_name')}, ?) > 0 OR instr(lower(display_name), lower(?)) > 0 OR instr(lower(email), lower(?)) > 0 OR instr(lower(phone), lower(?)) > 0)`,
-    );
-    params.push(turkishNameTerm(term), term, term, term);
+    let tokens: string[];
+    try {
+      tokens = customerSearchTokens(term);
+    } catch (error) {
+      if (error instanceof CustomerSearchTermError)
+        throw new ValidationError('Müşteri araması en az 2 karakter olmalıdır.');
+      throw error;
+    }
+    const match = customerIdsMatchingSql(agencyId, tokens);
+    from = `(${match.sql}) AS search_match CROSS JOIN customers ON customers.id = search_match.customer_id`;
+    fromParams.push(...match.params);
   }
 
   // Kararlı imleç (Strict cursor decode & sort/order match)
@@ -1007,7 +1018,7 @@ export async function listCustomers(
 
   const orderDir = order.toUpperCase();
   const sql = `
-    SELECT * FROM customers
+    SELECT customers.* FROM ${from}
     WHERE ${conditions.join(' AND ')}
     ORDER BY ${sortCol} ${orderDir}, id ${orderDir}
     LIMIT ?
@@ -1016,7 +1027,7 @@ export async function listCustomers(
 
   const queryResult = await db
     .prepare(sql)
-    .bind(...params)
+    .bind(...fromParams, ...params)
     .all<RawCustomerRow>();
   const rows = queryResult.results || [];
 
@@ -2414,4 +2425,8 @@ export async function listExternalReferences(
     createdAt: r.created_at,
   }));
 }
-import { turkishNameSql, turkishNameTerm } from '../db/turkish-search';
+import {
+  customerIdsMatchingSql,
+  customerSearchTokens,
+  CustomerSearchTermError,
+} from './search-terms';

@@ -225,3 +225,37 @@ it('returns a generic service-unavailable response when the session database is 
     error: { code: 'SERVICE_UNAVAILABLE' },
   });
 });
+it('Y4: günlük arka plan yazma bütçesini kaynak bazında bildirir; dolması hazır olmayı bozmaz', async () => {
+  const day = new Date().toISOString().slice(0, 10);
+  await fixture.db
+    .prepare(
+      `INSERT INTO daily_write_budget(utc_day,source,rows_written,updated_at)
+       VALUES (?,'RENEWAL_GENERATION',30000,?),(?,'IMPORT',12000,?)`,
+    )
+    .bind(day, `${day}T01:00:00.000Z`, day, `${day}T01:00:00.000Z`)
+    .run();
+  const ok = (await (await request(owner, 60_000)).json()) as {
+    data: { writeBudget: Record<string, unknown> };
+  };
+  expect(ok.data.writeBudget).toMatchObject({
+    status: 'OK',
+    used: 42_000,
+    cap: 50_000,
+    remaining: 8_000,
+    renewalGeneration: 30_000,
+    import: 12_000,
+  });
+  await fixture.db
+    .prepare(
+      `UPDATE daily_write_budget SET rows_written=rows_written+7900 WHERE utc_day=? AND source='IMPORT'`,
+    )
+    .bind(day)
+    .run();
+  const exhausted = await request(owner, 60_000);
+  const body = (await exhausted.json()) as {
+    success: boolean;
+    data: { writeBudget: Record<string, unknown> };
+  };
+  expect(body.data.writeBudget).toMatchObject({ status: 'EXHAUSTED', remaining: 100 });
+  await fixture.db.prepare('DELETE FROM daily_write_budget WHERE utc_day=?').bind(day).run();
+});

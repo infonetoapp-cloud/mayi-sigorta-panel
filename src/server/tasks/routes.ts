@@ -30,6 +30,7 @@ import {
 } from './errors';
 import { todayTasksQuerySchema } from './validation';
 import { readTaskStatistics } from './statistics';
+import { bulkAssignRenewalTasks } from './bulk-assign';
 
 type TaskRouteEnv = { Bindings: Env };
 
@@ -270,6 +271,79 @@ export function registerTaskRoutes(
       if (error instanceof TaskValidationError) {
         return fail(c, 503, 'SERVICE_UNAVAILABLE', 'Hizmet şu anda kullanılamıyor.');
       }
+      return fail(c, 500, 'INTERNAL_ERROR', 'Beklenmeyen hata.');
+    }
+  });
+
+  // O4: sahibin seçtiği takipleri tek işlemle bir çalışana ataması.
+  app.post(`${API_PREFIX}/tasks/bulk-assign`, async (c) => {
+    const authenticated = await authenticateAndResolve(c);
+    if ('error' in authenticated) return authenticated.error;
+    let csrfSecret: string;
+    try {
+      csrfSecret = parseCsrfConfig(c.env).CSRF_SECRET;
+    } catch {
+      return fail(c, 503, 'SERVICE_UNAVAILABLE', 'Hizmet şu anda kullanılamıyor.');
+    }
+    const csrf = await verifyCsrfMutationGuard(c.req.raw, {
+      authenticatedSubject: authenticated.principal.subject,
+      secret: csrfSecret,
+    });
+    if (!csrf.allowed) return fail(c, 403, csrf.code, csrf.message);
+    const idempotencyKey = c.req.header('Idempotency-Key');
+    if (
+      !idempotencyKey ||
+      idempotencyKey !== idempotencyKey.trim() ||
+      !/^[A-Za-z0-9_.:-]{1,128}$/.test(idempotencyKey)
+    ) {
+      return fail(c, 400, 'IDEMPOTENCY_KEY_REQUIRED', 'İşlem anahtarı geçersiz.');
+    }
+    let raw: unknown;
+    try {
+      raw = await c.req.json();
+    } catch {
+      return fail(c, 400, 'VALIDATION_ERROR', 'Gönderilen bilgiler okunamadı.');
+    }
+    try {
+      const result = await bulkAssignRenewalTasks(
+        authenticated.context,
+        c.env.DB,
+        raw,
+        idempotencyKey,
+      );
+      c.header('Cache-Control', 'private, no-store');
+      return c.json(
+        {
+          success: true,
+          data: result.data,
+          replayed: result.replayed,
+          timestamp: new Date().toISOString(),
+        },
+        200,
+      );
+    } catch (error) {
+      if (error instanceof z.ZodError) return fail(c, 400, 'VALIDATION_ERROR', 'Geçersiz istek.');
+      if (error instanceof TaskForbiddenError)
+        return fail(c, 403, 'FORBIDDEN', 'Toplu atamayı yalnız acente sahibi yapabilir.');
+      if (error instanceof TaskNotFoundError)
+        return fail(c, 404, 'NOT_FOUND', 'Seçilen takiplerden biri bulunamadı.');
+      if (error instanceof OptimisticConcurrencyError)
+        return fail(
+          c,
+          409,
+          'CONFLICT',
+          'Seçilen takiplerden biri bu arada değişti. Listeyi yenileyip yeniden seçin.',
+        );
+      if (error instanceof IdempotencyConflictError)
+        return fail(c, 409, error.code, 'İşlem anahtarı çakıştı.');
+      if (error instanceof TaskConstraintError)
+        return fail(
+          c,
+          409,
+          error.code,
+          'Seçilen çalışan bu takiplerden en az birini göremiyor; atama yapılmadı.',
+        );
+      if (error instanceof TaskValidationError) return fail(c, 400, error.code, 'Geçersiz istek.');
       return fail(c, 500, 'INTERNAL_ERROR', 'Beklenmeyen hata.');
     }
   });

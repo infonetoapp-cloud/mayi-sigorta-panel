@@ -179,6 +179,7 @@ export default function RenewalListPage({ owner = false }: { owner?: boolean }) 
               type="search"
               name="q"
               placeholder="Ad veya poliçe no"
+              minLength={2}
               maxLength={80}
               defaultValue={params.get('q') ?? ''}
               autoCorrect="off"

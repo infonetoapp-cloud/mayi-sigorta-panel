@@ -316,6 +316,27 @@
       "when": 1796471533049,
       "tag": "0044_customer_demographics",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "6",
+      "when": 1796731200000,
+      "tag": "0045_import_batches",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "6",
+      "when": 1796760000000,
+      "tag": "0046_daily_write_budget",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "6",
+      "when": 1796846400000,
+      "tag": "0047_customer_search_terms",
+      "breakpoints": true
     }
   ]
 }

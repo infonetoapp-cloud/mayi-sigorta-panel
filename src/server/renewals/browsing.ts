@@ -192,10 +192,38 @@ export async function browseRenewals(
     values.push(query.to);
   }
   if (query.q) {
-    where.push(
-      `(instr(${turkishNameSql('c.display_name')},?)>0 OR instr(lower(p.policy_number),?)>0)`,
-    );
-    values.push(turkishNameTerm(query.q), query.q.toLowerCase());
+    // Y3: Aday poliçeler indeksten gelir (müşteri adı/e-posta/telefon belirteçleri veya poliçe no öneki);
+    // yenileme (agency_id, expiring_policy_id) tekil indeksiyle bulunur.
+    let tokens: string[] | null = null;
+    try {
+      tokens = customerSearchTokens(query.q);
+    } catch (error) {
+      if (!(error instanceof CustomerSearchTermError)) throw error;
+    }
+    let policyPrefix: string | null;
+    try {
+      policyPrefix = normalizePolicyNumber(query.q);
+    } catch {
+      policyPrefix = null;
+    }
+    if (policyPrefix !== null && policyPrefix.length < 2) policyPrefix = null;
+    if (!tokens && !policyPrefix) throw new RenewalCommandError('SEARCH_TOO_SHORT', 400);
+    const candidates: string[] = [];
+    if (tokens) {
+      const match = customerIdsMatchingSql(scope.active.agencyId, tokens);
+      // CROSS JOIN sırası sabitler: aday müşterilerden (agency_id, customer_id) poliçe indeksine gidilir.
+      candidates.push(
+        `SELECT sp.id FROM (${match.sql}) sm CROSS JOIN policies sp ON sp.agency_id=? AND sp.customer_id=sm.customer_id`,
+      );
+      values.push(...match.params, scope.active.agencyId);
+    }
+    if (policyPrefix) {
+      candidates.push(
+        'SELECT sp.id FROM policies sp WHERE sp.agency_id=? AND sp.normalized_policy_number>=? AND sp.normalized_policy_number<?',
+      );
+      values.push(scope.active.agencyId, policyPrefix, prefixUpperBound(policyPrefix));
+    }
+    where.push(`r.expiring_policy_id IN (${candidates.join(' UNION ')})`);
   }
   const { cursor: ignored, ...filters } = query;
   void ignored;
@@ -277,4 +305,10 @@ export async function readRenewal(
       : null,
   };
 }
-import { turkishNameSql, turkishNameTerm } from '../db/turkish-search';
+import {
+  customerIdsMatchingSql,
+  customerSearchTokens,
+  CustomerSearchTermError,
+  prefixUpperBound,
+} from '../customers/search-terms';
+import { normalizePolicyNumber } from '../policies/validation';

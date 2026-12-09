@@ -19,7 +19,6 @@ it('local native workerd: error throws before Response, manual returns 302 witho
       workers: [
         {
           config: {
-            type: 'worker',
             name: 'synthetic-redirect-proof',
             compatibilityDate: '2026-09-01',
             manifest: {
