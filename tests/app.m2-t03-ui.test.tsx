@@ -502,7 +502,7 @@ describe('M2-T03 UI Kabul Testleri (Catalogs & Agency Settings)', () => {
     const settingsNavBtn = await screen.findByRole('button', { name: 'Acente Ayarları' });
     fireEvent.click(settingsNavBtn);
 
-    await screen.findByDisplayValue('Europe/Istanbul');
+    await screen.findByDisplayValue('Türkiye saati (İstanbul)');
     const renewalDaysInput = screen.getByDisplayValue('30');
     fireEvent.change(renewalDaysInput, { target: { value: '45' } });
 
@@ -544,7 +544,7 @@ describe('M2-T03 UI Kabul Testleri (Catalogs & Agency Settings)', () => {
 
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: 'Acente Ayarları' }));
-    await screen.findByDisplayValue('Europe/Istanbul');
+    await screen.findByDisplayValue('Türkiye saati (İstanbul)');
 
     const renewalDaysInput = screen.getByDisplayValue('30');
     fireEvent.change(renewalDaysInput, { target: { value: '250' } }); // > 120 gün geçersiz!

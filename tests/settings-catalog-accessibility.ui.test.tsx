@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { AgencySettingsPanel } from '../src/app/components/AgencySettingsPanel';
 import { CatalogsPanel } from '../src/app/components/CatalogsPanel';
+import { AccessProvider } from '../src/app/access';
 const reply = (data: unknown) => new Response(JSON.stringify({ success: true, data }));
 afterEach(() => {
   cleanup();
@@ -96,4 +97,37 @@ it('names catalog create/edit controls and associates validation without changin
     'Kod ve ad alanlarını doldurun.',
   );
   expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+});
+
+it('shows catalogs and settings read-only to a member who cannot change them', async () => {
+  fixture();
+  const { unmount } = render(
+    <AccessProvider owner={false} permissions={['customer.read']}>
+      <CatalogsPanel />
+    </AccessProvider>,
+  );
+  await screen.findByText('Sentetik');
+  expect(screen.queryByRole('button', { name: 'Yeni kayıt ekle' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Düzenle' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Pasifleştir' })).toBeNull();
+  unmount();
+  render(
+    <AccessProvider owner={false} permissions={['customer.read']}>
+      <AgencySettingsPanel />
+    </AccessProvider>,
+  );
+  await screen.findByText(/yalnız acente sahibi ya da ayar izni olan kişi/);
+  expect(screen.queryByRole('button', { name: 'Ayarları Kaydet' })).toBeNull();
+  expect(screen.getByLabelText('Vade öncesi takip (gün)').matches(':disabled')).toBe(true);
+});
+it('keeps catalog actions for a member with catalog.manage', async () => {
+  fixture();
+  render(
+    <AccessProvider owner={false} permissions={['catalog.manage']}>
+      <CatalogsPanel />
+    </AccessProvider>,
+  );
+  await screen.findByText('Sentetik');
+  expect(screen.getByRole('button', { name: 'Yeni kayıt ekle' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Düzenle' })).toBeTruthy();
 });

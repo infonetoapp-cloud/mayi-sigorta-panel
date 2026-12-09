@@ -2,6 +2,54 @@
 
 Son güncelleme: **9 Aralık 2026**. Mimari kaynak: [NIHAI_MIMARI_VE_UYGULAMA_PLANI.md](NIHAI_MIMARI_VE_UYGULAMA_PLANI.md), sürüm 1.2/F-27 auth + F-28 recovery + ortak acente/özel Task kararı. Authorization source-of-truth: [RG-00_AUTHORIZATION_CONTRACT.md](RG-00_AUTHORIZATION_CONTRACT.md). Önceki ClamAV/Queue kanıtları tarihsel checkpoint'lerdir; güncel gereksinimler [ileri yönlü supersession kaydındadır](M4_INTERNAL_DOCUMENT_SECURITY_DECISION.md).
 
+## Kullanım turu — sahip ve çalışan gözüyle sadeleştirme — 9 Aralık 2026, yerel
+
+Kullanıcı isteği: "hem sahip hem çalışan gibi ol… mantık hatalarını çözmek… en güncel yerel sürümle incele". Canlı ekran Turnstile nedeniyle otomatik tarayıcıda açılmadı (atlatılmadı). İnceleme aynı kodla yerel kabul sunucusunda, sentetik veriyle sahip ve iki çalışan hesabıyla 1440 ve 390 px genişlikte yapıldı. Canlıda yazım, migration ve dağıtım yok.
+
+- **İzne uygun ekran (yeni, sade):** `src/app/access.tsx` içindeki `useCan(kod)`, oturumun izin listesine bakarak yalnız düğmeleri gizler. Sunucu her isteği yine kendisi denetler. Sahip her şeyi görür. Sağlayıcı yoksa (testler) izin verici davranır.
+  - Kataloglar ve Acente Ayarları menüsü yalnız `catalog.manage` / `agency.settings.manage` iznine sahip kişide görünür.
+  - Doğrudan bağlantıyla açılan katalog sayfası salt okunurdur: ekle, düzenle ve pasifleştir yok. Ayarlar sayfası kilitli alanlarla ve "kimin değiştirebileceği" notuyla açılır.
+  - Poliçe ve müşteri ekranındaki "Hasar dosyaları" kısayolu `claim.read` iznine bağlandı. Önceden çalışan tıklayıp "erişim izni gerekli" görüyordu.
+  - O1 kararı değişmedi: yeni personele varsayılan kısıt yok. Sahip izin verirse menü öğeleri görünür.
+- **Saat dilimi:** serbest metin alanı yerine "Türkiye saati (İstanbul)" seçimi. Mevcut farklı bir değer listede korunur.
+- **Müşteri profili:**
+  - Telefonu olmayan müşteride "Telefon ekle" profilde de çıkar (`customer.update` izni varsa).
+  - "Teklifler" sekmesi açık yenilemeleri "Yenileme teklifleri" olarak listeler ve teklif tablosuna tek tıkla götürür. Önceden yenileme teklifi olan müşteride sekme boş görünüyordu.
+- **Yenileme ekranı:**
+  - Geçmiş takip zamanında "Geciken" rozeti gösterilir.
+  - Görüşme sonucu düğmeleri hizalandı.
+  - Kanal ve zaman özeti somut yazılır ("Telefon · 09.12 21:42 (değiştir)"). Önceki metin "Telefon ve zaman" idi.
+  - Mobil liste kartları üç satıra indi: ad ve kalan gün; poliçe, şirket ve vade; durum ve işlem. Tarih etiketi görünüme göre "Poliçe vadesi" veya "Takip zamanı" olur.
+- **Analiz:** "Vadesi geçmiş açık işler" etiketi, ölçtüğü şeyi söyleyecek biçimde "Vadesi geçip açık kalan yenilemeler" oldu.
+- **Yeni poliçe formu:**
+  - Tek aktif branş veya tek ödeme yöntemi varsa o seçenek kendiliğinden seçilir.
+  - Para birimi açıklaması sadeleşti: "TRY; döviz poliçede USD veya EUR".
+- **Doğrulama:**
+  - 64 arayüz test dosyası, 782 testin hepsi geçti; yeni izin ve salt okunur testleri dahil.
+  - `renewal-browsing.api` 10/10.
+  - `tsc`, eslint, prettier ve istemci derlemesi temiz.
+  - `app-shell.smoke` gerçek tarayıcı testi (3 gerçek giriş, 1440/768/360) PASS. Test, çalışanın gizlenen menü öğelerini doğrudan bağlantıyla açacak biçimde güncellendi.
+  - Ahmet hesabıyla elle kontrol: menü, gizli düğmeler, profilden telefon ekleme, Teklifler sekmesi, Geciken rozeti ve analiz etiketi beklendiği gibi.
+- **Açık:** canlıya alma ayrı açık onay ister. Canlıda giriş yapılmış ekran kontrolünü kullanıcı Edge'de yapabilir.
+
+## Denetim A–C canlıya alındı — 9 Aralık 2026
+
+Kullanıcı yetkisi: "Evet, uygula" (geri dönüş noktası, birleştirme, uzak migration, ana uygulama ve yedek işçisi dağıtımı, kontrol).
+
+- **Geri dönüş noktası:** D1 Time Travel yer imi `00001ff2-00000000-0000513c-c07a0b684943c522a90c46e0b39541ec` (2026-12-09T15:45:13Z, 0045 öncesi). Önceki ana uygulama sürümü `1d190423-ad60-4031-93ea-39f4b00ce416`, önceki yedek işçisi `2c0fc754-e4b1-4c46-9082-3454f3214a87`.
+- **Birleştirme:** PR #25, sekiz CI denetimi geçtikten sonra birleşti; `main` = `974fc14`. Dağıtılan ağaç bu commit ile birebir aynı.
+- **Uzak migration:** `wrangler d1 migrations apply DB --env production --remote` tek çalıştırma, exit 0. 0045, 0046 ve 0047 uygulandı; ardından "No migrations to apply". Salt okunur kontrol: 19 müşterinin 19'u arama dizininde (87 belirteç), 2 tetikleyici; `import_batches` ve `daily_write_budget` boş.
+- **Dağıtım:**
+  - İlk deneme, Wrangler OAuth yetkisi yalnız D1 yazma olduğu için hiçbir şey yüklenmeden reddedildi. Kullanıcı `wrangler login` ile yeniden giriş yaptı.
+  - Ana uygulama `7d135f7e-2b15-4350-a9c1-640d992d31c7`: istemci `index-CGaPA8xo.js` (alındı özeti `eba45c93…`, 73 dosya); cron `* * * * *` ve `*/5 * * * *`; bağlamalar önceki gibi.
+  - Yedek işçisi `a93e67ef-d7ee-477a-a1fa-6fba7e644e5d`: tek cron `0 21-23 * * *`. Gizli ayar adları (iki adet) ve bağlamalar önceki sürümle aynı.
+  - `mayisigorta-backup-status` kodu değişmediği için yeniden dağıtılmadı.
+- **Kontrol:**
+  - `client-version.json` yeni girişi gösteriyor; `/` ve `/customers` 200, oturumsuz API 401.
+  - 75 sn canlı log: 3 zamanlanmış çalıştırmanın üçü `ok`, istisna 0.
+  - Konsoldaki Cloudflare Insights CSP uyarısı bu sürümde değişmeyen CSP'den geliyor; önceden de vardı.
+- **Açık:** giriş yapmış kullanıcıyla canlı ekran kontrolü (kullanıcı girişi bekleniyor); 10 Aralık sabahı tek cron ifadesiyle 21 UTC yedeğinin COMPLETE olduğunun kontrolü; Cloudflare panelinde hesap toplamı 3 tetikleyici kontrolü.
+
 ## B blok 4 — izne göre menü, okunurluk, yoğun müşteri listesi, telefon kısayolu, tek katmanlı analiz — 9 Aralık 2026, yerel
 
 Kaynak: `DENETIM_RAPORU_2026-12-08.md` O8, U6–U10, D2 ve kullanıcının "takip analizi matruşka gibi olmasın" isteği. Dal `claude/b2-import`. Push ve yayın yok.

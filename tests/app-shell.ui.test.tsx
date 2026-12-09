@@ -331,7 +331,7 @@ it('denies employee personnel deep links without fetching management APIs', asyn
   render(<AuthShell />);
   await screen.findByRole('heading', { name: 'Erişim izni gerekli' });
   expect(screen.queryByRole('link', { name: 'Personel ve İzinler' })).toBeNull();
-  expect(screen.getByRole('link', { name: 'Acente Ayarları' })).toBeTruthy();
+  expect(screen.queryByRole('link', { name: 'Acente Ayarları' })).toBeNull();
   expect(fetcher.mock.calls.some((call) => call[0].startsWith('/api/personnel'))).toBe(false);
 });
 it('provides separate OWNER management navigation and real personnel page', async () => {
@@ -431,7 +431,23 @@ it('hides menu items the member cannot open', async () => {
     expect(menu.textContent).not.toContain('Hasar Dosyaları');
     expect(menu.textContent).not.toContain('Poliçeler');
     expect(menu.textContent).not.toContain('Personel ve İzinler');
-    expect(menu.textContent).toContain('Kataloglar');
+    expect(menu.textContent).not.toContain('Kataloglar');
+    expect(menu.textContent).not.toContain('Acente Ayarları');
+  } finally {
+    memberPermissions = ['customer.read', 'policy.read', 'renewal.read', 'task.read'];
+  }
+});
+
+it('shows catalog and settings pages to a member who can change them', async () => {
+  owner = false;
+  memberPermissions = ['renewal.read', 'catalog.manage', 'agency.settings.manage'];
+  try {
+    window.history.replaceState(null, '', '/renewals');
+    render(<AuthShell />);
+    const menu = await screen.findByRole('navigation', { name: 'Ana menü' });
+    await screen.findByRole('link', { name: 'Kataloglar' });
+    expect(menu.textContent).toContain('Acente Ayarları');
+    expect(menu.textContent).not.toContain('Müşteriler');
   } finally {
     memberPermissions = ['customer.read', 'policy.read', 'renewal.read', 'task.read'];
   }

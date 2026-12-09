@@ -49,6 +49,7 @@ import { CustomerHistory } from './CustomerHistory';
 import { CustomerCallFact } from './CustomerCallFact';
 import { CustomerBranchSummary } from './CustomerActiveBranches';
 import { LoadingSkeleton } from '../../components/ui/loading-skeleton';
+import { useCan } from '../../access';
 const primarySections = [
   ['general', 'Geçmiş', undefined],
   ['contact', 'İletişim'],
@@ -251,6 +252,48 @@ function RelatedPolicies({
     </div>
   );
 }
+/** Renewal offers live on the renewal screen; the "Teklifler" tab points there instead of saying "none". */
+function RenewalOfferLinks({ customerId }: { customerId: string }) {
+  const route = useLocation();
+  const { data } = useCustomerResource(
+    `/api/customers/${encodeURIComponent(customerId)}/renewals`,
+    relatedRenewalsSchema,
+  );
+  const open = data?.items.filter(
+    (item) => item.state !== 'WON' && item.state !== 'LOST' && item.state !== 'VOIDED',
+  );
+  if (!open?.length) return null;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Yenileme teklifleri</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <p className="customer-section-hint">
+          Yenileme tutarları yenileme ekranındaki teklif tablosunda girilir ve karşılaştırılır.
+        </p>
+        <ul className="customer-related-list">
+          {open.map((item) => (
+            <li key={item.id}>
+              <Link
+                className="customer-section-record"
+                to={'/renewals/' + encodeURIComponent(item.id)}
+                state={route.state}
+              >
+                <div className="customer-section-copy">
+                  <strong>{item.policyNumber} yenilemesi</strong>
+                  <span>Vade {storedPolicyDate(item.policyEndDate)} · Teklifleri aç</span>
+                </div>
+                <RenewalStatus state={item.state} />
+                <ChevronRight aria-hidden="true" size={17} />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </CardContent>
+    </Card>
+  );
+}
 function RelatedRenewals({
   customerId,
   positionReady,
@@ -377,6 +420,7 @@ function ManagementOption({
 function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDetailDto }) {
   const route = useLocation();
   const [customer, setCustomer] = useState(initialCustomer);
+  const canReadClaims = useCan('claim.read');
   const profileUrl = `/customers/${encodeURIComponent(customer.id)}`;
   const reloadReader = useRef<AbortController | null>(null);
   useEffect(() => () => reloadReader.current?.abort(), []);
@@ -496,12 +540,22 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
         </header>
         {section === 'management' && primaryContact && (
           <dl className="customer-profile-essentials customer-profile-call-only">
-            <CustomerCallFact phone={customer.phone} primaryContact={primaryContact} />
+            <CustomerCallFact
+              phone={customer.phone}
+              primaryContact={primaryContact}
+              customerId={customer.archivedAt ? undefined : customer.id}
+              onPhoneAdded={() => void reloadCustomer()}
+            />
           </dl>
         )}
         {section !== 'management' && (
           <dl className="customer-profile-essentials">
-            <CustomerCallFact phone={customer.phone} primaryContact={primaryContact} />
+            <CustomerCallFact
+              phone={customer.phone}
+              primaryContact={primaryContact}
+              customerId={customer.archivedAt ? undefined : customer.id}
+              onPhoneAdded={() => void reloadCustomer()}
+            />
             <div>
               <dt>
                 <CalendarDays size={16} aria-hidden="true" /> En yakın vade
@@ -623,20 +677,22 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
                 </BackLink>
               </CardHeader>
               <CardContent className="customer-management-list">
-                <Link
-                  className="customer-management-item"
-                  to={'/claims?customerId=' + encodeURIComponent(customer.id)}
-                  state={customerProfileLinkState(route.state, managementUrl, managementKey)}
-                  onClick={rememberManagement}
-                  data-list-return-target="customer:claims"
-                >
-                  <FileText size={19} aria-hidden="true" />
-                  <span>
-                    <strong>Hasar dosyaları</strong>
-                    <small>Müşteriye ait dosyaları aç</small>
-                  </span>
-                  <ChevronRight size={17} aria-hidden="true" />
-                </Link>
+                {canReadClaims && (
+                  <Link
+                    className="customer-management-item"
+                    to={'/claims?customerId=' + encodeURIComponent(customer.id)}
+                    state={customerProfileLinkState(route.state, managementUrl, managementKey)}
+                    onClick={rememberManagement}
+                    data-list-return-target="customer:claims"
+                  >
+                    <FileText size={19} aria-hidden="true" />
+                    <span>
+                      <strong>Hasar dosyaları</strong>
+                      <small>Müşteriye ait dosyaları aç</small>
+                    </span>
+                    <ChevronRight size={17} aria-hidden="true" />
+                  </Link>
+                )}
                 {!customer.archivedAt && (
                   <>
                     <ManagementOption
@@ -750,6 +806,7 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
             visible={section === 'general'}
           />
         )}
+        {section === 'sales' && <RenewalOfferLinks customerId={customer.id} />}
         {section === 'sales' && (
           <SalesCasesSection
             key={`sales:${customer.id}`}

@@ -3,6 +3,7 @@ import { Input } from './ui/input';
 import React, { useState, useEffect, useCallback, useId } from 'react';
 import type { AgencySettingsDto, SelectableCatalogsDto, ApiResponse } from '../../shared/types';
 import { parseAppError, getCsrfToken, type AppErrorInfo } from '../App';
+import { useCan } from '../access';
 
 interface MutationSnapshot {
   readonly url: string;
@@ -20,6 +21,7 @@ function isValidIanaTimezone(tz: string): boolean {
 }
 
 export const AgencySettingsPanel: React.FC = () => {
+  const canManage = useCan('agency.settings.manage');
   const formId = useId();
   const [invalidField, setInvalidField] = useState<'days' | 'timezone' | null>(null);
   const [settings, setSettings] = useState<AgencySettingsDto | null>(null);
@@ -230,64 +232,79 @@ export const AgencySettingsPanel: React.FC = () => {
           </div>
         )}
 
-        <div className="agency-settings-field">
-          <label htmlFor={`${formId}-insurer`}>Varsayılan sigorta şirketi</label>
-          <select
-            id={`${formId}-insurer`}
-            aria-describedby={`${formId}-insurer-hint`}
-            value={defaultInsurerId}
-            onChange={(event) => setDefaultInsurerId(event.target.value)}
-          >
-            <option value="">Varsayılan şirket yok</option>
-            {selectable?.insurers.map((insurer) => (
-              <option key={insurer.id} value={insurer.id}>
-                {insurer.name}
-              </option>
-            ))}
-          </select>
-          <p id={`${formId}-insurer-hint`}>Yeni tekliflerde önerilecek şirket.</p>
-        </div>
+        {!canManage && (
+          <p className="agency-settings-message" role="note">
+            Bu ayarları yalnız acente sahibi ya da ayar izni olan kişi değiştirebilir.
+          </p>
+        )}
+        <fieldset className="agency-settings-fields" disabled={!canManage}>
+          <div className="agency-settings-field">
+            <label htmlFor={`${formId}-insurer`}>Varsayılan sigorta şirketi</label>
+            <select
+              id={`${formId}-insurer`}
+              aria-describedby={`${formId}-insurer-hint`}
+              value={defaultInsurerId}
+              onChange={(event) => setDefaultInsurerId(event.target.value)}
+            >
+              <option value="">Varsayılan şirket yok</option>
+              {selectable?.insurers.map((insurer) => (
+                <option key={insurer.id} value={insurer.id}>
+                  {insurer.name}
+                </option>
+              ))}
+            </select>
+            <p id={`${formId}-insurer-hint`}>Yeni tekliflerde önerilecek şirket.</p>
+          </div>
 
-        <fieldset className="agency-settings-renewal">
-          <legend>Yenileme takibi</legend>
-          <div className="agency-settings-field">
-            <label htmlFor={`${formId}-days`}>Vade öncesi takip (gün)</label>
-            <Input
-              type="number"
-              id={`${formId}-days`}
-              required
-              aria-invalid={invalidField === 'days'}
-              aria-describedby={invalidField === 'days' ? `${formId}-error` : `${formId}-days-hint`}
-              min={1}
-              max={120}
-              value={renewalWindowDays}
-              onChange={(event) => setRenewalWindowDays(event.target.value)}
-            />
-            <p id={`${formId}-days-hint`}>Takip vade tarihinden kaç gün önce açılsın? 1–120 gün.</p>
-          </div>
-          <div className="agency-settings-field">
-            <label htmlFor={`${formId}-timezone`}>Saat dilimi</label>
-            <Input
-              type="text"
-              id={`${formId}-timezone`}
-              required
-              aria-invalid={invalidField === 'timezone'}
-              aria-describedby={
-                invalidField === 'timezone' ? `${formId}-error` : `${formId}-timezone-hint`
-              }
-              value={timezone}
-              onChange={(event) => setTimezone(event.target.value)}
-              placeholder="Europe/Istanbul"
-            />
-            <p id={`${formId}-timezone-hint`}>Takip tarihleri bu saat dilimine göre gösterilir.</p>
-          </div>
+          <fieldset className="agency-settings-renewal">
+            <legend>Yenileme takibi</legend>
+            <div className="agency-settings-field">
+              <label htmlFor={`${formId}-days`}>Vade öncesi takip (gün)</label>
+              <Input
+                type="number"
+                id={`${formId}-days`}
+                required
+                aria-invalid={invalidField === 'days'}
+                aria-describedby={
+                  invalidField === 'days' ? `${formId}-error` : `${formId}-days-hint`
+                }
+                min={1}
+                max={120}
+                value={renewalWindowDays}
+                onChange={(event) => setRenewalWindowDays(event.target.value)}
+              />
+              <p id={`${formId}-days-hint`}>
+                Takip vade tarihinden kaç gün önce açılsın? 1–120 gün.
+              </p>
+            </div>
+            <div className="agency-settings-field">
+              <label htmlFor={`${formId}-timezone`}>Saat dilimi</label>
+              <select
+                id={`${formId}-timezone`}
+                required
+                aria-invalid={invalidField === 'timezone'}
+                aria-describedby={
+                  invalidField === 'timezone' ? `${formId}-error` : `${formId}-timezone-hint`
+                }
+                value={timezone}
+                onChange={(event) => setTimezone(event.target.value)}
+              >
+                <option value="Europe/Istanbul">Türkiye saati (İstanbul)</option>
+                {timezone !== 'Europe/Istanbul' && <option value={timezone}>{timezone}</option>}
+              </select>
+              <p id={`${formId}-timezone-hint`}>
+                Takip tarihleri bu saat dilimine göre gösterilir.
+              </p>
+            </div>
+          </fieldset>
         </fieldset>
-
-        <div className="agency-settings-actions">
-          <Button type="submit" disabled={submitting || !settings}>
-            {submitting ? 'Kaydediliyor…' : 'Ayarları Kaydet'}
-          </Button>
-        </div>
+        {canManage && (
+          <div className="agency-settings-actions">
+            <Button type="submit" disabled={submitting || !settings}>
+              {submitting ? 'Kaydediliyor…' : 'Ayarları Kaydet'}
+            </Button>
+          </div>
+        )}
       </form>
     </section>
   );

@@ -11,6 +11,7 @@ import { PageHeader } from './layout/PageContainer';
 import { scrollWorkspace } from './layout/workspace-scroll';
 import { useInRouterContext } from 'react-router';
 import { CustomerNumberGuard } from '../pages/customers/CustomerNumberGuard';
+import { useCan } from '../access';
 
 type CatalogType = 'insurers' | 'branches' | 'products' | 'payment-methods' | 'loss-reasons';
 const catalogLabels: Record<CatalogType, [list: string, record: string]> = {
@@ -124,6 +125,7 @@ export const CatalogsPanel: React.FC = () => {
   const [retryAttempt, setRetryAttempt] = useState<MutationSnapshot | null>(null);
 
   const mutationLocked = submitting || retryAttempt !== null;
+  const canManage = useCan('catalog.manage');
   const selected = creating ? 'new' : (editingItem?.id ?? deactivatingItem?.id ?? null);
   const listUrl = `/api/catalogs/${activeCatalog}${includeInactive ? '?include_inactive=true' : ''}`;
   const panel = usePanelReturn(selected, listUrl, !loading);
@@ -515,18 +517,20 @@ export const CatalogsPanel: React.FC = () => {
             </label>
           </div>
 
-          <Button
-            variant="default"
-            type="button"
-            disabled={mutationLocked}
-            data-panel-trigger="new"
-            onClick={(event) => {
-              panel.remember(event);
-              openCreateEditor();
-            }}
-          >
-            <Plus aria-hidden="true" size={16} /> Yeni kayıt ekle
-          </Button>
+          {canManage && (
+            <Button
+              variant="default"
+              type="button"
+              disabled={mutationLocked}
+              data-panel-trigger="new"
+              onClick={(event) => {
+                panel.remember(event);
+                openCreateEditor();
+              }}
+            >
+              <Plus aria-hidden="true" size={16} /> Yeni kayıt ekle
+            </Button>
+          )}
         </div>
 
         {error && (
@@ -557,7 +561,7 @@ export const CatalogsPanel: React.FC = () => {
                   <th scope="col">Ad</th>
                   <th scope="col">Kod</th>
                   <th scope="col">Durum</th>
-                  <th scope="col">İşlemler</th>
+                  {canManage && <th scope="col">İşlemler</th>}
                 </tr>
               </thead>
               <tbody>
@@ -591,37 +595,39 @@ export const CatalogsPanel: React.FC = () => {
                         {item.status === 'ACTIVE' ? 'Etkin' : 'Pasif'}
                       </span>
                     </td>
-                    <td className="catalog-table-action">
-                      <div className="catalog-actions">
-                        <Button
-                          variant="outline"
-                          type="button"
-                          disabled={mutationLocked}
-                          data-panel-trigger={`${item.id}:edit`}
-                          onClick={(event) => {
-                            panel.remember(event);
-                            openEditEditor(item);
-                          }}
-                        >
-                          Düzenle
-                        </Button>
-                        {item.status === 'ACTIVE' && (
+                    {canManage && (
+                      <td className="catalog-table-action">
+                        <div className="catalog-actions">
                           <Button
                             variant="outline"
                             type="button"
                             disabled={mutationLocked}
-                            data-panel-trigger={`${item.id}:deactivate`}
+                            data-panel-trigger={`${item.id}:edit`}
                             onClick={(event) => {
                               panel.remember(event);
-                              setMutationError(null);
-                              setDeactivatingItem(item);
+                              openEditEditor(item);
                             }}
                           >
-                            Pasifleştir
+                            Düzenle
                           </Button>
-                        )}
-                      </div>
-                    </td>
+                          {item.status === 'ACTIVE' && (
+                            <Button
+                              variant="outline"
+                              type="button"
+                              disabled={mutationLocked}
+                              data-panel-trigger={`${item.id}:deactivate`}
+                              onClick={(event) => {
+                                panel.remember(event);
+                                setMutationError(null);
+                                setDeactivatingItem(item);
+                              }}
+                            >
+                              Pasifleştir
+                            </Button>
+                          )}
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

@@ -74,6 +74,11 @@ function matchesFollowup(receipt: Result, requested: Payload['followup']) {
     plan.replacementTaskVersion === 1
   );
 }
+/** "09.12 14:32" from a local datetime-local value; the summary says what will be saved. */
+const occurrenceLabel = (value: string) =>
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value)
+    ? `${value.slice(8, 10)}.${value.slice(5, 7)} ${value.slice(11, 16)}`
+    : 'şimdi';
 const recordedOutcomes: Record<InteractionOutcome, string> = {
   CONTACT_CONFIRMED: 'Görüşüldü',
   ATTEMPT_NO_RESPONSE: 'Ulaşılamadı',
@@ -830,8 +835,8 @@ export function RenewalInteractionsSection({
               <summary>
                 <span>
                   {outcome === 'NOTE'
-                    ? 'Kayıt zamanı'
-                    : `${interactionChannels[channel] || 'Kanal'} ve zaman`}
+                    ? `Kayıt zamanı · ${occurrenceLabel(occurred)} (değiştir)`
+                    : `${interactionChannels[channel] || 'Kanal seçilmedi'} · ${occurrenceLabel(occurred)} (değiştir)`}
                 </span>
                 <ChevronDown aria-hidden="true" />
               </summary>
@@ -1052,8 +1057,8 @@ export function RenewalInteractionsSection({
                     <summary>
                       <span>
                         {outcome === 'NOTE'
-                          ? 'Kayıt zamanı'
-                          : `${interactionChannels[channel] || 'Kanal'} ve zaman`}
+                          ? `Kayıt zamanı · ${occurrenceLabel(occurred)} (değiştir)`
+                          : `${interactionChannels[channel] || 'Kanal seçilmedi'} · ${occurrenceLabel(occurred)} (değiştir)`}
                       </span>
                       <ChevronDown aria-hidden="true" />
                     </summary>

@@ -1,4 +1,5 @@
 import { RenewalReopenForm } from './RenewalReopenForm';
+import { WorkStatus } from '../today-work/work-presentation';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { Building2, CalendarClock, CalendarDays } from 'lucide-react';
@@ -287,9 +288,14 @@ function Detail({ id }: { id: string }) {
                   </dt>
                   <dd>
                     {followupTask?.dueAt ? (
-                      <time dateTime={followupTask.dueAt}>
-                        {interactionTime(followupTask.dueAt)}
-                      </time>
+                      <span className="renewal-next-followup">
+                        <time dateTime={followupTask.dueAt}>
+                          {interactionTime(followupTask.dueAt)}
+                        </time>
+                        {Date.parse(followupTask.dueAt) < Date.now() && (
+                          <WorkStatus bucket="OVERDUE" />
+                        )}
+                      </span>
                     ) : conversation.loading ? (
                       <LoadingSkeleton label="Takip bilgisi yükleniyor…" lines={1} />
                     ) : conversation.error || conversation.data?.followupUnavailable ? (

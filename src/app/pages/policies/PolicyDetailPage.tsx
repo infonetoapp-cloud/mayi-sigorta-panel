@@ -26,6 +26,7 @@ import {
   PolicyPeriodBadge,
   PolicyReadNotice,
 } from './policy-display';
+import { useCan } from '../../access';
 const mainSections = [
   ['general', 'Poliçe bilgileri'],
   ['parties', 'Sigortalılar ve lehtarlar'],
@@ -38,6 +39,7 @@ const otherSections = [
 const sections = [...mainSections, ...otherSections];
 
 function PolicyPage({ id }: { id: string }) {
+  const canReadClaims = useCan('claim.read');
   const location = useLocation();
   const workOrigin = useWorkReturnBookmark();
   const [params] = useSearchParams();
@@ -142,11 +144,13 @@ function PolicyPage({ id }: { id: string }) {
                     </Link>
                   </Button>
                 )}
-                <Button asChild variant="outline">
-                  <Link to={`/claims?policyId=${encodeURIComponent(policy.id)}`}>
-                    Hasar dosyaları
-                  </Link>
-                </Button>
+                {canReadClaims && (
+                  <Button asChild variant="outline">
+                    <Link to={`/claims?policyId=${encodeURIComponent(policy.id)}`}>
+                      Hasar dosyaları
+                    </Link>
+                  </Button>
+                )}
               </div>
             )}
           </div>

@@ -60,18 +60,25 @@ export function PolicyForm({
     !policy && new URLSearchParams(location.search).get('customerId') === customer.id;
   const profileUrl =
     profileReturn?.to ?? (openedForCustomer ? customerPoliciesUrl(customer.id) : undefined);
-  const [draft, setDraft] = useState<PolicyDraft>(() =>
-    policy
-      ? policyDraft(policy)
-      : {
-          ...blankPolicyDraft,
-          insurerId:
-            initialCatalogs.insurers.find(
-              (insurer) =>
-                insurer.id === initialCatalogs.defaultInsurerId && insurer.status === 'ACTIVE',
-            )?.id ?? '',
-        },
-  );
+  const [draft, setDraft] = useState<PolicyDraft>(() => {
+    if (policy) return policyDraft(policy);
+    const next: PolicyDraft = {
+      ...blankPolicyDraft,
+      insurerId:
+        initialCatalogs.insurers.find(
+          (insurer) =>
+            insurer.id === initialCatalogs.defaultInsurerId && insurer.status === 'ACTIVE',
+        )?.id ?? '',
+    };
+    // A list with a single choice is no choice: fill it so nobody has to pick the only option.
+    const branches = initialCatalogs.branches.filter((item) => item.status === 'ACTIVE');
+    if (branches.length === 1) next.branchId = branches[0]!.id;
+    if (next.insurerId && next.branchId)
+      next.productId = selectPolicyProduct(matchingPolicyProducts(initialCatalogs, next));
+    const methods = policyPaymentChoices(initialCatalogs.paymentMethods);
+    if (methods.length === 1) next.paymentMethodId = methods[0]!.id;
+    return next;
+  });
   const [catalogs, setCatalogs] = useState(initialCatalogs);
   const [errors, setErrors] = useState<Partial<Record<keyof PolicyDraft, string>>>({});
   const [error, setError] = useState(''),
@@ -583,7 +590,8 @@ export function PolicyForm({
                   </div>
                 </div>
                 <p id="contract-premium-help" className="customer-legacy-hint">
-                  {MONEY_INPUT_HELP} Para birimi üç büyük harfli ISO kodudur.
+                  {MONEY_INPUT_HELP} Para birimi: TRY (Türk lirası); döviz poliçede USD veya EUR
+                  yazın.
                 </p>
               </CardContent>
             </Card>
