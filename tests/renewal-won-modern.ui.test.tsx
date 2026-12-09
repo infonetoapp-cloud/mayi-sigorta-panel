@@ -115,7 +115,7 @@ function fixture(
   return { fetcher, applied, risk, read, view };
 }
 async function choose() {
-  fireEvent.click(screen.getByRole('button', { name: 'Kazanıldı — mevcut poliçeyi bağla' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Poliçe zaten kesildi — bağla' }));
   await screen.findByRole('option', { name: /NEW/ });
   fireEvent.change(screen.getByLabelText('Bağlanacak mevcut poliçe'), { target: { value: 'new' } });
   await screen.findByText(/Poliçe sürümü: 4/);
@@ -207,7 +207,7 @@ it('retries an ambiguous POST with exact body URL and key', async () => {
   await choose();
   confirm();
   await screen.findByText(
-    'Poliçe kaydını doğrulayamadık. Aynı işlemi bu ekrandan yeniden deneyin.',
+    'Poliçe kaydının ulaşıp ulaşmadığı belli değil. Bu ekrandan yeniden deneyin; ikinci kayıt oluşmaz.',
   );
   fireEvent.click(screen.getByRole('button', { name: 'Aynı kazanıldı isteğini yeniden dene' }));
   await waitFor(() => expect(f.applied).toHaveBeenCalled());
@@ -239,7 +239,7 @@ it.each([408, 429, 500, 503])(
     await choose();
     confirm();
     await screen.findByText(
-      'Poliçe kaydını doğrulayamadık. Aynı işlemi bu ekrandan yeniden deneyin.',
+      'Poliçe kaydının ulaşıp ulaşmadığı belli değil. Bu ekrandan yeniden deneyin; ikinci kayıt oluşmaz.',
     );
     expect(
       screen.queryByRole('button', { name: 'Kazanılacak yenilemenin kayıtlarını karşılaştır' }),
@@ -275,7 +275,7 @@ it.each(['customer', 'self', 'archived', 'inactive', 'agency', 'version'])(
           })
         : undefined,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Kazanıldı — mevcut poliçeyi bağla' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Poliçe zaten kesildi — bağla' }));
     await screen.findByRole('option', { name: /NEW/ });
     fireEvent.change(screen.getByLabelText('Bağlanacak mevcut poliçe'), {
       target: { value: 'new' },
@@ -498,7 +498,7 @@ it.each([401, 200])(
       resolve = r;
     });
     const f = fixture((u) => (u === '/api/policies/new' ? deferred : undefined));
-    fireEvent.click(screen.getByRole('button', { name: 'Kazanıldı — mevcut poliçeyi bağla' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Poliçe zaten kesildi — bağla' }));
     await screen.findByRole('option', { name: /NEW/ });
     fireEvent.change(screen.getByLabelText('Bağlanacak mevcut poliçe'), {
       target: { value: 'new' },

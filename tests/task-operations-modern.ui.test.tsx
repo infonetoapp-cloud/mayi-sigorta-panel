@@ -210,9 +210,37 @@ it('does not substitute first-page versions if a conflicting task is no longer i
   submit();
   fireEvent.click(await screen.findByRole('button', { name: 'Güncel durumu göster' }));
   await screen.findByText(/Bu takip artık açık değil/);
-  expect(
-    screen.getByRole('button', { name: 'Takibi tamamla ve planla' }).hasAttribute('disabled'),
-  ).toBe(true);
+  expect(screen.queryByRole('button', { name: 'Takibi tamamla ve planla' })).toBeNull();
+});
+it('says who closed the follow-up and when, and removes the actions', async () => {
+  const view = setup((_u, i) =>
+    i?.method
+      ? new Response(
+          JSON.stringify({
+            success: false,
+            error: {
+              code: 'CONFLICT',
+              message: 'Bu takip zaten tamamlandı.',
+              closedTask: {
+                closedAt: '2026-10-18T09:30:00.000Z',
+                closedBy: 'Ayşe Kaya',
+                self: false,
+              },
+            },
+          }),
+          { status: 409 },
+        )
+      : undefined,
+  );
+  plan();
+  submit();
+  const alert = await screen.findByText(/Bu takip zaten tamamlandı: Ayşe Kaya, /);
+  expect(alert.textContent).toMatch(/12:30/);
+  expect(screen.queryByRole('button', { name: /Takibi tamamla/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Güncel durumu göster' })).toBeNull();
+  expect(view.props.onRisk).toHaveBeenLastCalledWith(
+    expect.objectContaining({ dirty: false, unresolved: false }),
+  );
 });
 it('uses only authorized assignment options with explicit selection and confirmation', async () => {
   const view = setup();

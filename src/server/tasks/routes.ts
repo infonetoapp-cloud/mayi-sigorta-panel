@@ -1,6 +1,7 @@
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import { API_PREFIX } from '../../shared/constants';
+import type { ClosedTaskInfo } from '../../shared/types';
 import { parseLocalSessionConfig } from '../auth/session';
 import { parseCsrfConfig } from '../config';
 import { SessionVerificationError } from '../auth/errors';
@@ -18,6 +19,8 @@ import {
   finishRenewalTask,
   listRenewalTaskAssignmentOptions,
   listTodayTasks,
+  readClosedRenewalTask,
+  readRenewalTaskClosure,
   rescheduleRenewalTask,
   restoreRenewalTask,
 } from './service';
@@ -43,10 +46,15 @@ export function registerTaskRoutes(
     status: 400 | 401 | 403 | 404 | 409 | 500 | 503,
     code: string,
     message: string,
+    closedTask?: ClosedTaskInfo,
   ) => {
     c.header('Cache-Control', 'private, no-store');
     return c.json(
-      { success: false, error: { code, message }, timestamp: new Date().toISOString() },
+      {
+        success: false,
+        error: closedTask ? { code, message, closedTask } : { code, message },
+        timestamp: new Date().toISOString(),
+      },
       status,
     );
   };
@@ -234,6 +242,37 @@ export function registerTaskRoutes(
       if (error instanceof TaskForbiddenError)
         return fail(c, 403, 'FORBIDDEN', 'Erişim reddedildi.');
       return fail(c, 503, 'SERVICE_UNAVAILABLE', 'Takip şu anda doğrulanamıyor. Yeniden deneyin.');
+    }
+  });
+
+  app.get(`${API_PREFIX}/renewals/:id/tasks/:taskId/closure`, async (c) => {
+    const authenticated = await authenticateAndResolve(c);
+    if ('error' in authenticated) return authenticated.error;
+    const id = z
+      .string()
+      .min(1)
+      .max(128)
+      .regex(/^[A-Za-z0-9_-]+$/);
+    const renewalId = id.safeParse(c.req.param('id'));
+    const taskId = id.safeParse(c.req.param('taskId'));
+    if (!renewalId.success || !taskId.success)
+      return fail(c, 400, 'VALIDATION_ERROR', 'Geçersiz istek.');
+    try {
+      const closedTask = await readRenewalTaskClosure(
+        authenticated.context,
+        c.env.DB,
+        renewalId.data,
+        taskId.data,
+      );
+      c.header('Cache-Control', 'private, no-store');
+      return c.json(
+        { success: true, data: { closedTask }, timestamp: new Date().toISOString() },
+        200,
+      );
+    } catch (error) {
+      if (error instanceof TaskNotFoundError || error instanceof TaskForbiddenError)
+        return fail(c, 404, 'NOT_FOUND', 'Kayıt bulunamadı.');
+      return fail(c, 503, 'SERVICE_UNAVAILABLE', 'Takip şu anda okunamıyor. Yeniden deneyin.');
     }
   });
 
@@ -523,6 +562,16 @@ export function registerTaskRoutes(
           return fail(c, 404, 'NOT_FOUND', 'Kayıt bulunamadı.');
         }
         if (error instanceof OptimisticConcurrencyError) {
+          const closed =
+            action === 'restore'
+              ? null
+              : await readClosedRenewalTask(
+                  authenticated.context,
+                  c.env.DB,
+                  renewalId,
+                  taskId,
+                ).catch(() => null);
+          if (closed) return fail(c, 409, 'CONFLICT', 'Bu takip zaten tamamlandı.', closed);
           return fail(c, 409, 'CONFLICT', 'Kayıt güncellendi; yeniden yükleyin.');
         }
         if (error instanceof IdempotencyConflictError) {

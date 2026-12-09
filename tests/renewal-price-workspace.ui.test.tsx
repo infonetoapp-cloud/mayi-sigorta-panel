@@ -345,7 +345,7 @@ it('saves an offer amount from a selected call, keeps it across sections and ret
   );
   await new Promise((resolve) => setTimeout(resolve, 20));
   fireEvent.click(screen.getByRole('button', { name: 'Görev listesine dön' }));
-  await screen.findByRole('heading', { name: 'Takip kuyruğu' });
+  await screen.findByRole('heading', { name: 'Takip listesi' });
 });
 it('does not start a first offer against a different task that replaced the selected one', async () => {
   let currentTask = 'task1';

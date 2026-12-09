@@ -169,7 +169,7 @@ it('closes the exact open case with a reason and verifies accepted responses wit
   });
   fireEvent.click(screen.getByRole('button', { name: 'Çalışmayı kapat' }));
   await screen.findByText(/Kapanış sonucu henüz doğrulanamadı/);
-  fireEvent.click(screen.getByRole('button', { name: 'Kayıtlı sonucu doğrula' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Kaydı kontrol et' }));
   await screen.findByText('Çalışma geçersiz kılındı ve bağlı takip kapatıldı.');
   await screen.findByText('Geçersiz çalışma');
   const writes = fetcher.mock.calls.filter(([, init]) => init?.method === 'POST');
@@ -360,7 +360,7 @@ it('freezes an uncertain attempt and retries identical body and key', async () =
   const fetcher = setup({ uncertain: true });
   await fill();
   fireEvent.click(screen.getByRole('button', { name: 'Çalışmayı ve takibi kaydet' }));
-  const retry = await screen.findByRole('button', { name: 'Aynı işlemi tekrar kontrol et' });
+  const retry = await screen.findByRole('button', { name: 'Tekrar dene' });
   await waitFor(() => expect((retry as HTMLButtonElement).disabled).toBe(false));
   expect(
     screen.getByLabelText('Branş (zorunlu)').closest('fieldset')!.hasAttribute('disabled'),
@@ -375,7 +375,7 @@ it('uses only GET after an accepted write when the exact readback is interrupted
   const fetcher = setup({ readbackFail: true });
   await fill();
   fireEvent.click(screen.getByRole('button', { name: 'Çalışmayı ve takibi kaydet' }));
-  const retry = await screen.findByRole('button', { name: 'Kayıtlı sonucu doğrula' });
+  const retry = await screen.findByRole('button', { name: 'Kaydı kontrol et' });
   await waitFor(() => expect((retry as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(retry);
   await screen.findByRole('link', { name: 'Çalışmayı aç' });
@@ -432,7 +432,7 @@ it('protects a draft and an uncertain request from same-customer tab navigation'
   fireEvent.click(screen.getByRole('button', { name: 'Bu ekranda kal' }));
   expect(screen.getByRole('form', { name: 'Yeni teklif çalışması' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Çalışmayı ve takibi kaydet' }));
-  const retry = await screen.findByRole('button', { name: 'Aynı işlemi tekrar kontrol et' });
+  const retry = await screen.findByRole('button', { name: 'Tekrar dene' });
   await waitFor(() => expect((retry as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByRole('link', { name: 'Genel bilgilere dön' }));
   await screen.findByText(

@@ -87,7 +87,7 @@ export function useWorkReturnTarget() {
   if (!origin) return;
   const { bookmark, key } = origin;
   if (bookmark.returnFocus === 'closed-task')
-    return { to: '/today-work', state: { workContext: key }, label: 'Takip kuyruğuna dön' };
+    return { to: '/today-work', state: { workContext: key }, label: 'Takip listesine dön' };
   const section = (Object.keys(workSectionLabels) as Array<keyof typeof workSectionLabels>)
     .reverse()
     .find((id) => bookmark.sections[workSectionLabels[id]]);
@@ -117,12 +117,12 @@ export function useFollowupQueueReturn() {
       listPositionKey: value.positionKey,
       followupQueueRestoreKey: panelKey,
     },
-    label: 'Takip kuyruğuna dön',
+    label: 'Takip listesine dön',
   };
 }
 export function ReturnToWork({ fallback = false }: { fallback?: boolean } = {}) {
   const target = useWorkReturnTarget();
-  if (!target) return fallback ? <BackLink to="/today-work">Takip kuyruğuna dön</BackLink> : null;
+  if (!target) return fallback ? <BackLink to="/today-work">Takip listesine dön</BackLink> : null;
   return (
     <BackLink to={target.to} state={target.state}>
       {target.label}

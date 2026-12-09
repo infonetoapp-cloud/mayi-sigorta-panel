@@ -382,7 +382,7 @@ export function UnrecoveredCustomers({
                   row,
                   editor.mode === 'restore'
                     ? `${row.name} için takip eski tarihi ve saatiyle geri alındı.`
-                    : `${row.name} için takip planlandı. Takip kuyruğunda görebilirsiniz.`,
+                    : `${row.name} için takip planlandı. Takip listesinde görebilirsiniz.`,
                 )
               }
               onChanged={() => finish(row, 'Takip durumu değişti. Liste güncelleniyor.')}

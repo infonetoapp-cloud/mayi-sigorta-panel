@@ -207,7 +207,7 @@ it('keeps an unresolved terminal attempt through queue, task switch, sidebar, na
     await screen.findByRole('button', { name: 'Aynı LOST isteğini yeniden dene' });
     fireEvent.click(screen.getByRole('button', { name: 'Görev listesine dön' }));
     await screen.findByText(
-      'Bu takipteki işlemin sonucu doğrulanmadı. Listeye dönmeden önce sonucu kontrol edin.',
+      'Son kaydın sonucu henüz belli değil. Listeye dönmeden önce ilgili bölümde kontrol edin.',
     );
     const click = new MouseEvent('click', { bubbles: true, cancelable: true });
     act(() => {
@@ -289,7 +289,7 @@ it('refreshes queue after verified closure, removes the old selected task and do
   await open();
   submit();
   await screen.findByText(/Yenilenmedi sonucu kaydedildi/);
-  await screen.findByText('Bu kuyrukta gösterilecek takip bulunmuyor.');
+  await screen.findByText('Bu listede gösterilecek takip yok.');
   expect(screen.queryByRole('form', { name: 'LOST sonuçlandırma' })).toBeNull();
   expect(
     f.fetcher.mock.calls.filter(([u]) => /\/tasks\//.test(u) && !u.includes('today')),
@@ -349,7 +349,7 @@ it('keeps WON dirty snapshot through the return guard and disables LOST/VOIDED/t
         : undefined,
   );
   await select();
-  fireEvent.click(screen.getByRole('button', { name: 'Kazanıldı — mevcut poliçeyi bağla' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Poliçe zaten kesildi — bağla' }));
   await screen.findByRole('combobox', { name: 'Bağlanacak mevcut poliçe' });
   await waitFor(() =>
     expect(screen.queryByText('WON işlemi veya yetkili okuma sürüyor…')).toBeNull(),
@@ -394,7 +394,7 @@ it.each(['communication', 'task', 'LOST', 'VOIDED'])(
     } else if (kind === 'LOST') await open();
     else fireEvent.click(screen.getByRole('button', { name: 'Geçersiz olarak işaretle' }));
     openWorkspaceSection('Sonuç');
-    fireEvent.click(screen.getByRole('button', { name: 'Kazanıldı — mevcut poliçeyi bağla' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Poliçe zaten kesildi — bağla' }));
     expect(screen.queryByRole('form', { name: 'WON mevcut poliçe bağlama' })).toBeNull();
     if (kind === 'communication')
       expect((screen.getByLabelText('Not') as unknown as HTMLInputElement).value).toBe(
@@ -428,7 +428,7 @@ it('keeps CREATE draft exclusive with LINK_POLICY and other terminal branches th
     target: { value: 'DRAFT-ONLY' },
   });
   expect(
-    screen.getByRole('button', { name: 'Kazanıldı — mevcut poliçeyi bağla' }).matches(':disabled'),
+    screen.getByRole('button', { name: 'Poliçe zaten kesildi — bağla' }).matches(':disabled'),
   ).toBe(true);
   expect(
     screen.getByRole('button', { name: 'Yenilenmedi olarak sonuçlandır' }).matches(':disabled'),
@@ -441,6 +441,6 @@ it('keeps CREATE draft exclusive with LINK_POLICY and other terminal branches th
   ).toBe('DRAFT-ONLY');
   fireEvent.click(screen.getByRole('button', { name: 'Poliçelendirmeden vazgeç' }));
   expect(
-    screen.getByRole('button', { name: 'Kazanıldı — mevcut poliçeyi bağla' }).matches(':disabled'),
+    screen.getByRole('button', { name: 'Poliçe zaten kesildi — bağla' }).matches(':disabled'),
   ).toBe(false);
 });

@@ -83,7 +83,7 @@ it('shows the exact successor, submits explicit recall, and retries accepted wri
   fireEvent.click(screen.getByRole('checkbox', { name: /geri alınmasını/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Yeni takip oluştur ve yeniden aç' }));
   await screen.findByText(/İşlem henüz doğrulanamadı/);
-  fireEvent.click(screen.getByRole('button', { name: 'Kayıtlı sonucu doğrula' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Kaydı kontrol et' }));
   await waitFor(() => expect(applied).toHaveBeenCalledOnce());
   const posts = requests.mock.calls.filter(([, init]) => init?.method === 'POST');
   expect(posts).toHaveLength(1);

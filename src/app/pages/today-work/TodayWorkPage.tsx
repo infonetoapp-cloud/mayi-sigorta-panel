@@ -488,7 +488,7 @@ function Workspace({ owner }: { owner: boolean }) {
         ['uncertain', 'saved-unread'].includes(interactionRisk.current.risk))
     ) {
       setOperationMessage(
-        'Bu takipteki işlemin sonucu doğrulanmadı. Listeye dönmeden önce sonucu kontrol edin.',
+        'Son kaydın sonucu henüz belli değil. Listeye dönmeden önce ilgili bölümde kontrol edin.',
       );
       return;
     }
@@ -596,7 +596,7 @@ function Workspace({ owner }: { owner: boolean }) {
         });
       }
       setOperationMessage(
-        'Tarayıcı geri/ileri geçişi durduruldu. Önce teklif/görev/iletişim/sonuçlandırma yazımını doğrulayın veya kaydedilmemiş taslağı açıkça bırakın.',
+        'Sayfadan çıkılmadı: kaydedilmemiş ya da sonucu belli olmayan bir kayıt var. Önce onu kaydedin veya vazgeçin.',
       );
     };
     const unload = (event: BeforeUnloadEvent) => {
@@ -835,7 +835,7 @@ function Workspace({ owner }: { owner: boolean }) {
     <div className="today-modern crm-workspace employee-workspace" data-detail={detailView}>
       {!selected && (
         <PageHeader
-          title="Takip kuyruğu"
+          title="Takip listesi"
           description={
             queue.data
               ? due(queue.data.todayLocalDate + 'T12:00:00Z', queue.data.timezone, true)
@@ -844,7 +844,7 @@ function Workspace({ owner }: { owner: boolean }) {
           action={
             returnToQueuePanel && (
               <ReturnToRecords onClick={() => returnToQueuePanel()}>
-                Takip kuyruğuna dön
+                Takip listesine dön
               </ReturnToRecords>
             )
           }
@@ -954,14 +954,12 @@ function Workspace({ owner }: { owner: boolean }) {
                   ['uncertain', 'saved-unread'].includes(interactionRisk.current.risk))
               ) {
                 setLeave(null);
-                setOperationMessage(
-                  'Önce sonuçlandırma/iletişim işleminin belirsiz sonucunu doğrulayın.',
-                );
+                setOperationMessage('Önce son kaydın sonucunu kontrol edin.');
                 return;
               }
               if (quoteRisk.current?.key === interactionKey && quoteRisk.current.risk.unresolved) {
                 setLeave(null);
-                setOperationMessage('Önce teklif işleminin belirsiz sonucunu doğrulayın.');
+                setOperationMessage('Önce teklif kaydının sonucunu kontrol edin.');
                 return;
               }
               if (
@@ -969,7 +967,7 @@ function Workspace({ owner }: { owner: boolean }) {
                 operationRisk.current.risk.unresolved
               ) {
                 setLeave(null);
-                setOperationMessage('Önce görev işleminin belirsiz sonucunu doğrulayın.');
+                setOperationMessage('Önce takip kaydının sonucunu kontrol edin.');
                 return;
               }
               setLeave(null);
@@ -1001,7 +999,7 @@ function Workspace({ owner }: { owner: boolean }) {
       {queue.data && (
         <>
           <div className="today-workspace" data-selected={!!selected}>
-            <Card className="today-queue" aria-label="Görev kuyruğu">
+            <Card className="today-queue" aria-label="Takipler">
               <CardHeader>
                 <CardTitle>
                   <span ref={heading} tabIndex={-1}>
@@ -1053,7 +1051,7 @@ function Workspace({ owner }: { owner: boolean }) {
                   <p>
                     {queue.searchTerm
                       ? 'Aramanızla eşleşen takip bulunamadı.'
-                      : 'Bu kuyrukta gösterilecek takip bulunmuyor.'}
+                      : 'Bu listede gösterilecek takip yok.'}
                   </p>
                 )}
                 {!!items.length && !visibleItems.length && (
@@ -1073,7 +1071,7 @@ function Workspace({ owner }: { owner: boolean }) {
                         (terminalRisk.current.risk.dirty || terminalRisk.current.risk.unresolved)
                       ) {
                         setOperationMessage(
-                          'Önce sonuçlandırma taslağını kapatın veya yazımını doğrulayın.',
+                          'Önce Sonuç bölümündeki formu kaydedin ya da vazgeçin.',
                         );
                         return;
                       }
@@ -1081,14 +1079,14 @@ function Workspace({ owner }: { owner: boolean }) {
                         operationRisk.current?.key === interactionKey &&
                         operationRisk.current.risk.unresolved
                       ) {
-                        setOperationMessage('Önce belirsiz görev işlemini doğrulayın.');
+                        setOperationMessage('Önce takip kaydının sonucunu kontrol edin.');
                         return;
                       }
                       if (
                         quoteRisk.current?.key === interactionKey &&
                         quoteRisk.current.risk.unresolved
                       ) {
-                        setOperationMessage('Önce belirsiz teklif işlemini doğrulayın.');
+                        setOperationMessage('Önce teklif kaydının sonucunu kontrol edin.');
                         return;
                       }
                       queue.more();
@@ -1458,7 +1456,7 @@ function Workspace({ owner }: { owner: boolean }) {
                     </div>
                   </>
                 ) : (
-                  <p>İşleme başlamak için kuyruktan bir takip seçin.</p>
+                  <p>Başlamak için listeden bir takip seçin.</p>
                 )}
               </CardContent>
             </Card>

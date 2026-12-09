@@ -25,7 +25,8 @@ const rejectionText: Record<string, string> = {
   PRICE_POLICY_MISMATCH: 'Kabul edilen fiyatın şirketi ile poliçenin şirketi eşleşmiyor.',
   POLICY_DIFFERENCE_REASON_REQUIRED: 'Teklif ile poliçe arasındaki farkın nedenini seçin.',
   POLICY_TARGET_INVALID: 'Seçtiğiniz poliçe artık bu çalışma için uygun değil.',
-  CONFLICT: 'Takip, fiyat veya poliçe değişti. Güncel bilgileri yükleyip taslağınızı kontrol edin.',
+  CONFLICT:
+    'Takip, fiyat veya poliçe az önce değişti. Güncel bilgileri açıp yazdıklarınızı kontrol edin.',
 };
 const endSession = () => {
   invalidateCsrfToken();
@@ -105,7 +106,7 @@ export function SalesIssueSection({
           (fresh.customerId !== context.customerId || fresh.branchId !== context.branchId))
       ) {
         setMasked(true);
-        throw Error('Takip değişti. Açık taslağı kapatıp güncel işi açın.');
+        throw Error('Bu takip az önce değişti. Formu kapatıp güncel hâlini açın.');
       }
       setContext(fresh);
       setMasked(mode === 'CREATE_POLICY' && !fresh.canCreate);
@@ -344,7 +345,7 @@ export function SalesIssueSection({
       )}
       {pending && (
         <Button variant="outline" disabled={busy || masked} onClick={() => void send(pending)}>
-          {pending.accepted ? 'Kayıtlı sonucu doğrula' : 'Aynı işlemi tekrar kontrol et'}
+          {pending.accepted ? 'Kaydı kontrol et' : 'Tekrar dene'}
         </Button>
       )}
       {busy && <p role="status">Poliçelendirme bilgileri kontrol ediliyor…</p>}

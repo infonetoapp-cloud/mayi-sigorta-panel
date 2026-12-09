@@ -146,7 +146,7 @@ it('opens a colleague’s shared context without showing it in the personal queu
   );
   await screen.findByRole('heading', { name: 'Müşteri shared' });
   fireEvent.click(screen.getByRole('button', { name: 'Görev listesine dön' }));
-  const queue = screen.getByLabelText('Görev kuyruğu');
+  const queue = screen.getByLabelText('Takipler');
   expect(within(queue).getByRole('button', { name: /Müşteri a/ })).toBeTruthy();
   expect(within(queue).queryByRole('button', { name: /Müşteri shared/ })).toBeNull();
 });
@@ -216,7 +216,7 @@ it('returns from a completed renewal policy to the filtered list without selecti
       </WorkNavigationProvider>
     </MemoryRouter>,
   );
-  const back = screen.getByRole('link', { name: 'Takip kuyruğuna dön' });
+  const back = screen.getByRole('link', { name: 'Takip listesine dön' });
   expect(back.getAttribute('href')).toBe('/today-work');
   fireEvent.click(back);
   await screen.findByRole('button', { name: /Müşteri b/ });
@@ -489,7 +489,7 @@ it('returns to the original conversation and replans from that row after verifie
   expect(restoreForm.getByText(/25 Eki 2099.*16:45/)).toBeTruthy();
   expect(fetcher.mock.calls.filter(([url]) => url.endsWith('/restore'))).toHaveLength(0);
   fireEvent.click(restoreForm.getByRole('button', { name: 'Takibi geri al' }));
-  await row.findByText('Takip kuyruğuna geri alındı.');
+  await row.findByText('Takip listesine geri alındı.');
   const restored = row.getByRole('link', { name: 'Takibi aç' });
   expect(restored.getAttribute('href')).toBe('/today-work?task=new-a&queue=WORK&work=task');
   await waitFor(() => expect(document.activeElement).toBe(restored));

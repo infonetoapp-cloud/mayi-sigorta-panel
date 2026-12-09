@@ -23,7 +23,7 @@ const detailTitles = [
   ['/policies/:id/*', 'Poliçe detayı'],
   [RENEWAL_ANALYSIS_PATH, 'Yenileme Analizi'],
   ['/renewals/:id', 'Yenileme detayı'],
-  ['/today-work/*', 'Takip kuyruğu'],
+  ['/today-work/*', 'Takip listesi'],
   ['/tasks/:taskId', 'Görev detayı'],
   ['/sales-cases/:caseId', 'Teklif çalışması'],
   ['/account/password', 'Şifremi değiştir'],

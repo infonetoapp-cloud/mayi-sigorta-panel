@@ -272,12 +272,12 @@ export function FollowupQueueButton({
           });
         }}
       >
-        <PanelRightOpen aria-hidden="true" /> Takip kuyruğu
+        <PanelRightOpen aria-hidden="true" /> Takip listesi
       </Button>
       {open && (
         <CustomerEditDialog
-          title="Takip kuyruğu"
-          closeLabel="Takip kuyruğunu kapat"
+          title="Takip listesi"
+          closeLabel="Takip listesini kapat"
           onDismiss={() => {
             void navigate(location.pathname + location.search, {
               replace: true,

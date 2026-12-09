@@ -239,7 +239,9 @@ export function SalesPriceEventsPanel({
       {busy && <p role="status">Kayıt kontrol ediliyor…</p>}
       {pending && !busy && (
         <div className="policy-lifecycle-summary">
-          <p>Sonuç kesinleşene kadar taslağı ve işlem anahtarını koruyoruz.</p>
+          <p>
+            Sonuç belli olana kadar yazdıklarınız duruyor; yeniden denemek ikinci kayıt oluşturmaz.
+          </p>
           <Button onClick={() => void verify(pending)}>
             {pending.result ? 'Kaydı yeniden doğrula' : 'Aynı işlemi yeniden dene'}
           </Button>

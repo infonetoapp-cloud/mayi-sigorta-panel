@@ -339,7 +339,7 @@ it('blocks stale/inactive reasons without changing the selection', async () => {
 
   fireEvent.click(screen.getByRole('button', { name: 'Yenilenmedi olarak kaydet' }));
 
-  await screen.findByText(/Seçilen kayıp nedeni değişti veya pasif/);
+  await screen.findByText(/Seçilen kayıp nedeni artık kullanılmıyor/);
 
   expect(writes(f)).toHaveLength(0);
 
@@ -403,7 +403,7 @@ it.each([503, 408, 429])(
 
     submit();
 
-    await screen.findByText(/Yenileme sonucunu doğrulayamadık/);
+    await screen.findByText(/Kaydın ulaşıp ulaşmadığı belli değil/);
 
     expect(
       (screen.getByRole('button', { name: 'Geçersiz olarak işaretle' }) as HTMLButtonElement)
@@ -706,7 +706,7 @@ it.each([401, 403, 404])(
 
     submit();
 
-    await screen.findByText(/korunan hedef ayrıntıları gizlendi/);
+    await screen.findByText(/Bu kaydı görme izniniz doğrulanamadı/);
 
     expect(within(form()).queryByText('Sentetik Müşteri')).toBeNull();
 

@@ -285,7 +285,7 @@ it.each([408, 429, 500, 503])(
     );
     await fill();
     submit();
-    await screen.findByText(/Poliçe kaydını doğrulayamadık/);
+    await screen.findByText(/Poliçe kaydının ulaşıp ulaşmadığı belli değil/);
     expect(
       screen.getByRole('button', { name: 'Poliçelendirmeden vazgeç' }).hasAttribute('disabled'),
     ).toBe(true);
@@ -404,10 +404,8 @@ it('keeps duplicate409 definitive, preserves number, compares original target, a
     ).toBe(false),
   );
   fireEvent.click(screen.getByRole('button', { name: 'Poliçe oluşturma bilgilerini karşılaştır' }));
-  await screen.findByRole('button', { name: 'Aynı takip ile oluşturma taslağını yeniden incele' });
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Aynı takip ile oluşturma taslağını yeniden incele' }),
-  );
+  await screen.findByRole('button', { name: 'Poliçe bilgilerini yeniden kontrol et' });
+  fireEvent.click(screen.getByRole('button', { name: 'Poliçe bilgilerini yeniden kontrol et' }));
   expect(
     (screen.getByLabelText('Yeni poliçe numarası *') as unknown as HTMLInputElement).value,
   ).toBe('NEW-1');

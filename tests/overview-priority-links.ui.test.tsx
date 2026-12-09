@@ -74,8 +74,8 @@ it('opens the existing authorized workflow for each priority task type', async (
       <FollowupQueueButton owner={false} />
     </MemoryRouter>,
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Takip kuyruğu' }));
-  const other = within(await screen.findByRole('dialog', { name: 'Takip kuyruğu' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Takip listesi' }));
+  const other = within(await screen.findByRole('dialog', { name: 'Takip listesi' }));
   expect(
     (await other.findByRole('link', { name: /Genel takip.*Görevi aç/ })).getAttribute('href'),
   ).toBe('/tasks/general%2Fone');

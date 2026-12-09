@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { ChevronDown, Plus, RefreshCw } from 'lucide-react';
 import type {
   ApiResponse,
+  ClosedTaskInfo,
   RenewalTaskReplacementCompletionDto,
   TodayTaskDto,
 } from '../../../shared/types';
@@ -16,6 +17,7 @@ import { renewalFollowupContextFor } from './task-queue-read-schema';
 import { FollowupTimeChoices, followupPresets } from './FollowupTimeChoices';
 import {
   canonicalOccurrence,
+  closedTaskMessage,
   localOccurrence,
   interactionTime,
   interactionOutcomes,
@@ -431,12 +433,16 @@ export function RenewalInteractionsSection({
           setMustRefresh(true);
           setComparison(false);
         }
+        const closedTask =
+          r.status === 409 && envelope && !envelope.success ? envelope.error.closedTask : undefined;
         setError(
-          planned && [403, 404, 409].includes(r.status)
-            ? 'Bu takip az önce değişti; görüşme kaydedilmedi. Yazdıklarınız duruyor. Güncel hâlini görmek için aşağıdaki düğmeyi kullanın.'
-            : r.status === 409
-              ? 'Bu kayıt az önce değişti. Yazdıklarınız duruyor; güncel hâlini görüp yeniden kaydedin.'
-              : info.message,
+          closedTask
+            ? `${closedTaskMessage(closedTask)} Görüşme notunuz duruyor; güncel takibi açıp yeniden kaydedin.`
+            : planned && [403, 404, 409].includes(r.status)
+              ? 'Bu takip az önce değişti; görüşme kaydedilmedi. Yazdıklarınız duruyor. Güncel hâlini görmek için aşağıdaki düğmeyi kullanın.'
+              : r.status === 409
+                ? 'Bu kayıt az önce değişti. Yazdıklarınız duruyor; güncel hâlini görüp yeniden kaydedin.'
+                : info.message,
         );
         return;
       }
@@ -473,6 +479,17 @@ export function RenewalInteractionsSection({
   const locked = busy || blocked || mustRefresh || !!pending || needsRead;
   const inlineEditor = inline && !!data && !blocked && opened;
   const history = data ? displayHistory(data.interactions) : [];
+  async function readClosure(taskId: string) {
+    try {
+      const result = await readCustomerResource<{ closedTask: ClosedTaskInfo | null }>(
+        `/api/renewals/${encodeURIComponent(renewalId)}/tasks/${encodeURIComponent(taskId)}/closure`,
+      );
+      const closed = result?.closedTask;
+      return closed && typeof closed.closedAt === 'string' ? closed : null;
+    } catch {
+      return null;
+    }
+  }
   async function freshFollowup(snapshot: InteractionFollowupTask) {
     // Another save on this screen (an offer amount, for example) may have moved the versions.
     // Use them only while the follow-up is still the one on screen with the same time.
@@ -541,6 +558,12 @@ export function RenewalInteractionsSection({
       if (!checked) return setError('Takip bilgisi okunamadı. Yeniden kaydetmeyi deneyin.');
       if (!('task' in checked) || !checked.task) {
         setFollowupUnavailable(true);
+        const closed = await readClosure(followupSnapshot.taskId);
+        if (view !== epoch.current) return;
+        if (closed)
+          return setError(
+            `${closedTaskMessage(closed)} Görüşme notunuz duruyor: "Tarih değişmesin" ile kaydedin ya da listeye dönüp güncel takibi açın.`,
+          );
         const moved = interactionTime(checked.changed);
         return setError(
           `Bu takip az önce değişti${moved ? ` (yeni zaman: ${moved})` : ''}. Görüşmeyi kaydetmek için "Tarih değişmesin" seçin ya da listeye dönüp güncel takibi açın.`,

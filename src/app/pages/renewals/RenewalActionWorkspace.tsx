@@ -180,7 +180,7 @@ export function RenewalActionWorkspace({
     onApplied(m);
   };
   return (
-    <section aria-label={showFollowup ? 'Takip işlemleri' : 'Yenileme sonucu'}>
+    <section aria-label={showFollowup ? 'Takip işlemleri' : 'Sonuç'}>
       {message && <p role="status">{message}</p>}
       {record.loading && <p role="status">İşlem bilgileri yükleniyor…</p>}
       {record.error && (

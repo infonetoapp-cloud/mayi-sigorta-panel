@@ -7,13 +7,19 @@ import type {
   RenewalTaskPlanDto,
   RenewalTaskReplacementCompletionDto,
   ApiResponse,
+  ClosedTaskInfo,
 } from '../../../shared/types';
 import { Button } from '../../components/ui/button';
 import { RecordEditorPanel } from '../../components/layout/RecordEditorLayout';
 import { getCsrfToken, invalidateCsrfToken } from '../../csrf';
 import { parseAppError } from '../../App';
 import { readCustomerResource, CustomerReadError } from '../customers/customer-resource';
-import { canonicalOccurrence, interactionTime, localOccurrence } from './interaction-model';
+import {
+  canonicalOccurrence,
+  closedTaskMessage,
+  interactionTime,
+  localOccurrence,
+} from './interaction-model';
 import { followupReasons, type FollowupReason } from '../../../shared/followup-reasons';
 import { FollowupTimeChoices } from './FollowupTimeChoices';
 export interface TaskReadback {
@@ -153,6 +159,7 @@ function useOperation(kind: Kind, props: Props, blocked: () => boolean) {
     [compared, setCompared] = useState(false),
     [comparison, setComparison] = useState<TodayTaskDto | null>(null),
     [mustCompare, setMustCompare] = useState(false),
+    [closed, setClosed] = useState<ClosedTaskInfo | 'GONE' | null>(null),
     [busy, setBusy] = useState(false),
     [pending, setPending] = useState<Attempt | null>(null),
     [saved, setSaved] = useState<Attempt | null>(null),
@@ -250,10 +257,7 @@ function useOperation(kind: Kind, props: Props, blocked: () => boolean) {
       setDenied(false);
       setCompared(true);
       setMustCompare(!current.current);
-      if (!current.current)
-        setError(
-          'Bu takip artık açık değil; başka bir oturumda tamamlanmış veya değiştirilmiş olabilir. Listeye dönün.',
-        );
+      if (!current.current) setClosed('GONE');
     } catch {
       if (e === epoch.current && !c.signal.aborted) {
         setOptions(null);
@@ -308,7 +312,7 @@ function useOperation(kind: Kind, props: Props, blocked: () => boolean) {
           throw new Error('INCONSISTENT_READBACK');
         props.onApplied(
           restored
-            ? 'Takip kuyruğuna geri alındı.'
+            ? 'Takip listesine geri alındı.'
             : rescheduled
               ? 'Takip zamanı güncellendi.'
               : 'Yeni takip planlandı.',
@@ -380,6 +384,14 @@ function useOperation(kind: Kind, props: Props, blocked: () => boolean) {
         if (r.status >= 500 || [408, 429].includes(r.status)) throw new Error('UNCERTAIN');
         setPending(null);
         setConfirm(false);
+        const closedTask =
+          r.status === 409 && result && !result.success ? result.error.closedTask : undefined;
+        if (closedTask) {
+          // Someone (or another tab) already closed this follow-up: say who and when, stop here.
+          setClosed(closedTask);
+          setError('');
+          return;
+        }
         if (r.status === 403) invalidateCsrfToken();
         if ([403, 404, 409].includes(r.status)) {
           setMustCompare(true);
@@ -539,6 +551,7 @@ function useOperation(kind: Kind, props: Props, blocked: () => boolean) {
     compared,
     comparison,
     mustCompare,
+    closed,
     compare,
     busy,
     pending,
@@ -561,7 +574,7 @@ function useOperation(kind: Kind, props: Props, blocked: () => boolean) {
     heading,
     trigger,
     dateField,
-    dirty: opened || (inlineComplete && planFollowup),
+    dirty: !closed && (opened || (inlineComplete && planFollowup)),
     unresolved: !!pending || !!saved || busy,
   };
 }
@@ -602,9 +615,17 @@ export function TaskOperationsSection(props: Props) {
   const cancelOnly = props.historyAction === 'cancel';
   const restoreOnly = props.historyAction === 'restore';
   const rescheduleOnly = props.historyAction === 'reschedule';
+  const closedBy = complete.closed ?? assign.closed;
+  if (closedBy)
+    return (
+      <section aria-label="Sonraki arama" className="renewal-interactions">
+        <p role="alert">{closedTaskMessage(closedBy)}</p>
+        {props.onCompleted && <Button onClick={() => props.onCompleted?.()}>Listeye dön</Button>}
+      </section>
+    );
   return (
     <section
-      aria-label={embeddedPlan ? 'Görüşme için takip planlama' : 'Görev işlemleri'}
+      aria-label={embeddedPlan ? 'Görüşme için takip planlama' : 'Sonraki arama'}
       className="renewal-interactions"
     >
       {notice && <p role="alert">{notice}</p>}
@@ -694,7 +715,7 @@ export function TaskOperationsSection(props: Props) {
                   {!props.followupOnly && (op.mustCompare || op.compared) && (
                     <p>
                       İlk kayıt: yenileme v{op.snapshot?.renewalVersion} / görev v
-                      {op.snapshot?.taskVersion}. Yeni sürümler taslağa sessizce geçirilmez.
+                      {op.snapshot?.taskVersion}. Güncel bilgiler kendiliğinden uygulanmaz.
                     </p>
                   )}
                   {(op.mustCompare || op.compared) && (
@@ -739,10 +760,10 @@ export function TaskOperationsSection(props: Props) {
                         {restoreOnly ? (
                           <p>
                             Takip <strong>{interactionTime(props.task.dueAt)}</strong> tarih ve
-                            saatiyle takip kuyruğuna döner.
+                            saatiyle takip listesine döner.
                           </p>
                         ) : cancelOnly ? (
-                          <p>Takip kuyruğundan kaldırılır. Yenileme açık kalır.</p>
+                          <p>Takip listesinden kaldırılır. Yenileme açık kalır.</p>
                         ) : kind === 'complete' ? (
                           <>
                             {inline && (

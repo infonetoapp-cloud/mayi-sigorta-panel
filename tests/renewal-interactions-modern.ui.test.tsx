@@ -432,6 +432,32 @@ it('preserves a conflicting draft, refreshes authorized history and lets the use
     JSON.stringify(attempts[0]![1]!.headers) === JSON.stringify(attempts[1]![1]!.headers),
   ).toBe(false);
 });
+it('names who closed the follow-up and when, keeping the typed note', async () => {
+  fixture((_u, i) =>
+    i?.method === 'POST'
+      ? new Response(
+          JSON.stringify({
+            success: false,
+            error: {
+              code: 'CONFLICT',
+              message: 'Bu takip zaten tamamlandı.',
+              closedTask: {
+                closedAt: '2026-10-18T09:30:00.000Z',
+                closedBy: 'Ayşe Kaya',
+                self: false,
+              },
+            },
+          }),
+          { status: 409 },
+        )
+      : undefined,
+  );
+  mount();
+  await draft();
+  fireEvent.click(screen.getByRole('button', { name: 'İletişim kaydını kaydet' }));
+  await screen.findByText(/Bu takip zaten tamamlandı: Ayşe Kaya, .*12:30.*Görüşme notunuz duruyor/);
+  expect((screen.getByLabelText('Not') as HTMLTextAreaElement).value).toBe('Taslak not');
+});
 it('does not replace a company contact removed by the authorized conflict refresh', async () => {
   let conflict = false;
   const company = {
@@ -670,7 +696,7 @@ it('guards dirty navigation, retains submitted interaction attempts and ignores 
     fireEvent.click(screen.getByRole('button', { name: /Kuyruk b/ }));
     expect(
       screen.getByText(
-        'Bu takipteki işlemin sonucu doğrulanmadı. Listeye dönmeden önce sonucu kontrol edin.',
+        'Son kaydın sonucu henüz belli değil. Listeye dönmeden önce ilgili bölümde kontrol edin.',
       ),
     ).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Kaydetmeden ayrıl' })).toBeNull();

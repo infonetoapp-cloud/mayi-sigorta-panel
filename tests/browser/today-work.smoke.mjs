@@ -289,7 +289,7 @@ try {
       assert.equal(await page.locator('.today-task-row').count(), 21);
       mark('reassignment-' + index);
       await page.getByRole('button', { name: 'Yeniden atama gerekenler', exact: true }).click();
-      await page.getByText('Bu kuyrukta gösterilecek takip bulunmuyor.', { exact: true }).waitFor();
+      await page.getByText('Bu listede gösterilecek takip yok.', { exact: true }).waitFor();
       await page.getByRole('button', { name: 'Açık işler', exact: true }).click();
       await page.locator('.today-task-row').first().waitFor();
     }

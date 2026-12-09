@@ -95,7 +95,7 @@ it('starts with a compact workspace and never collapses a real communication dra
   expect(toolbar.closest('nav')?.nextElementSibling).toBe(panels);
   expect(screen.getByText('Müşteri ve poliçe ayrıntıları', { selector: 'summary' })).toBe(summary);
   const draftLabel = disclosure.getAttribute('aria-describedby');
-  expect(document.getElementById(draftLabel!)?.textContent).toBe('Taslak korunuyor');
+  expect(document.getElementById(draftLabel!)?.textContent).toBe('Kaydedilmemiş bilgi var');
   expect(screen.queryByRole('textbox', { name: 'Not' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: /Yarın/ }));
   fireEvent.change(screen.getByLabelText('Yeni takip zamanı (İstanbul)'), {

@@ -269,7 +269,7 @@ it('redirects old daily-work addresses into the single current workspace', async
       />
     </MemoryRouter>,
   );
-  await screen.findByRole('heading', { name: 'Takip kuyruğu' });
+  await screen.findByRole('heading', { name: 'Takip listesi' });
   expect(screen.queryByText(/klasik çalışma alanı/i)).toBeNull();
   expect(screen.queryByText(/Modern iş kuyruğuna dön/)).toBeNull();
   await screen.findByRole('button', { name: /Müşteri a/ });

@@ -135,7 +135,7 @@ it('preserves frozen body/key on uncertain response and requires the same reques
   const { fetcher, updated } = setup({ uncertain: true });
   await review();
   fireEvent.click(screen.getByRole('button', { name: 'İptali kaydet' }));
-  const retry = await screen.findByRole('button', { name: 'Aynı işlemi tekrar kontrol et' });
+  const retry = await screen.findByRole('button', { name: 'Tekrar dene' });
   await waitFor(() => expect((retry as HTMLButtonElement).disabled).toBe(false));
   expect(screen.queryByRole('button', { name: 'Bilgileri düzenle' })).toBeNull();
   fireEvent.click(retry);
@@ -148,7 +148,7 @@ it('rechecks accepted results without issuing another POST when readback fails',
   const { fetcher, updated } = setup({ readbackFail: true });
   await review();
   fireEvent.click(screen.getByRole('button', { name: 'İptali kaydet' }));
-  const retry = await screen.findByRole('button', { name: 'Kayıtlı sonucu doğrula' });
+  const retry = await screen.findByRole('button', { name: 'Kaydı kontrol et' });
   await waitFor(() => expect((retry as HTMLButtonElement).disabled).toBe(false));
   expect(updated).not.toHaveBeenCalled();
   fireEvent.click(retry);

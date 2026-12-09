@@ -38,7 +38,7 @@ it('replaces the visible region while retaining an inactive risky draft and its 
   fireEvent.click(screen.getByRole('button', { name: 'Teklifler' }));
   expect(screen.queryByRole('textbox', { name: 'Korunan not' })).toBeNull();
   expect(screen.getByRole('region', { name: 'Teklifler' })).toBeTruthy();
-  expect(screen.getByText('İşlem korunuyor')).toBeTruthy();
+  expect(screen.getByText('Yarım kalan iş')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'İletişim' }));
   expect(screen.getByLabelText('Korunan not')).toBe(field);
   expect((field as HTMLInputElement).value).toBe('A müşterisinin taslağı');

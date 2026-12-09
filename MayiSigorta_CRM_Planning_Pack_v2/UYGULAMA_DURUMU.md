@@ -2,6 +2,20 @@
 
 Son güncelleme: **9 Aralık 2026**. Mimari kaynak: [NIHAI_MIMARI_VE_UYGULAMA_PLANI.md](NIHAI_MIMARI_VE_UYGULAMA_PLANI.md), sürüm 1.2/F-27 auth + F-28 recovery + ortak acente/özel Task kararı. Authorization source-of-truth: [RG-00_AUTHORIZATION_CONTRACT.md](RG-00_AUTHORIZATION_CONTRACT.md). Önceki ClamAV/Queue kanıtları tarihsel checkpoint'lerdir; güncel gereksinimler [ileri yönlü supersession kaydındadır](M4_INTERNAL_DOCUMENT_SECURITY_DECISION.md).
 
+## B blok 3 — sade metinler, kapanmış takipte "kim, ne zaman" — 9 Aralık 2026, yerel
+
+Kaynak: `DENETIM_RAPORU_2026-12-08.md` U3, O2. Dal `claude/b2-import`. Commit, push ve yayın yok.
+
+- **O2 — kapanmış takip:** Takip başka bir oturumda kapatıldıysa ekran artık kimin ve ne zaman kapattığını söylüyor: "Bu takip zaten tamamlandı: Ayşe Kaya, 9 Ara 2026 15:38. Yeni kayıt yapılmadı." Aynı kişi başka sekmede kapattıysa "Siz (başka bir sekmede)". Üç yol kapsandı:
+  - "Takibi tamamla / planla" (`TaskOperationsSection`): sunucu 409 cevabına `closedTask` ekliyor. Ekranda işlem düğmeleri ve "Güncel durumu göster" kalkıyor; varsa "Listeye dön" kalıyor. Takip listeden tamamen düştüyse de düğmeler kalkıyor.
+  - "Görüşme sonrası" paneli: kayıt göndermeden önceki kontrol takibin kapandığını görürse yeni `GET /api/renewals/:id/tasks/:taskId/closure` ile kişiyi ve saati okuyor. Sunucu yine de çakışırsa aynı bilgi 409 cevabında geliyor. Görüşme notu silinmiyor; "Tarih değişmesin" ile kaydedilebiliyor.
+  - Kişi ve saat yalnız takibi zaten okuyabilen kullanıcıya veriliyor (yeni uç nokta tamamlama kaynağıyla aynı yetki kontrolünü kullanıyor; 409 yolu yalnız yetki kontrolünden geçmiş yazımda çalışıyor). Takip açıksa `closedTask: null`. Veritabanı değişikliği yok.
+- **U3 — metinler:** "Takip kuyruğu" → "Takip listesi" (tüm ekler dahil). "Görev işlemleri" → "Sonraki arama". "Yenileme sonucu" → "Sonuç". "Kazanıldı — mevcut poliçeyi bağla" → "Poliçe zaten kesildi — bağla". "Kayıtlı sonucu doğrula" → "Kaydı kontrol et", "Aynı işlemi tekrar kontrol et" → "Tekrar dene". Panel rozetleri "Kaydedilmemiş bilgi var / Kayıt sonucu bekleniyor", "Yarım kalan iş". Takip sayfasındaki "taslak / yazım / belirsiz sonucu doğrulayın / yetkili bağlam / benimsendi / işlem anahtarı" içeren yaklaşık 30 mesaj ne olduğunu ve ne yapılacağını söyleyen sade cümlelerle değiştirildi.
+- **Doğrulama:** 69 test dosyası 867/867 (tüm arayüz testleri ve görev, görüşme, müşteri geçmişi API testleri). Yeni testler: tamamlama 409'unda `closedTask`, görüşme+plan 409'unda `closedTask`, closure uç noktası (açık → null, kapalı → kişi/saat, bilinmeyen → 404), iki arayüz testi (kişi/saat metni, düğmelerin kalkması, notun korunması). `tsc`, `eslint`, `prettier` temiz. Yerel kabul sunucusunda Edge ile iki oturum: A takibi "Görüşüldü → Kaydet" ile kapattı; B eski ekrandan "Ulaşılamadı → Kaydet" dedi, kayıt gönderilmedi ve mesaj kişi/saatle göründü; konsol hatası 0.
+- **Bilinen sınır:** Başka bir çalışanın adının göründüğü durum tarayıcıda değil birim testinde doğrulandı; demo verisinde sahibin kendi listesinde çalışanın takibi görünmüyor.
+- **Not:** `tests/browser/` altındaki eski faz kanıt betikleri (`phase3-*`, `modern-workspace`, `airy-workspace` vb.) B1 öncesi düğme adlarını kullanıyor; CI yalnız `app-shell.smoke.mjs`'i çalıştırıyor, o güncel.
+- **Sonraki tek görev:** B blok 4 — O8/U6–U10/D2 (izne göre menü, 768–1100 px kelime kırılması, yazı boyu ve kontrast, yoğun müşteri tablosu, `tel:` bağlantısı ve "Telefon ekle", iskelet yükleme, axe link-name, kenar çubuğu taşması, Yenileme Analizi sayfasının iç içe yapısı).
+
 ## B blok 2 — teklif karşılaştırma tablosu, satırdan "Müşteri bunu seçti → Poliçeleştir", tek para okuyucu — 9 Aralık 2026, yerel
 
 Kaynak: `DENETIM_RAPORU_2026-12-08.md` Y1, U4, U5, O3, Y2. Dal `claude/b2-import`. Commit, push ve yayın yok.
@@ -14,7 +28,7 @@ Kaynak: `DENETIM_RAPORU_2026-12-08.md` Y1, U4, U5, O3, Y2. Dal `claude/b2-import
 - Teklif tablosu kilitliyse nedeni yazılı. Sonuç paneli kaydedilmemiş bilgi varken sade mesaj veriyor. Eski teklif bölümünün adı "Eski teklif belgeleri".
 - **Doğrulama:** 64 arayüz test dosyası 810/810 (yeni: `renewal-offer-table` 5 test, sihirbazın seçili fiyatla açılması 1 test, para okuyucu 1 test; teklif alanı testleri yeni tabloya göre yazıldı). `tsc`, `prettier`, `eslint` temiz. Yerel kabul sunucusunda Edge ile, konsol hatası 0: tutar gir → kaydet → "Müşteri bunu seçti" → "Poliçeleştir" → poliçe no → Devam et → Poliçeyi kaydet = **5 tık + 2 alan** (önce yaklaşık 20 tık + 3 alan). Kayıttan sonra kuyrukta "Yeni poliçe kaydedildi…" ve "Poliçeyi aç" görünüyor. Tablo 1440/768/390 px'te yatay taşma olmadan çiziliyor. Demo kataloğunda tek şirket olduğu için üç şirketli kayıt tarayıcıda değil birim testinde doğrulandı.
 - **Bilerek kapsam dışı:** eski teklif modelinin (QuoteVersion) yazımının tamamen kapatılması ve veri geçişi; poliçe sihirbazı hâlâ eski "gönderilmiş teklif" seçeneklerini de okuyor. Satış çalışması sayfasındaki (yenileme dışı) fiyat ekranı değişmedi.
-- **Sonraki tek görev:** B blok 3 — U3/O2 (kalan teknik metinler, kimin tamamladığını söyleyen çakışma mesajı, kapanmış takipte işlem düğmelerinin gizlenmesi).
+- **Sonraki tek görev:** B blok 3 (yukarıdaki bölümde yapıldı).
 
 ## B blok 1 — tek "Görüşme sonrası" paneli, onay kutularının kaldırılması, Zamanı değiştir + Geri al — 9 Aralık 2026, yerel
 

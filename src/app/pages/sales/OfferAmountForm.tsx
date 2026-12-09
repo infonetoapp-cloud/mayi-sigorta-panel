@@ -200,7 +200,7 @@ export function OfferAmountForm({
           <p role="status">{saved}</p>
           {onContinue && (
             <Button type="button" variant="outline" onClick={onContinue}>
-              Yenileme sonucuna geç
+              Sonuca geç
             </Button>
           )}
         </div>

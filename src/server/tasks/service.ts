@@ -105,6 +105,61 @@ function activeMembership(context: AuthenticatedUserContext): ActiveMembership {
   return active as ActiveMembership;
 }
 
+/**
+ * Who closed a renewal follow-up and when. Only called after the caller's own write on this
+ * task passed authorization and then lost the version race, so it reveals nothing new.
+ */
+export async function readClosedRenewalTask(
+  context: AuthenticatedUserContext,
+  db: D1Database,
+  renewalId: string,
+  taskId: string,
+): Promise<{ closedAt: string; closedBy: string | null; self: boolean } | null> {
+  const active = activeMembership(context);
+  const row = await db
+    .prepare(
+      `SELECT t.completed_at AS closed_at,t.completed_by_membership_id AS closed_by_id,
+          nullif(trim(u.display_name),'') AS closed_by
+       FROM tasks t
+       LEFT JOIN agency_memberships m ON m.agency_id=t.agency_id AND m.id=t.completed_by_membership_id
+       LEFT JOIN users u ON u.id=m.user_id
+       WHERE t.agency_id=? AND t.renewal_id=? AND t.id=? AND t.kind='RENEWAL_FOLLOWUP'
+         AND t.status='COMPLETED'`,
+    )
+    .bind(active.agencyId, renewalId, taskId)
+    .first<{ closed_at: string; closed_by_id: string; closed_by: string | null }>();
+  if (!row) return null;
+  return {
+    closedAt: row.closed_at,
+    closedBy: row.closed_by,
+    self: row.closed_by_id === active.id,
+  };
+}
+
+/**
+ * Read who closed a renewal follow-up the caller may read. Returns null while it is still open.
+ * Used when a stale screen notices its follow-up is gone, before sending anything.
+ */
+export async function readRenewalTaskClosure(
+  context: AuthenticatedUserContext,
+  db: D1Database,
+  renewalId: string,
+  taskId: string,
+) {
+  const active = activeMembership(context);
+  const row = await loadPrimaryTaskForCompletion(db, active.agencyId, renewalId, taskId);
+  if (!row) throw new TaskNotFoundError();
+  await authorizeTaskParents(db, context, row);
+  const renewalRead = await authorize(db, context, 'renewal.read', renewalResource(row));
+  const taskRead = await authorize(db, context, 'task.read', taskResource(row, true));
+  if (
+    (taskRead.effectiveScope !== 'AGENCY' && taskRead.effectiveScope !== 'ASSIGNED') ||
+    (renewalRead.effectiveScope !== 'AGENCY' && renewalRead.effectiveScope !== 'ASSIGNED')
+  )
+    throw new TaskForbiddenError();
+  return readClosedRenewalTask(context, db, renewalId, taskId);
+}
+
 async function authorize(
   db: D1Database,
   context: AuthenticatedUserContext,
