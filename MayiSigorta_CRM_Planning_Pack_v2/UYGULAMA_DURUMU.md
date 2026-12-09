@@ -2,6 +2,16 @@
 
 Son güncelleme: **10 Aralık 2026**. Mimari kaynak: [NIHAI_MIMARI_VE_UYGULAMA_PLANI.md](NIHAI_MIMARI_VE_UYGULAMA_PLANI.md), sürüm 1.2/F-27 auth + F-28 recovery + ortak acente/özel Task kararı. Authorization source-of-truth: [RG-00_AUTHORIZATION_CONTRACT.md](RG-00_AUTHORIZATION_CONTRACT.md). Önceki ClamAV/Queue kanıtları tarihsel checkpoint'lerdir; güncel gereksinimler [ileri yönlü supersession kaydındadır](M4_INTERNAL_DOCUMENT_SECURITY_DECISION.md).
 
+## Test kararlılığı düzeltmesi canlıya alındı — 10 Aralık 2026
+
+Kullanıcı yetkisi: "Evet, canlıya al".
+
+- **Birleştirme:** PR #27, sekiz CI denetimi yeşil → `main` = `479a43a`, dal ağacıyla birebir aynı.
+- **Dağıtım:** yalnız ana uygulama, `wrangler deploy --env production`. Önceki sürüm `faafa95e-fdb0-4f31-92bd-d30d5d626236`, yeni sürüm `bb4e894f-37c8-47b3-ad4f-78bc70fa093c` (%100). Değişen yalnız sunucudaki `closeRenewalLost` tekrar okuma yolu. İstemci paketi aynı kaldı (`478507c9…`). Migration yok, yedek işçisine dokunulmadı.
+- **Kontrol:**
+  - `/`, `/login`, `/renewals` ve `/api/health` 200, oturumsuz `/api/auth/session` 401 döndü.
+  - 10 Aralık gece yedeği `d1-backup-daily-2026-12-10`, Cloudflare iş akışı kaydında salt okunur kontrol edildi. 21:00 UTC'de tek çalıştırma oldu, yeniden deneme gerekmedi. Durum "Completed". Son adım `write-verify-COMPLETE-last` başarılı.
+
 ## Ara sıra kırılan iki test kararlı hale getirildi — 10 Aralık 2026, yerel
 
 Kullanım turu PR #26'nın CI'ında iki test yük altında birer kez kırıldı, tekrar çalıştırınca geçti. Dal `claude/flaky-tests-determinism`. Canlıda yazım, migration ve dağıtım yok.
@@ -20,6 +30,15 @@ Kullanım turu PR #26'nın CI'ında iki test yük altında birer kez kırıldı,
   - İlgili dört dosya (`renewals.m3-t03-terminal`, `renewal-loss-cycle.api`, `customer-history.api`, `auth.restore-proof`) birlikte: 103/103.
   - `tsc` ve eslint temiz. Değişen dosyalar prettier'dan temiz geçiyor (yerel Windows kopyasındaki satır sonu uyarıları depodaki LF dosyalarda yok).
 - **Açık:** Aynı "makbuz okundu, sonra durum değişti" aralığı diğer idempotent komutlarda (iptal, yeniden açma, kazanıldı kapanışı vb.) de olabilir. Bu turda yalnız kırılan komut düzeltildi; diğerleri ayrı iş olarak ele alınmalı.
+## Kullanım turu canlıya alındı — 10 Aralık 2026
+
+Kullanıcı yetkisi: "Evet, canlıya al".
+
+- **CI:** İlk çalıştırmada `app.m2-t03-ui` testi saat dilimini eski metin kutusunda arıyordu; `35e32cc` ile düzeltildi. İkinci çalıştırmada `renewal-loss-cycle.api` eşzamanlılık testi bir kez 409 verdi. Değişiklik sunucu koduna dokunmuyor ve test tek başına 3/3 geçti; yalnız kırmızı iş yeniden çalıştırıldı ve geçti, sekiz denetimin hepsi yeşil. Yerelde tam takım 3568 geçti, 3 atlandı. Yerel shard 2 çalıştırmasında `customer-history.api` sıralama testi de bir kez kırmızı çıktı, tek başına 3/3 geçti. İki aralıklı test ayrı izlenmeli.
+- **Birleştirme:** PR #26 → `main` = `ebc32c9`, dal ağacıyla birebir aynı.
+- **Dağıtım:** yalnız ana uygulama, `wrangler deploy --env production`. Önceki sürüm `7d135f7e-2b15-4350-a9c1-640d992d31c7`, yeni sürüm `faafa95e-fdb0-4f31-92bd-d30d5d626236` (%100). Migration yok, yedek işçisine dokunulmadı.
+- **Kontrol:** `/`, `/login`, `/renewals` ve `/api/health` 200, oturumsuz `/api/auth/session` 401 döndü. Canlının sunduğu dosyalar doğrulanan paketle aynı: `index-Dz7buhIK.js`, `index-B5o7DwEf.css`, paket özeti `478507c9…`.
+- **Açık:** kullanıcı Edge'de giriş yapıp ekranları görebilir. 21 UTC yedeğinin COMPLETE olduğu kontrolü bekliyor.
 
 ## Kullanım turu — sahip ve çalışan gözüyle sadeleştirme — 9 Aralık 2026, yerel
 
