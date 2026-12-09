@@ -38,6 +38,8 @@ import { TodayRenewalOffers } from './TodayRenewalOffers';
 import { registerQuotePopGuard } from './quote-navigation';
 import { RenewalOutcomesSection } from './RenewalOutcomesSection';
 import { OperationSelector, OperationPanel } from '../../components/workspace/OperationWorkspace';
+import { getCsrfToken, invalidateCsrfToken } from '../../csrf';
+import { parseAppError } from '../../App';
 import { WorkQueueTable, workQueueBuckets } from './WorkQueueTable';
 import { renewalWorkAction, workStatuses, WorkStatus } from './work-presentation';
 import {
@@ -138,6 +140,13 @@ function Workspace({ owner }: { owner: boolean }) {
   const [terminalBlocking, setTerminalBlocking] = useState(false);
   const [quoteBlocking, setQuoteBlocking] = useState(false);
   const [communicationPinned, setCommunicationPinned] = useState(false);
+  const [rescheduling, setRescheduling] = useState(false);
+  const [rescheduleNotice, setRescheduleNotice] = useState('');
+  const [undo, setUndo] = useState<{ taskId: string; renewalId: string; dueAt: string } | null>(
+    null,
+  );
+  const rescheduleFrom = useRef<string | null>(null);
+  const rescheduleRisk = useRef<{ key: string; risk: TaskOperationRisk } | null>(null);
   const [taskPinned, setTaskPinned] = useState(false);
   const leaveHeading = useRef<HTMLHeadingElement>(null),
     activeInteraction = useRef<string | null>(null),
@@ -328,11 +337,16 @@ function Workspace({ owner }: { owner: boolean }) {
     return !(
       (taskRisk && (taskRisk.dirty || taskRisk.unresolved)) ||
       (outcomeRisk && (outcomeRisk.dirty || outcomeRisk.unresolved)) ||
-      (interactionRisk.current?.key === interactionKey && interactionRisk.current.risk !== 'clean')
+      // A call note being typed does not block offers: the call save re-reads the follow-up first.
+      (interactionRisk.current?.key === interactionKey &&
+        ['uncertain', 'saved-unread'].includes(interactionRisk.current.risk))
     );
   }
+  // Offer amounts live inside "Görüşme sonrası"; old links to the offers section open it there.
+  const panelTitle = (title: string | null | undefined) =>
+    title === workSectionLabels.quotes ? workSectionLabels.communication : title;
   function sectionActive(title: string) {
-    if (focusedSection?.key === interactionKey) return focusedSection.title === title;
+    if (focusedSection?.key === interactionKey) return panelTitle(focusedSection.title) === title;
     const restored =
       selected?.taskId === bookmark?.taskId
         ? Object.values(workSectionLabels)
@@ -341,11 +355,114 @@ function Workspace({ owner }: { owner: boolean }) {
         : undefined;
     const requested = new URLSearchParams(route.search).get('work');
     const requestedTitle = Object.entries(workSectionLabels).find(([id]) => id === requested)?.[1];
-    return title === (requestedTitle ?? restored ?? 'Teklifler');
+    return title === panelTitle(requestedTitle ?? restored ?? workSectionLabels.communication);
   }
   useEffect(() => {
     if (interactionKey) setOperationMessage('');
   }, [interactionKey]);
+  // A time change refreshes the queue; stay on the same follow-up and keep its receipt.
+  const reselect = useRef<string | null>(null);
+  const noticeTask = useRef<string | null>(null);
+  useEffect(() => {
+    const id = reselect.current;
+    if (!id || selected) return;
+    if (contextRows.some((task) => task.kind !== 'GENERAL' && task.taskId === id)) {
+      reselect.current = null;
+      setSelection({ id, queue: queue.view, authority: queue.authority });
+    }
+  }, [queue.authority, queue.data, queue.view, selected]);
+  useEffect(() => {
+    if (!selected || selected.taskId === noticeTask.current) return;
+    noticeTask.current = selected.taskId;
+    setRescheduling(false);
+    setRescheduleNotice('');
+    setUndo(null);
+    rescheduleRisk.current = null;
+  }, [selected?.taskId]);
+  useEffect(() => {
+    if (!undo) return;
+    const timer = setTimeout(() => setUndo(null), 10_000);
+    return () => clearTimeout(timer);
+  }, [undo]);
+  function canOperateTask() {
+    if (activeInteraction.current !== interactionKey) return false;
+    if (
+      terminalRisk.current?.key === interactionKey &&
+      (terminalRisk.current.risk.dirty || terminalRisk.current.risk.unresolved)
+    )
+      return false;
+    if (
+      quoteRisk.current?.key === interactionKey &&
+      (quoteRisk.current.risk.dirty || quoteRisk.current.risk.unresolved)
+    ) {
+      setOperationMessage(
+        'Teklifler bölümünde kaydedilmemiş bir tutar var. Önce onu kaydedin veya vazgeçin.',
+      );
+      return false;
+    }
+    if (
+      interactionRisk.current?.key === interactionKey &&
+      interactionRisk.current.risk !== 'clean'
+    ) {
+      setOperationMessage(
+        'Görüşme sonrası formunda kaydedilmemiş bilgi var. Önce onu kaydedin veya temizleyin.',
+      );
+      return false;
+    }
+    return true;
+  }
+  async function undoReschedule() {
+    const target = undo,
+      task = selected;
+    setUndo(null);
+    if (!target || !task || task.taskId !== target.taskId) return;
+    setRescheduleNotice('Geri alınıyor…');
+    try {
+      const csrf = await getCsrfToken();
+      const response = await fetch(
+        `/api/renewals/${encodeURIComponent(target.renewalId)}/tasks/${encodeURIComponent(target.taskId)}/reschedule`,
+        {
+          method: 'POST',
+          cache: 'no-store',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': csrf,
+            'Idempotency-Key': crypto.randomUUID(),
+          },
+          body: JSON.stringify({
+            expectedRenewalVersion: task.renewalVersion,
+            expectedTaskVersion: task.taskVersion,
+            dueAt: target.dueAt,
+          }),
+        },
+      );
+      if (response.status === 401) {
+        parseAppError(401);
+        return;
+      }
+      if (response.status === 403) invalidateCsrfToken();
+      const body = (await response.json().catch(() => null)) as {
+        success?: boolean;
+        data?: { taskId?: string; dueAt?: string; taskVersion?: number };
+      } | null;
+      if (
+        !response.ok ||
+        !body?.success ||
+        body.data?.taskId !== target.taskId ||
+        body.data.dueAt !== target.dueAt ||
+        body.data.taskVersion !== task.taskVersion + 1
+      )
+        throw new Error('UNDO_FAILED');
+      const fresh = await queue.readOperation(target.taskId, new AbortController().signal);
+      reselect.current = target.taskId;
+      fresh.apply();
+      setRescheduleNotice(
+        `Geri alındı. Takip zamanı yine ${due(target.dueAt, queue.data?.timezone ?? 'Europe/Istanbul')}.`,
+      );
+    } catch {
+      setRescheduleNotice('Geri alınamadı. "Zamanı değiştir" ile elle düzeltebilirsiniz.');
+    }
+  }
   useEffect(() => {
     setLeave(null);
     interactionRisk.current = null;
@@ -373,7 +490,10 @@ function Workspace({ owner }: { owner: boolean }) {
       setOperationMessage('Listeye dönmeden önce teklif kaydının sonucunu kontrol edin.');
       return;
     }
-    if (operationRisk.current?.key === interactionKey && operationRisk.current.risk.unresolved) {
+    if (
+      (operationRisk.current?.key === interactionKey && operationRisk.current.risk.unresolved) ||
+      (rescheduleRisk.current?.key === interactionKey && rescheduleRisk.current.risk.unresolved)
+    ) {
       setOperationMessage(
         'Görev işleminin sonucu çözülmeden liste veya hedef değiştirilemez. Aynı isteği ya da yalnız okumayı yeniden deneyin; işlem iptal edilmiş değildir.',
       );
@@ -541,12 +661,7 @@ function Workspace({ owner }: { owner: boolean }) {
           .toLocaleLowerCase('tr-TR')
           .includes(draftSearch)),
   );
-  const operationIds: Array<keyof typeof workSectionLabels> = [
-    'communication',
-    'quotes',
-    'task',
-    'outcomes',
-  ];
+  const operationIds: Array<keyof typeof workSectionLabels> = ['communication', 'task', 'outcomes'];
   const activeOperation =
     operationIds.find((id) => sectionActive(workSectionLabels[id])) ?? 'communication';
   const nextOperation = useRef<keyof typeof workSectionLabels | null>(null);
@@ -563,7 +678,7 @@ function Workspace({ owner }: { owner: boolean }) {
     if (moveFocus) nextOperation.current = id;
     sectionHint(id, true);
   }
-  const quoteView = !!selected && activeOperation === 'quotes';
+  const quoteView = !!selected && activeOperation === 'communication';
   const detailView = !!selected;
   useLayoutEffect(() => {
     if (sectionScroll.current === null) return;
@@ -578,7 +693,7 @@ function Workspace({ owner }: { owner: boolean }) {
     }
   }, [activeOperation]);
   const operationRisks = {
-    communication: communicationPinned,
+    communication: communicationPinned || quoteBlocking,
     task: taskPinned,
     quotes: quoteBlocking,
     outcomes: terminalBlocking,
@@ -666,12 +781,11 @@ function Workspace({ owner }: { owner: boolean }) {
         risk: operationRisks[id],
         unresolved:
           id === 'communication'
-            ? ['uncertain', 'saved-unread'].includes(interactionRisk.current?.risk ?? '')
+            ? ['uncertain', 'saved-unread'].includes(interactionRisk.current?.risk ?? '') ||
+              !!quoteRisk.current?.risk.unresolved
             : id === 'task'
               ? operationUnresolved
-              : id === 'quotes'
-                ? quoteRisk.current?.risk.unresolved
-                : terminalRisk.current?.risk.unresolved,
+              : terminalRisk.current?.risk.unresolved,
       }))}
     />
   );
@@ -818,13 +932,9 @@ function Workspace({ owner }: { owner: boolean }) {
       {leave && (
         <NavigationDecision onStay={stay}>
           <h3 id="navigation-decision-title" ref={leaveHeading} tabIndex={-1}>
-            Hedefi değiştirmeden önce
+            Kaydedilmemiş değişiklik var
           </h3>
-          <p>
-            Kaydedilmemiş taslak veya doğrulanmamış bir işlem var. Ayrılmak sunucuya ulaşmış isteği
-            iptal etmez. Bu bölümün taslağı/anahtarı kaybolabilir; yeni kayıt göndermeden önce
-            geçmişi yetkili okuyup kontrol edin.
-          </p>
+          <p>Ayrılırsanız bu ekranda yazdıklarınız kaybolur.</p>
           <Button variant="outline" onClick={stay}>
             Bu ekranda kal
           </Button>
@@ -860,7 +970,7 @@ function Workspace({ owner }: { owner: boolean }) {
               action();
             }}
           >
-            Ayrılmayı onayla
+            Kaydetmeden ayrıl
           </Button>
         </NavigationDecision>
       )}
@@ -1036,10 +1146,35 @@ function Workspace({ owner }: { owner: boolean }) {
                           <dt>
                             <CalendarClock aria-hidden="true" /> Takip zamanı
                           </dt>
-                          <dd>
+                          <dd className="today-due-fact">
                             <time dateTime={selected.dueAt}>
                               {due(selected.dueAt, queue.data.timezone)}
                             </time>
+                            {!selected.needsReassignment && !rescheduling && (
+                              <button
+                                type="button"
+                                className="today-due-change"
+                                onClick={() => {
+                                  if (
+                                    operationRisk.current?.key === interactionKey &&
+                                    (operationRisk.current.risk.dirty ||
+                                      operationRisk.current.risk.unresolved)
+                                  ) {
+                                    setOperationMessage(
+                                      'Sonraki arama bölümünde açık bir form var. Önce onu kaydedin veya vazgeçin.',
+                                    );
+                                    return;
+                                  }
+                                  if (!canOperateTask()) return;
+                                  rescheduleFrom.current = selected.dueAt;
+                                  setRescheduleNotice('');
+                                  setUndo(null);
+                                  setRescheduling(true);
+                                }}
+                              >
+                                Zamanı değiştir
+                              </button>
+                            )}
                           </dd>
                         </div>
                         <CustomerCallFact
@@ -1065,6 +1200,53 @@ function Workspace({ owner }: { owner: boolean }) {
                       </dl>
                       <CustomerActiveBranches customerId={selected.customerId} />
                     </section>
+                    {rescheduling && (
+                      <div className="today-reschedule">
+                        <TaskOperationsSection
+                          followupOnly
+                          historyAction="reschedule"
+                          key={'reschedule:' + interactionKey}
+                          task={selected}
+                          read={(signal, _result, closed) =>
+                            queue.readOperation(selected.taskId, signal, closed)
+                          }
+                          canOperate={canOperateTask}
+                          onRisk={(risk) => {
+                            if (activeInteraction.current === interactionKey)
+                              rescheduleRisk.current = { key: interactionKey!, risk };
+                          }}
+                          onDismissPlan={() => {
+                            rescheduleRisk.current = null;
+                            setRescheduling(false);
+                          }}
+                          onApplied={() => {
+                            reselect.current = selected.taskId;
+                            rescheduleRisk.current = null;
+                            setRescheduling(false);
+                            const previous = rescheduleFrom.current;
+                            rescheduleFrom.current = null;
+                            setRescheduleNotice('Takip zamanı güncellendi.');
+                            // Undo moves the time back; a time already in the past cannot be restored.
+                            if (previous && Date.parse(previous) > Date.now() + 60_000)
+                              setUndo({
+                                taskId: selected.taskId,
+                                renewalId: selected.renewalId,
+                                dueAt: previous,
+                              });
+                          }}
+                        />
+                      </div>
+                    )}
+                    {rescheduleNotice && !rescheduling && (
+                      <div className="today-reschedule-receipt">
+                        <p role="status">{rescheduleNotice}</p>
+                        {undo && (
+                          <Button variant="outline" onClick={() => void undoReschedule()}>
+                            Geri al
+                          </Button>
+                        )}
+                      </div>
+                    )}
                     {recordLinks}
                     {taskFacts}
                     {operationSelector}
@@ -1073,15 +1255,52 @@ function Workspace({ owner }: { owner: boolean }) {
                       <OperationPanel
                         key={'communication-panel:' + interactionKey}
                         id="communication"
-                        title="İletişim"
-                        active={sectionActive('İletişim')}
+                        title={workSectionLabels.communication}
+                        active={sectionActive(workSectionLabels.communication)}
                       >
-                        <fieldset
-                          disabled={operationUnresolved || quoteBlocking || terminalBlocking}
-                          className="task-interaction-boundary"
-                        >
-                          <legend className="sr-only">İletişim bölümü</legend>
+                        {terminalBlocking && (
+                          <p role="status" className="interaction-blocked-note">
+                            Sonuç bölümünde açık bir form var. Önce onu kaydedin veya vazgeçin.
+                          </p>
+                        )}
+                        <div className="task-interaction-boundary">
                           <RenewalInteractionsSection
+                            inlineForm
+                            disabled={operationUnresolved || terminalBlocking}
+                            submitBlockedReason={
+                              quoteBlocking
+                                ? 'Teklif tutarı henüz kaydedilmedi. Önce "Tutarı kaydet"e basın veya tutarı silin.'
+                                : undefined
+                            }
+                            between={
+                              <fieldset
+                                disabled={terminalBlocking}
+                                className="task-interaction-boundary interaction-offers"
+                              >
+                                <legend className="sr-only">Teklif tutarları</legend>
+                                <TodayRenewalOffers
+                                  active={quoteView}
+                                  task={selected}
+                                  compareRenewal={async (signal) => {
+                                    const fresh = await queue.readOperation(
+                                      selected.taskId,
+                                      signal,
+                                    );
+                                    return fresh.current?.renewalId === selected.renewalId
+                                      ? fresh.current.renewalVersion
+                                      : null;
+                                  }}
+                                  canOperate={canOperateQuote}
+                                  onBlocked={() =>
+                                    setOperationMessage(
+                                      'Önceki kaydın sonucu bekleniyor. Birkaç saniye sonra yeniden deneyin.',
+                                    )
+                                  }
+                                  onRisk={onQuoteRisk}
+                                  onContinueToOutcome={() => openOperation('outcomes', true)}
+                                />
+                              </fieldset>
+                            }
                             key={interactionKey}
                             renewalId={selected.renewalId}
                             recordName={
@@ -1089,7 +1308,9 @@ function Workspace({ owner }: { owner: boolean }) {
                                 ? `${selected.customerDisplayName} · ${selected.policyNumber}`
                                 : selected.customerDisplayName
                             }
-                            onContinueToOffer={() => guarded(() => openOperation('quotes', true))}
+                            // Switching tabs keeps every section mounted, so a typed note is not lost.
+                            onOpenOutcome={() => openOperation('outcomes', true)}
+                            followupLatest={selected.policyEndDate}
                             followupTask={
                               taskPinned || selected.needsReassignment ? undefined : selected
                             }
@@ -1114,52 +1335,35 @@ function Workspace({ owner }: { owner: boolean }) {
                               }
                             }}
                           />
-                        </fieldset>
+                        </div>
                       </OperationPanel>
                       <OperationPanel
                         key={'task-panel:' + interactionKey}
                         id="task"
-                        title="Görev işlemleri"
-                        active={sectionActive('Görev işlemleri')}
+                        title={workSectionLabels.task}
+                        active={sectionActive(workSectionLabels.task)}
                       >
                         <fieldset
                           disabled={quoteBlocking || terminalBlocking}
                           className="task-interaction-boundary"
                         >
-                          <legend className="sr-only">Görev işlemleri alanı</legend>
+                          <legend className="sr-only">Sonraki arama</legend>
                           <TaskOperationsSection
                             followupOnly
                             allowCompleteOnly
                             key={'operations:' + interactionKey}
                             task={selected}
-                            read={(signal) => queue.readOperation(selected.taskId, signal)}
+                            read={(signal, _result, closed) =>
+                              queue.readOperation(selected.taskId, signal, closed)
+                            }
                             canOperate={() => {
-                              if (activeInteraction.current !== interactionKey) return false;
                               if (
-                                terminalRisk.current?.key === interactionKey &&
-                                (terminalRisk.current.risk.dirty ||
-                                  terminalRisk.current.risk.unresolved)
+                                rescheduleRisk.current?.key === interactionKey &&
+                                (rescheduleRisk.current.risk.dirty ||
+                                  rescheduleRisk.current.risk.unresolved)
                               )
                                 return false;
-                              if (
-                                quoteRisk.current?.key === interactionKey &&
-                                (quoteRisk.current.risk.dirty || quoteRisk.current.risk.unresolved)
-                              ) {
-                                setOperationMessage(
-                                  'Önce teklif taslağını açıkça kapatın veya teklif yazımını doğrulayın.',
-                                );
-                                return false;
-                              }
-                              if (
-                                interactionRisk.current?.key === interactionKey &&
-                                interactionRisk.current.risk !== 'clean'
-                              ) {
-                                setOperationMessage(
-                                  'İletişim taslağını açıkça kapatın veya iletişim yazımını doğrulayın. Görev işlemi iletişim taslağını/anahtarını silmez.',
-                                );
-                                return false;
-                              }
-                              return true;
+                              return canOperateTask();
                             }}
                             onRisk={(risk) => {
                               if (activeInteraction.current === interactionKey) {
@@ -1178,40 +1382,10 @@ function Workspace({ owner }: { owner: boolean }) {
                         </fieldset>
                       </OperationPanel>
                       <OperationPanel
-                        key={'quote-panel:' + interactionKey}
-                        id="quotes"
-                        title="Teklifler"
-                        active={sectionActive('Teklifler')}
-                      >
-                        <fieldset disabled={terminalBlocking} className="task-interaction-boundary">
-                          <legend className="sr-only">Teklif işlemleri alanı</legend>
-                          <TodayRenewalOffers
-                            active={quoteView}
-                            task={selected}
-                            compareRenewal={async (signal) => {
-                              const fresh = await queue.readOperation(selected.taskId, signal);
-                              return fresh.current?.renewalId === selected.renewalId
-                                ? fresh.current.renewalVersion
-                                : null;
-                            }}
-                            canOperate={canOperateQuote}
-                            onBlocked={() =>
-                              setOperationMessage(
-                                'İletişim/görev taslağını açıkça kapatın veya önceki yazımı doğrulayın.',
-                              )
-                            }
-                            onRisk={onQuoteRisk}
-                            onContinueToOutcome={() =>
-                              guarded(() => openOperation('outcomes', true))
-                            }
-                          />
-                        </fieldset>
-                      </OperationPanel>
-                      <OperationPanel
                         key={'outcome-panel:' + interactionKey}
                         id="outcomes"
-                        title="Yenileme sonucu"
-                        active={sectionActive('Yenileme sonucu')}
+                        title={workSectionLabels.outcomes}
+                        active={sectionActive(workSectionLabels.outcomes)}
                       >
                         <RenewalOutcomesSection
                           cycleEnabled

@@ -12,7 +12,13 @@ vi.mock('../src/app/pages/today-work/RenewalQuotesSection', () => ({
   },
 }));
 vi.mock('../src/app/pages/today-work/RenewalInteractionsSection', () => ({
-  RenewalInteractionsSection: () => <p>Görüşmeler alanı</p>,
+  // The call form is replaced; the offer amounts it hosts stay real.
+  RenewalInteractionsSection: ({ between }: { between?: import('react').ReactNode }) => (
+    <>
+      <p>Görüşmeler alanı</p>
+      {between}
+    </>
+  ),
 }));
 const price = {
   source: 'PRICE_REVISION',
@@ -305,10 +311,10 @@ it('does not create a case or request a private Task when the case-list DTO is m
 
 async function openOfferFromCall() {
   fireEvent.click(await screen.findByRole('button', { name: /Görüşmeyi aç.*Örnek Müşteri/ }));
-  expect(screen.getByRole('button', { name: 'İletişim' }).getAttribute('aria-pressed')).toBe(
+  // Offer amounts are part of the call panel that opens first.
+  expect(screen.getByRole('button', { name: 'Görüşme sonrası' }).getAttribute('aria-pressed')).toBe(
     'true',
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Teklifler' }));
   const form = within(await screen.findByRole('form', { name: 'Teklif kaydı' }));
   await form.findByText('Anadolu Sigorta', { selector: 'p' });
   return form;
@@ -318,8 +324,8 @@ it('uses the shared quick offer from a selected call and preserves the draft and
   const form = await openOfferFromCall();
   expect(legacy).not.toHaveBeenCalled();
   fireEvent.change(form.getByLabelText('Teklif tutarı (TL)'), { target: { value: '15.620,50' } });
-  fireEvent.click(screen.getByRole('button', { name: 'İletişim' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Teklifler' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Sonuç' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Görüşme sonrası' }));
   expect(form.getByLabelText<HTMLInputElement>('Teklif tutarı (TL)').value).toBe('15.620,50');
   fireEvent.click(form.getByRole('button', { name: 'Tutarı kaydet' }));
   await form.findByText('Teklif tutarı kaydedildi.');

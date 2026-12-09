@@ -52,10 +52,10 @@ interface Store {
 }
 const Context = createContext<Store | null>(null);
 export const workSectionLabels = {
-  communication: 'İletişim',
-  task: 'Görev işlemleri',
+  communication: 'Görüşme sonrası',
+  task: 'Sonraki arama',
   quotes: 'Teklifler',
-  outcomes: 'Yenileme sonucu',
+  outcomes: 'Sonuç',
 } as const;
 /** Authenticated lifetime only. No DTOs, drafts, bodies, keys or browser storage. */
 export function WorkNavigationProvider({ children }: { children: ReactNode }) {

@@ -419,7 +419,12 @@ it('returns to the original conversation and replans from that row after verifie
   const complete = await screen.findByRole('button', { name: 'Takibi tamamla' });
   expect(screen.queryByLabelText('Yeni takip zamanı (İstanbul)')).toBeNull();
   fireEvent.click(complete);
-  await screen.findByRole('button', { name: 'Yalnız tamamlama kuyruğunu yeniden oku' });
+  // A completed follow-up is read back from the queue directly (no 404 detour to recover from).
+  await waitFor(() =>
+    expect(fetcher.mock.calls.some(([url]) => String(url).startsWith('/api/tasks/today?'))).toBe(
+      true,
+    ),
+  );
   expect(screen.queryByText('Tamamlandı', { exact: true })).toBeNull();
   releaseQueue();
 
@@ -491,9 +496,14 @@ it('returns to the original conversation and replans from that row after verifie
   expect(row.queryByText('İptal edildi', { exact: true })).toBeNull();
 });
 it('opens the relevant section from a nonsensitive reload/deep-link hint', async () => {
+  mount('/today-work?task=a&queue=WORK&work=outcomes');
+  await screen.findByText('a@demo.invalid');
+  expect(screen.getByRole('button', { name: 'Sonuç' }).getAttribute('aria-pressed')).toBe('true');
+});
+it('opens old offer links in the call panel that now holds the offer amounts', async () => {
   mount('/today-work?task=a&queue=WORK&work=quotes');
   await screen.findByText('a@demo.invalid');
-  expect(screen.getByRole('button', { name: 'Teklifler' }).getAttribute('aria-pressed')).toBe(
+  expect(screen.getByRole('button', { name: 'Görüşme sonrası' }).getAttribute('aria-pressed')).toBe(
     'true',
   );
 });
@@ -563,7 +573,7 @@ it('restores open workspace sections through explicit return and supports browse
   fireEvent.change(screen.getByLabelText('Yüklü takiplerde ara'), { target: { value: 'POL-a' } });
   fireEvent.click(screen.getByRole('button', { name: 'Bugün' }));
   fireEvent.click(screen.getByRole('button', { name: /Müşteri a/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'Teklifler' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Sonuç' }));
   revealCustomerDetails();
   fireEvent.click(screen.getByRole('link', { name: 'Poliçeyi aç' }));
   await screen.findByText('Poliçe kaydı');
@@ -574,9 +584,7 @@ it('restores open workspace sections through explicit return and supports browse
   await waitFor(() =>
     expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Poliçeyi aç' })),
   );
-  expect(screen.getByRole('button', { name: 'Teklifler' }).getAttribute('aria-pressed')).toBe(
-    'true',
-  );
+  expect(screen.getByRole('button', { name: 'Sonuç' }).getAttribute('aria-pressed')).toBe('true');
   fireEvent.click(screen.getByRole('button', { name: 'Geri' }));
   await screen.findByText('Poliçe kaydı');
   fireEvent.click(screen.getByRole('button', { name: 'İleri' }));

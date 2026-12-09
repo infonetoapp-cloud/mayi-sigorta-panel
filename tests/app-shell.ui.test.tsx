@@ -277,10 +277,12 @@ it('returns a focused conversation to the same filtered queue row', async () => 
   expect(details?.open).toBe(false);
   expect(screen.queryByRole('button', { name: 'Listeyi yenile' })).toBeNull();
   const toolbar = screen.getByRole('toolbar', { name: 'İşlem seçimi' });
-  const communication = screen.getByRole('region', { name: 'İletişim' });
-  expect(within(toolbar).getByRole('button', { name: 'İletişim', pressed: true })).toBeTruthy();
+  const communication = screen.getByRole('region', { name: 'Görüşme sonrası' });
   expect(
-    await within(communication).findByRole('button', { name: 'İletişim kaydı ekle' }),
+    within(toolbar).getByRole('button', { name: 'Görüşme sonrası', pressed: true }),
+  ).toBeTruthy();
+  expect(
+    await within(communication).findByRole('radiogroup', { name: 'Görüşme sonucu' }),
   ).toBeTruthy();
   expect(branches.compareDocumentPosition(toolbar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(

@@ -2,6 +2,25 @@
 
 Son güncelleme: **9 Aralık 2026**. Mimari kaynak: [NIHAI_MIMARI_VE_UYGULAMA_PLANI.md](NIHAI_MIMARI_VE_UYGULAMA_PLANI.md), sürüm 1.2/F-27 auth + F-28 recovery + ortak acente/özel Task kararı. Authorization source-of-truth: [RG-00_AUTHORIZATION_CONTRACT.md](RG-00_AUTHORIZATION_CONTRACT.md). Önceki ClamAV/Queue kanıtları tarihsel checkpoint'lerdir; güncel gereksinimler [ileri yönlü supersession kaydındadır](M4_INTERNAL_DOCUMENT_SECURITY_DECISION.md).
 
+## B blok 1 — tek "Görüşme sonrası" paneli, onay kutularının kaldırılması, Zamanı değiştir + Geri al — 9 Aralık 2026, yerel
+
+Kaynak: `DENETIM_RAPORU_2026-12-08.md` çalışan UX bulguları (U1, U2, O2'nin takip kısmı). Dal `claude/b2-import`. Commit, push ve yayın yok.
+
+- **Sorun:** Bir aramanın sonucunu yazmak, teklif tutarı girmek ve sonraki aramayı planlamak üç ayrı sekmeye (İletişim, Teklifler, Görev işlemleri) bölünmüştü. Her sekmede ayrı onay kutusu vardı; bir sekmede yazılan not öteki sekmedeki işi kilitliyordu. Takip zamanını ertelemek için "tamamla + yeni takip" yolu kullanılıyordu; geri alma yoktu. Tamamlanan takibin geri okunması 404'e düşüyordu.
+- **Yeni yapı:** Üç sekme: **Görüşme sonrası** (sonuç, not, teklif tutarları, sonraki arama tek ekranda), **Sonraki arama**, **Sonuç**. Açık takipte form hazır gelir; "Görüşüldü / Ulaşılamadı / Yalnız not" seçimi ve hazır zaman düğmeleri (Yarın, 3 gün sonra, 1 hafta sonra; poliçe bitişinden sonrası gösterilmez; "Tarih değişmesin") var. Kaydet tek istekte görüşmeyi yazar, takibi kapatır ve yenisini açar. Kaydetmeden önce takip yeniden okunur; başka oturum takibi değiştirdiyse yeni zaman gösterilir ve kayıt yapılmaz.
+- Onay kutuları (planlama, tekrar onay, irtibat onayı) kaldırıldı; atama onayı kaldı. Kaydedilmemiş teklif tutarı varken Kaydet kapalı ve nedeni yazılı. Görüşme notu yazılırken teklif işlemleri artık kilitlenmiyor.
+- **Zamanı değiştir:** Takip zamanının yanında; hazır seçenek tek tıkla kaydedilir, 10 sn "Geri al" sunulur (eski zaman geçmişte değilse).
+- Teklif "gönderildi" seçim adımında geri çıkış yoktu (açınca form taslak sayılıp kilitleniyordu); "Vazgeç" eklendi.
+- Metinler sadeleşti: "Kaydedilmemiş değişiklik var / Kaydetmeden ayrıl", "Yeniden dene", "Listeyi yenile", "Güncel durumu göster", "Bu takip az önce değişti…".
+- Tamamlanan takip artık kuyruktan geri okunuyor; 404 yok.
+- **Doğrulama:** 14 arayüz test dosyası 285/285 (yeni akışa göre güncellendi; başlangıç da 285/285). Değişen bileşenleri kullanan diğer 7 dosya 121/121 (eski teklif bağlantısının yeni panelde açılması için 1 yeni test). CI tarayıcı smoke (`app-shell.smoke.mjs`, 3 gerçek giriş) PASS. `tsc`, `prettier`, `eslint` temiz. Yerel kabul sunucusunda Edge ile çalışan hesabıyla uçtan uca, konsol hatası 0:
+  - Görüşüldü + yarın aranacak: panel açıldıktan sonra **2 tık**.
+  - Ulaşılamadı + 3 gün sonra: **3 tık**.
+  - Not + teklif tutarı + sonraki arama: **3 tık + 2 alan**.
+  - Zamanı değiştir: **2 tık**; Geri al çalıştı.
+- **Kalan (B blok 2+):** aynı şirkete yinelenen fiyat satırları ve karşılaştırma tablosu (Y1/U4/U5/O3/Y2); diğer ekranlarda sade metin (U3); menü, kırılma, kontrast, yoğun tablo, `tel:` bağlantısı (O8/U6–U10/D2).
+- **Sonraki tek görev:** B blok 2 — teklif tutarları karşılaştırma ve "kabul → poliçeleştir" akışı.
+
 ## C.11 — D3 durum kodu, D4 geliştirme bağımlılıkları, O7 depo envanteri — 9 Aralık 2026, yerel
 
 Kaynak: `DENETIM_RAPORU_2026-12-08.md` O7, D3, D4. Dal `claude/b2-import`. Commit, push ve yayın yok.

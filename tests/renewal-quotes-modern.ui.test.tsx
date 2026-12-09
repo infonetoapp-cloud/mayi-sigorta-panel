@@ -146,35 +146,27 @@ it('loads previous quotes on demand and preserves independently authorized commu
   openWorkspaceSections();
   await screen.findByText('Bağımsız izinli iletişim');
   expect(f.mock.calls.filter(([u]) => /\/quotes(?:\?.*)?$/.test(u))).toHaveLength(0);
-  openWorkspaceSection('Teklifler');
+  openWorkspaceSection('Görüşme sonrası');
   openOfferDocuments();
   await screen.findByText(/Teklif geçmişine erişilemiyor/);
   expect(screen.getByText('Bağımsız izinli iletişim')).toBeTruthy();
-  openWorkspaceSection('Görev işlemleri');
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Yeni takip planla' }));
+  openWorkspaceSection('Sonraki arama');
+  fireEvent.click(screen.getByRole('button', { name: /Yarın/ }));
   expect(screen.getByLabelText('Yeni takip zamanı (İstanbul)')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Yeni teklif' })).toBeNull();
 });
-it('preserves the communication draft, then pins an uncertain quote attempt through task/queue/refresh/legacy navigation', async () => {
+it('keeps the call note while an offer is entered, then pins an uncertain quote attempt through task/queue/refresh/legacy navigation', async () => {
   const f = workspace();
   fireEvent.click(await screen.findByRole('button', { name: /Seçili Sentetik Müşteri/ }));
   openWorkspaceSections();
-  openWorkspaceSection('İletişim');
-  fireEvent.click(await screen.findByRole('button', { name: 'İletişim kaydı ekle' }));
-  fireEvent.change(screen.getByLabelText('Görüşme sonucu'), { target: { value: 'NOTE' } });
-  fireEvent.change(screen.getByLabelText('İç not'), { target: { value: 'Silinmeyecek taslak' } });
-  openWorkspaceSection('Teklifler');
+  openWorkspaceSection('Görüşme sonrası');
+  fireEvent.click(await screen.findByRole('radio', { name: 'Yalnız not' }));
+  fireEvent.change(screen.getByLabelText('Not'), { target: { value: 'Silinmeyecek taslak' } });
   openOfferDocuments();
+  // A call note being typed no longer locks offers; the note stays as it was.
   fireEvent.click(await screen.findByRole('button', { name: 'Yeni teklif' }));
-  await screen.findByText(/İletişim\/görev taslağını açıkça kapatın/);
-  expect(screen.queryByRole('form', { name: 'Yeni teklif formu' })).toBeNull();
-  expect((screen.getByLabelText('İç not') as HTMLTextAreaElement).value).toBe(
-    'Silinmeyecek taslak',
-  );
-  openWorkspaceSection('İletişim');
-  fireEvent.click(screen.getByRole('button', { name: 'Görüşmelere dön' }));
-  openWorkspaceSection('Teklifler');
-  fireEvent.click(screen.getByRole('button', { name: 'Yeni teklif' }));
+  expect(await screen.findByRole('form', { name: 'Yeni teklif formu' })).toBeTruthy();
+  expect((screen.getByLabelText('Not') as HTMLTextAreaElement).value).toBe('Silinmeyecek taslak');
   submit();
   await screen.findByRole('button', { name: 'Aynı teklif isteğini yeniden dene' });
   expect(screen.queryByRole('button', { name: 'Listeyi yenile' })).toBeNull();
@@ -182,9 +174,9 @@ it('preserves the communication draft, then pins an uncertain quote attempt thro
   await screen.findByText('Listeye dönmeden önce teklif kaydının sonucunu kontrol edin.');
   expect(screen.queryByText(/Klasik çalışma alanı/)).toBeNull();
   expect(screen.getByRole('button', { name: 'Aynı teklif isteğini yeniden dene' })).toBeTruthy();
-  expect(screen.queryByText('Hedefi değiştirmeden önce')).toBeNull();
+  expect(screen.queryByText('Kaydedilmemiş değişiklik var')).toBeNull();
   expect(f.mock.calls.filter(([, i]) => i?.method)).toHaveLength(1);
-  openWorkspaceSection('Görev işlemleri');
+  openWorkspaceSection('Sonraki arama');
   expect(screen.getByRole('button', { name: 'Takibi tamamla' }).closest('fieldset')?.disabled).toBe(
     true,
   );
@@ -237,7 +229,7 @@ it('does not silently lose an unresolved quote through a sidebar link or browser
     workspace();
     fireEvent.click(await screen.findByRole('button', { name: /Seçili Sentetik Müşteri/ }));
     openWorkspaceSections();
-    openWorkspaceSection('Teklifler');
+    openWorkspaceSection('Görüşme sonrası');
     openOfferDocuments();
     fireEvent.click(await screen.findByRole('button', { name: 'Yeni teklif' }));
     submit();

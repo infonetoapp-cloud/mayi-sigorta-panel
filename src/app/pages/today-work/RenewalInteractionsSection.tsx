@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ChevronDown, Plus, RefreshCw } from 'lucide-react';
 import type {
   ApiResponse,
@@ -13,6 +13,7 @@ import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { RecordEditorLayout } from '../../components/layout/RecordEditorLayout';
 import { renewalFollowupContextFor } from './task-queue-read-schema';
+import { FollowupTimeChoices, followupPresets } from './FollowupTimeChoices';
 import {
   canonicalOccurrence,
   localOccurrence,
@@ -40,7 +41,8 @@ interface Payload {
 export type InteractionFollowupTask = Pick<
   TodayTaskDto,
   'taskId' | 'taskVersion' | 'renewalVersion'
->;
+> &
+  Partial<Pick<TodayTaskDto, 'dueAt'>>;
 interface Attempt {
   url: string;
   method: 'POST';
@@ -71,9 +73,9 @@ function matchesFollowup(receipt: Result, requested: Payload['followup']) {
   );
 }
 const recordedOutcomes: Record<InteractionOutcome, string> = {
-  CONTACT_CONFIRMED: 'Müşteriyle görüşüldü',
-  ATTEMPT_NO_RESPONSE: 'Yanıt alınamadı',
-  NOTE: 'İç not',
+  CONTACT_CONFIRMED: 'Görüşüldü',
+  ATTEMPT_NO_RESPONSE: 'Ulaşılamadı',
+  NOTE: 'Yalnız not',
 };
 function displayHistory(rows: InteractionHistory['interactions']) {
   const byId = new Map(rows.map((row) => [row.id, row]));
@@ -133,6 +135,12 @@ export function RenewalInteractionsSection({
   followupTask,
   onFollowupSaved,
   onContinueToOffer,
+  onOpenOutcome,
+  followupLatest,
+  between,
+  inlineForm,
+  disabled = false,
+  submitBlockedReason,
   initialHistory,
   recordName,
   readOnly = false,
@@ -144,6 +152,17 @@ export function RenewalInteractionsSection({
   followupTask?: InteractionFollowupTask;
   onFollowupSaved?: (message: string) => void;
   onContinueToOffer?: () => void;
+  /** Opens the renewal result (policy / not renewed) next to the call record. */
+  onOpenOutcome?: () => void;
+  /** Quick follow-up choices at or after this instant are hidden (policy end). */
+  followupLatest?: string | null;
+  /** Inline only: content shown between the call notes and the next-call choice (offer amounts). */
+  between?: ReactNode;
+  /** Keep the call form open on the screen even while next-call planning is unavailable. */
+  inlineForm?: boolean;
+  disabled?: boolean;
+  /** Inline only: why Kaydet is unavailable right now (an unsaved amount, for example). */
+  submitBlockedReason?: string;
   initialHistory?: InteractionHistory | null;
   recordName?: string;
   readOnly?: boolean;
@@ -152,13 +171,20 @@ export function RenewalInteractionsSection({
 }) {
   const url = `/api/renewals/${encodeURIComponent(renewalId)}/interactions`;
   const editorId = useId();
+  const formId = editorId + '-form';
+  // The call form of an open follow-up; rendered beside the offer amounts, not inside an editor.
+  // With an open follow-up the call record is the screen's main form: always open, no extra click.
+  const inline = (inlineForm ?? !!followupTask) && !quickNote && !readOnly;
+  const currentFollowup = useRef(followupTask);
+  currentFollowup.current = followupTask;
   const [data, setData] = useState<InteractionHistory | null>(initialHistory ?? null),
     [opened, setOpened] = useState(false),
     [busy, setBusy] = useState(false),
     [blocked, setBlocked] = useState(initialHistory === null),
     [mustRefresh, setMustRefresh] = useState(false),
     [comparison, setComparison] = useState(false),
-    [reconfirmed, setReconfirmed] = useState(false),
+    [pristine, setPristine] = useState(true),
+    [planTouched, setPlanTouched] = useState(false),
     [needsRead, setNeedsRead] = useState(false),
     [pending, setPending] = useState<Attempt | null>(null),
     [error, setError] = useState(
@@ -174,8 +200,7 @@ export function RenewalInteractionsSection({
     [planFollowup, setPlanFollowup] = useState(false),
     [followupDue, setFollowupDue] = useState(''),
     [followupSnapshot, setFollowupSnapshot] = useState<InteractionFollowupTask>(),
-    [followupUnavailable, setFollowupUnavailable] = useState(false),
-    [contactConfirmed, setContactConfirmed] = useState(false);
+    [followupUnavailable, setFollowupUnavailable] = useState(false);
   const epoch = useRef(0),
     readGeneration = useRef(0),
     reader = useRef<AbortController | null>(null),
@@ -206,7 +231,7 @@ export function RenewalInteractionsSection({
     ? 'saved-unread'
     : pending || (busy && opened)
       ? 'uncertain'
-      : opened
+      : opened && !(inline && pristine)
         ? 'draft'
         : 'clean';
   useEffect(() => {
@@ -223,6 +248,7 @@ export function RenewalInteractionsSection({
     return () => removeEventListener('beforeunload', warn);
   }, [risk]);
   useEffect(() => {
+    if (inline && opened && !restoreFocus.current) return;
     if (opened || restoreFocus.current) {
       restoreFocus.current = false;
       const target = opened
@@ -299,8 +325,8 @@ export function RenewalInteractionsSection({
         const plan = completed.current.payload.followup;
         setOfferNext(!plan && completed.current.payload.outcome === 'CONTACT_CONFIRMED');
         const message = plan
-          ? `İletişim kaydı kaydedildi. Sonraki takip ${interactionTime(plan.replacementDueAt)} için planlandı.`
-          : 'İletişim kaydı kaydedildi ve geçmiş güncellendi.';
+          ? `Görüşme kaydedildi. Sonraki arama: ${interactionTime(plan.replacementDueAt)}.`
+          : 'Görüşme kaydedildi.';
         completed.current = null;
         setNeedsRead(false);
         setOpened(false);
@@ -326,8 +352,6 @@ export function RenewalInteractionsSection({
           setFollowupUnavailable(!matching);
         }
         setComparison(true);
-        setReconfirmed(false);
-        setContactConfirmed(false);
       }
     } catch (cause) {
       if (c.signal.aborted || view !== epoch.current || request !== readGeneration.current) return;
@@ -406,13 +430,12 @@ export function RenewalInteractionsSection({
         if (r.status === 409 || (planned && [403, 404].includes(r.status))) {
           setMustRefresh(true);
           setComparison(false);
-          setReconfirmed(false);
         }
         setError(
           planned && [403, 404, 409].includes(r.status)
-            ? 'Takip kaydedilemedi. Görüşme ve not da kaydedilmedi. Güncel bilgileri kontrol edin.'
+            ? 'Bu takip az önce değişti; görüşme kaydedilmedi. Yazdıklarınız duruyor. Güncel hâlini görmek için aşağıdaki düğmeyi kullanın.'
             : r.status === 409
-              ? 'Güncel kayıt veya yetkili bilgisi değişti. Taslağınız korundu; geçmişi ve yetkilileri yeniden okuyup açıkça onaylayın.'
+              ? 'Bu kayıt az önce değişti. Yazdıklarınız duruyor; güncel hâlini görüp yeniden kaydedin.'
               : info.message,
         );
         return;
@@ -439,7 +462,7 @@ export function RenewalInteractionsSection({
       if (view === epoch.current) {
         setPending(attempt);
         setError(
-          'Yazım sonucu belirsiz. Tarih, body ve anahtar donduruldu; yalnız aynı isteği yeniden deneyin. Ayrılmak sunucudaki isteği iptal etmez.',
+          'Bağlantı kesildi; kaydın ulaşıp ulaşmadığı belli değil. "Yeniden dene" aynı kaydı ikinci kez oluşturmaz.',
         );
       }
     } finally {
@@ -448,8 +471,34 @@ export function RenewalInteractionsSection({
     }
   }
   const locked = busy || blocked || mustRefresh || !!pending || needsRead;
+  const inlineEditor = inline && !!data && !blocked && opened;
   const history = data ? displayHistory(data.interactions) : [];
-  function submit(event: FormEvent) {
+  async function freshFollowup(snapshot: InteractionFollowupTask) {
+    // Another save on this screen (an offer amount, for example) may have moved the versions.
+    // Use them only while the follow-up is still the one on screen with the same time.
+    const shown = currentFollowup.current;
+    const fresh = await readCustomerResource(
+      `/api/renewals/${encodeURIComponent(renewalId)}/operation-context`,
+      undefined,
+      renewalFollowupContextFor(renewalId),
+    );
+    const expected = shown?.taskId === snapshot.taskId ? shown : snapshot;
+    if (
+      !fresh ||
+      fresh.needsReassignment ||
+      fresh.taskId !== expected.taskId ||
+      (expected.dueAt !== undefined && fresh.dueAt !== expected.dueAt)
+    )
+      return { changed: fresh?.dueAt ?? null } as const;
+    return {
+      task: {
+        taskId: fresh.taskId,
+        taskVersion: fresh.taskVersion,
+        renewalVersion: fresh.renewalVersion,
+      },
+    } as const;
+  }
+  async function submit(event: FormEvent) {
     event.preventDefault();
     if (locked || saving.current || !data) return;
     const timestamp = canonicalOccurrence(occurred),
@@ -465,21 +514,42 @@ export function RenewalInteractionsSection({
       return setError('Aktif bir irtibat kişisi seçin.');
     if (note.trim().length > 1000) return setError('Not en fazla 1000 karakter olabilir.');
     if (outcome === 'NOTE' && (!note.trim() || note.trim().length > 1000 || channel !== 'OTHER'))
-      return setError('İç notu yazın. En fazla 1000 karakter kullanabilirsiniz.');
-    if (outcome === 'CONTACT_CONFIRMED' && !contactConfirmed)
-      return setError('Müşteriyle görüşüldüğünü onaylayın.');
-    if (comparison && !reconfirmed) return setError('Güncel bilgileri incelediğinizi onaylayın.');
+      return setError('Notu yazın. En fazla 1000 karakter kullanabilirsiniz.');
     let followup: Payload['followup'];
     if (planFollowup) {
       const due = canonicalOccurrence(followupDue);
       if (!due || Date.parse(due) <= Date.now())
-        return setError('Sonraki takip için ileri bir tarih ve saat seçin.');
+        return setError('Sonraki arama için ileri bir tarih ve saat seçin.');
       if (!followupSnapshot || !followupTask)
-        return setError('Takip planlanamıyor. Görüşmeyi kaydetmek için takip seçimini kaldırın.');
+        return setError(
+          'Sonraki arama planlanamıyor. Görüşmeyi kaydetmek için "Tarih değişmesin" seçin.',
+        );
+      saving.current = true;
+      setBusy(true);
+      setError('');
+      const view = epoch.current;
+      let checked: Awaited<ReturnType<typeof freshFollowup>> | undefined;
+      try {
+        checked = await freshFollowup(followupSnapshot);
+      } catch {
+        checked = undefined;
+      } finally {
+        saving.current = false;
+        if (view === epoch.current) setBusy(false);
+      }
+      if (view !== epoch.current) return;
+      if (!checked) return setError('Takip bilgisi okunamadı. Yeniden kaydetmeyi deneyin.');
+      if (!('task' in checked) || !checked.task) {
+        setFollowupUnavailable(true);
+        const moved = interactionTime(checked.changed);
+        return setError(
+          `Bu takip az önce değişti${moved ? ` (yeni zaman: ${moved})` : ''}. Görüşmeyi kaydetmek için "Tarih değişmesin" seçin ya da listeye dönüp güncel takibi açın.`,
+        );
+      }
       followup = {
-        taskId: followupSnapshot.taskId,
-        expectedRenewalVersion: followupSnapshot.renewalVersion,
-        expectedTaskVersion: followupSnapshot.taskVersion,
+        taskId: checked.task.taskId,
+        expectedRenewalVersion: checked.task.renewalVersion,
+        expectedTaskVersion: checked.task.taskVersion,
         replacementDueAt: due,
       };
     }
@@ -499,13 +569,65 @@ export function RenewalInteractionsSection({
     });
   }
   function edited() {
-    setReconfirmed(false);
-    setContactConfirmed(false);
+    setPristine(false);
     setError('');
     setSuccess('');
     onRiskChange('draft');
   }
+  function startEditor() {
+    if (!data) return;
+    const plan = inline && !!followupTask;
+    setOpened(true);
+    setPristine(true);
+    setPlanTouched(false);
+    setOutcome('');
+    setChannel('PHONE');
+    setNote('');
+    setPlanFollowup(plan);
+    setFollowupDue(plan ? followupPresets()[0].value : '');
+    setFollowupSnapshot(plan ? followupTask : undefined);
+    setFollowupUnavailable(false);
+    setContact(
+      data.customerType === 'COMPANY'
+        ? (data.companyContacts.find((person) => person.isPrimary === true)?.id ?? '')
+        : '',
+    );
+    setOccurred(localOccurrence(new Date().toISOString()));
+    setComparison(false);
+    setError('');
+    if (!inline) {
+      setSuccess('');
+      onRiskChange('draft');
+    }
+  }
+  useEffect(() => {
+    if (inline && data && !blocked && !opened && !needsRead && !pending && !mustRefresh)
+      startEditor();
+  }, [inline, data, blocked, opened, needsRead, pending, mustRefresh]);
+  useEffect(() => {
+    // Planning became unavailable (another follow-up action is open): drop the untouched proposal.
+    if (!followupTask && planFollowup && !planTouched) {
+      setPlanFollowup(false);
+      setFollowupSnapshot(undefined);
+    }
+  }, [followupTask, planFollowup, planTouched]);
+  function choosePlan(value: string) {
+    setPlanTouched(true);
+    setPristine(false);
+    setError('');
+    setFollowupUnavailable(false);
+    setPlanFollowup(!!value);
+    setFollowupSnapshot(value ? followupTask : undefined);
+    if (value) setFollowupDue(value);
+    onRiskChange('draft');
+  }
   function closeEditor() {
+    if (inline) {
+      setMustRefresh(false);
+      startEditor();
+      onRiskChange('clean');
+      return;
+    }
     setOpened(false);
     setMustRefresh(false);
     setComparison(false);
@@ -525,32 +647,7 @@ export function RenewalInteractionsSection({
           Görüşme kaydı
         </h3>
         {data && !readOnly && !blocked && !opened && !needsRead && (
-          <Button
-            ref={captureButton}
-            disabled={locked}
-            onClick={() => {
-              setOpened(true);
-              setOutcome('');
-              setChannel('PHONE');
-              setNote('');
-              setPlanFollowup(false);
-              setFollowupDue('');
-              setFollowupSnapshot(undefined);
-              setFollowupUnavailable(false);
-              setContact(
-                data.customerType === 'COMPANY'
-                  ? (data.companyContacts.find((person) => person.isPrimary === true)?.id ?? '')
-                  : '',
-              );
-              setOccurred(localOccurrence(new Date().toISOString()));
-              setComparison(false);
-              setReconfirmed(false);
-              setContactConfirmed(false);
-              setError('');
-              setSuccess('');
-              onRiskChange('draft');
-            }}
-          >
+          <Button ref={captureButton} disabled={locked} onClick={startEditor}>
             <Plus aria-hidden="true" />
             İletişim kaydı ekle
           </Button>
@@ -562,7 +659,7 @@ export function RenewalInteractionsSection({
           role="status"
           aria-label={opened ? 'İletişim işlemi sürüyor' : 'İletişim yükleniyor'}
         >
-          {opened ? 'İşlem sürüyor…' : 'Görüşme kayıtları yükleniyor…'}
+          {opened ? 'Kaydediliyor…' : 'Görüşme kayıtları yükleniyor…'}
         </span>
       )}
       {error && (
@@ -575,7 +672,7 @@ export function RenewalInteractionsSection({
           <p role="status" data-tone="positive">
             {success}
           </p>
-          {offerNext && onContinueToOffer && (
+          {offerNext && onContinueToOffer && !inline && (
             <Button variant="outline" onClick={onContinueToOffer}>
               Teklif kaydına geç
             </Button>
@@ -584,12 +681,12 @@ export function RenewalInteractionsSection({
       )}
       {pending && (
         <Button variant="outline" disabled={busy || blocked} onClick={() => void send(pending)}>
-          Aynı iletişim isteğini yeniden dene
+          Yeniden dene
         </Button>
       )}
       {needsRead ? (
         <Button variant="outline" disabled={busy} onClick={() => void load('readback')}>
-          Kaydedilen iletişim geçmişini yeniden oku
+          Geçmişi yenile
         </Button>
       ) : (
         (mustRefresh || (error && !data)) && (
@@ -598,16 +695,230 @@ export function RenewalInteractionsSection({
             disabled={busy || !!pending}
             onClick={() => void load('refresh')}
           >
-            {mustRefresh ? 'Güncel iletişim bilgilerini karşılaştır' : 'İletişim geçmişini yenile'}
+            {mustRefresh ? 'Güncel hâlini göster' : 'İletişim geçmişini yenile'}
           </Button>
         )
       )}
-      {opened && (pending || busy || needsRead) && (
-        <p>İşlem sürerken bu ekranda kalın. Yeni kayıt girmeden önce sonucu kontrol edin.</p>
+      {opened && (pending || busy || needsRead) && <p>Kaydedilirken bu ekranda kalın.</p>}
+      {inlineEditor && (
+        <h3 id={editorId} ref={editorHeading} tabIndex={-1} className="sr-only">
+          Görüşme sonrası
+        </h3>
+      )}
+      {inlineEditor && (
+        <form
+          id={formId}
+          className="interaction-form interaction-capture"
+          aria-label={quickNote ? 'Yeni not' : 'Yeni iletişim kaydı'}
+          noValidate
+          onSubmit={submit}
+        >
+          <fieldset disabled={locked || disabled}>
+            <div className="interaction-field" hidden={quickNote}>
+              <span id={editorId + '-outcome'} className="interaction-field-label">
+                Görüşme sonucu
+              </span>
+              <div
+                role="radiogroup"
+                aria-labelledby={editorId + '-outcome'}
+                className="interaction-outcome-choices"
+              >
+                {(Object.entries(recordedOutcomes) as [InteractionOutcome, string][]).map(
+                  ([value, label]) => (
+                    <label key={value} className="interaction-outcome-choice">
+                      <input
+                        type="radio"
+                        name={editorId + '-outcome-choice'}
+                        value={value}
+                        checked={outcome === value}
+                        onChange={() => {
+                          edited();
+                          setOutcome(value);
+                          if (value === 'NOTE') setChannel('OTHER');
+                          else if (outcome === 'NOTE') setChannel('PHONE');
+                          if (!planTouched && followupTask && inline) {
+                            const plan = value !== 'NOTE';
+                            setPlanFollowup(plan);
+                            setFollowupSnapshot(plan ? followupTask : undefined);
+                            if (plan && !followupDue) setFollowupDue(followupPresets()[0].value);
+                          }
+                        }}
+                      />
+                      <span>{label}</span>
+                    </label>
+                  ),
+                )}
+              </div>
+            </div>
+            {data.customerType === 'COMPANY' && !quickNote && (
+              <div className="interaction-field">
+                <label htmlFor="interaction-contact">İrtibat kişisi</label>
+                <select
+                  id="interaction-contact"
+                  value={contact}
+                  onChange={(event) => {
+                    edited();
+                    setContact(event.target.value);
+                  }}
+                >
+                  <option value="">İrtibat kişisi seçin</option>
+                  {contact && !data.companyContacts.some((row) => row.id === contact) && (
+                    <option value={contact} disabled>
+                      Önceki irtibat artık aktif değil
+                    </option>
+                  )}
+                  {data.companyContacts.map((row) => (
+                    <option key={row.id} value={row.id}>
+                      {row.displayName}
+                      {row.isPrimary === true ? ' · Ana irtibat' : ''}
+                      {row.role ? ' · ' + row.role : ''}
+                    </option>
+                  ))}
+                </select>
+                {!data.companyContacts.length && (
+                  <p>Bu müşterinin aktif irtibat kişisi bulunmuyor.</p>
+                )}
+              </div>
+            )}
+            <div className="interaction-field">
+              <label htmlFor="interaction-note">
+                {outcome === 'NOTE' ? 'Not' : 'Not (isteğe bağlı)'}
+              </label>
+              <textarea
+                id="interaction-note"
+                maxLength={1000}
+                rows={3}
+                value={note}
+                onChange={(event) => {
+                  setError('');
+                  setNote(event.target.value);
+                  if (pristine) {
+                    setPristine(false);
+                    onRiskChange('draft');
+                  }
+                }}
+              />
+            </div>
+            <details
+              hidden={quickNote}
+              className="interaction-settings"
+              open={comparison || undefined}
+            >
+              <summary>
+                <span>
+                  {outcome === 'NOTE'
+                    ? 'Kayıt zamanı'
+                    : `${interactionChannels[channel] || 'Kanal'} ve zaman`}
+                </span>
+                <ChevronDown aria-hidden="true" />
+              </summary>
+              <div className="interaction-settings-fields">
+                {outcome !== 'NOTE' && (
+                  <div className="interaction-field">
+                    <label htmlFor="interaction-channel">İletişim kanalı</label>
+                    <select
+                      id="interaction-channel"
+                      value={channel}
+                      onChange={(event) => {
+                        edited();
+                        setChannel(event.target.value as InteractionChannel | '');
+                      }}
+                    >
+                      <option value="">Kanal seçin</option>
+                      {Object.entries(interactionChannels).map(([value, label]) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <div className="interaction-field">
+                  <label htmlFor="interaction-occurred">Gerçekleşme zamanı (İstanbul)</label>
+                  <Input
+                    id="interaction-occurred"
+                    type="datetime-local"
+                    step="1"
+                    value={occurred}
+                    onChange={(event) => {
+                      edited();
+                      setOccurred(event.target.value);
+                    }}
+                  />
+                </div>
+              </div>
+            </details>
+          </fieldset>
+        </form>
+      )}
+      {/* One fixed place: offer amounts stay mounted while the call form loads or reopens. */}
+      {between}
+      {inlineEditor && (
+        <div className="interaction-form interaction-capture interaction-capture-finish">
+          <fieldset disabled={locked || disabled}>
+            {comparison && (
+              <p role="status">
+                Bu kayıt az önce değişti. Güncel hâlini gösteriyoruz; kontrol edip yeniden kaydedin.
+              </p>
+            )}
+            {(followupTask || planFollowup) && (
+              <div className="interaction-field interaction-followup-choice">
+                <FollowupTimeChoices
+                  id="interaction-followup-due"
+                  label="Sonraki arama"
+                  none="Tarih değişmesin"
+                  latest={followupLatest}
+                  value={planFollowup ? followupDue : ''}
+                  onChange={choosePlan}
+                />
+                <small>
+                  {followupUnavailable
+                    ? 'Bu takip değişti. Görüşmeyi kaydetmek için "Tarih değişmesin" seçin.'
+                    : planFollowup
+                      ? 'Kaydedince bu takip kapanır, seçtiğiniz zamanda yeni arama açılır.'
+                      : 'Takip zamanı aynı kalır.'}
+                </small>
+              </div>
+            )}
+          </fieldset>
+          <div className="interaction-actions record-editor-actions">
+            <Button
+              type="submit"
+              form={inline ? formId : undefined}
+              disabled={locked || (inline && (disabled || !!submitBlockedReason))}
+            >
+              {quickNote ? 'Notu kaydet' : inline ? 'Kaydet' : 'İletişim kaydını kaydet'}
+            </Button>
+            {(!inline || !pristine) && (
+              <Button
+                variant="outline"
+                disabled={busy || !!pending || needsRead}
+                onClick={closeEditor}
+              >
+                {inline ? 'Temizle' : 'Vazgeç'}
+              </Button>
+            )}
+          </div>
+          {inline && submitBlockedReason && <p role="status">{submitBlockedReason}</p>}
+          {inline && (onContinueToOffer || onOpenOutcome) && (
+            <div className="interaction-next-steps" aria-label="Diğer işlemler">
+              {onContinueToOffer && (
+                <Button variant="outline" onClick={onContinueToOffer}>
+                  Teklif tutarı gir
+                </Button>
+              )}
+              {onOpenOutcome && (
+                <Button variant="outline" onClick={onOpenOutcome}>
+                  Sonucu kaydet (poliçe / yenilenmedi)
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
       )}
       {data && !blocked && (
         <>
-          {opened && (
+          {opened && !inline && (
             <RecordEditorLayout
               id={editorId}
               title={quickNote ? 'Not ekle' : 'İletişim kaydı ekle'}
@@ -625,24 +936,41 @@ export function RenewalInteractionsSection({
               >
                 <fieldset disabled={locked}>
                   <div className="interaction-field" hidden={quickNote}>
-                    <label htmlFor="interaction-outcome">Görüşme sonucu</label>
-                    <select
-                      id="interaction-outcome"
-                      value={outcome}
-                      onChange={(event) => {
-                        edited();
-                        setOutcome(event.target.value as InteractionOutcome | '');
-                        if (event.target.value === 'NOTE') setChannel('OTHER');
-                        else if (outcome === 'NOTE') setChannel('PHONE');
-                      }}
+                    <span id={editorId + '-outcome'} className="interaction-field-label">
+                      Görüşme sonucu
+                    </span>
+                    <div
+                      role="radiogroup"
+                      aria-labelledby={editorId + '-outcome'}
+                      className="interaction-outcome-choices"
                     >
-                      <option value="">Sonuç seçin</option>
-                      {Object.entries(recordedOutcomes).map(([value, label]) => (
-                        <option key={value} value={value}>
-                          {label}
-                        </option>
-                      ))}
-                    </select>
+                      {(Object.entries(recordedOutcomes) as [InteractionOutcome, string][]).map(
+                        ([value, label]) => (
+                          <label key={value} className="interaction-outcome-choice">
+                            <input
+                              type="radio"
+                              name={editorId + '-outcome-choice'}
+                              value={value}
+                              checked={outcome === value}
+                              onChange={() => {
+                                edited();
+                                setOutcome(value);
+                                if (value === 'NOTE') setChannel('OTHER');
+                                else if (outcome === 'NOTE') setChannel('PHONE');
+                                if (!planTouched && followupTask && inline) {
+                                  const plan = value !== 'NOTE';
+                                  setPlanFollowup(plan);
+                                  setFollowupSnapshot(plan ? followupTask : undefined);
+                                  if (plan && !followupDue)
+                                    setFollowupDue(followupPresets()[0].value);
+                                }
+                              }}
+                            />
+                            <span>{label}</span>
+                          </label>
+                        ),
+                      )}
+                    </div>
                   </div>
                   {data.customerType === 'COMPANY' && !quickNote && (
                     <div className="interaction-field">
@@ -676,7 +1004,7 @@ export function RenewalInteractionsSection({
                   )}
                   <div className="interaction-field">
                     <label htmlFor="interaction-note">
-                      {outcome === 'NOTE' ? 'İç not' : 'Not (isteğe bağlı)'}
+                      {outcome === 'NOTE' ? 'Not' : 'Not (isteğe bağlı)'}
                     </label>
                     <textarea
                       id="interaction-note"
@@ -686,6 +1014,10 @@ export function RenewalInteractionsSection({
                       onChange={(event) => {
                         setError('');
                         setNote(event.target.value);
+                        if (pristine) {
+                          setPristine(false);
+                          onRiskChange('draft');
+                        }
                       }}
                     />
                   </div>
@@ -738,86 +1070,69 @@ export function RenewalInteractionsSection({
                       </div>
                     </div>
                   </details>
-                  {outcome === 'CONTACT_CONFIRMED' && (
-                    <label className="interaction-confirm">
-                      <input
-                        type="checkbox"
-                        checked={contactConfirmed}
-                        onChange={(event) => setContactConfirmed(event.target.checked)}
-                      />
-                      Gerçek müşteri temasının gerçekleştiğini doğruluyorum
-                    </label>
-                  )}
                   {comparison && (
-                    <>
-                      <p role="status">
-                        Güncel iletişim geçmişi ve irtibat kişileri yeniden okundu. Taslağınız
-                        korundu; seçim ve zamanı inceleyin.
-                      </p>
-                      <label className="interaction-confirm">
-                        <input
-                          type="checkbox"
-                          checked={reconfirmed}
-                          onChange={(event) => setReconfirmed(event.target.checked)}
-                        />
-                        Güncel bilgileri inceledim, taslağı yeniden göndermek istiyorum
-                      </label>
-                    </>
+                    <p role="status">
+                      Bu kayıt az önce değişti. Güncel hâlini gösteriyoruz; kontrol edip yeniden
+                      kaydedin.
+                    </p>
                   )}
                   {(followupTask || planFollowup) && (
-                    <label className="interaction-confirm interaction-followup-choice">
-                      <input
-                        type="checkbox"
-                        checked={planFollowup}
-                        onChange={(event) => {
-                          const checked = event.target.checked;
-                          setPlanFollowup(checked);
-                          setFollowupSnapshot(checked ? followupTask : undefined);
-                          setFollowupUnavailable(false);
-                          setError('');
-                        }}
-                      />
-                      <span>
-                        <strong>Sonraki takibi planla</strong>
-                      </span>
-                    </label>
-                  )}
-                  {planFollowup && (
-                    <div className="interaction-field">
-                      <label htmlFor="interaction-followup-due">Yeni takip zamanı (İstanbul)</label>
-                      <Input
+                    <div className="interaction-field interaction-followup-choice">
+                      <FollowupTimeChoices
                         id="interaction-followup-due"
-                        type="datetime-local"
-                        value={followupDue}
-                        onChange={(event) => {
-                          setFollowupDue(event.target.value);
-                          setError('');
-                        }}
+                        label="Sonraki arama"
+                        none="Tarih değişmesin"
+                        latest={followupLatest}
+                        value={planFollowup ? followupDue : ''}
+                        onChange={choosePlan}
                       />
                       <small>
                         {followupUnavailable
-                          ? 'Bu takip güncel listede bulunamadı. Görüşmeyi kaydetmek için takip seçimini kaldırın.'
-                          : 'Kaydettiğinizde mevcut takip tamamlanır ve seçtiğiniz tarihte yeni takip açılır.'}
+                          ? 'Bu takip değişti. Görüşmeyi kaydetmek için "Tarih değişmesin" seçin.'
+                          : planFollowup
+                            ? 'Kaydedince bu takip kapanır, seçtiğiniz zamanda yeni arama açılır.'
+                            : 'Takip zamanı aynı kalır.'}
                       </small>
                     </div>
                   )}
                 </fieldset>
                 <div className="interaction-actions record-editor-actions">
-                  <Button type="submit" disabled={locked}>
-                    {quickNote ? 'Notu kaydet' : 'İletişim kaydını kaydet'}
-                  </Button>
                   <Button
-                    variant="outline"
-                    disabled={busy || !!pending || needsRead}
-                    onClick={closeEditor}
+                    type="submit"
+                    form={inline ? formId : undefined}
+                    disabled={locked || (inline && (disabled || !!submitBlockedReason))}
                   >
-                    Vazgeç
+                    {quickNote ? 'Notu kaydet' : inline ? 'Kaydet' : 'İletişim kaydını kaydet'}
                   </Button>
+                  {(!inline || !pristine) && (
+                    <Button
+                      variant="outline"
+                      disabled={busy || !!pending || needsRead}
+                      onClick={closeEditor}
+                    >
+                      {inline ? 'Temizle' : 'Vazgeç'}
+                    </Button>
+                  )}
                 </div>
+                {inline && submitBlockedReason && <p role="status">{submitBlockedReason}</p>}
+                {inline && (onContinueToOffer || onOpenOutcome) && (
+                  <div className="interaction-next-steps" aria-label="Diğer işlemler">
+                    {onContinueToOffer && (
+                      <Button variant="outline" onClick={onContinueToOffer}>
+                        Teklif tutarı gir
+                      </Button>
+                    )}
+                    {onOpenOutcome && (
+                      <Button variant="outline" onClick={onOpenOutcome}>
+                        Sonucu kaydet (poliçe / yenilenmedi)
+                      </Button>
+                    )}
+                  </div>
+                )}
               </form>
             </RecordEditorLayout>
           )}
-          <div className="interaction-history" hidden={opened && !comparison}>
+          <div className="interaction-history" hidden={opened && !comparison && !inline}>
             <div className="interaction-section-heading">
               <h4>İletişim geçmişi</h4>
               {!needsRead && !mustRefresh && (

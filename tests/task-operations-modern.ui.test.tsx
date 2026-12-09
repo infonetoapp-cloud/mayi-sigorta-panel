@@ -98,18 +98,16 @@ function setup(
   const view = render(<TaskOperationsSection {...props} />);
   return { ...view, props, fetcher, apply, read };
 }
-it('requires explicit replacement/confirmation and posts only opening dual CAS with canonical Istanbul date', async () => {
+it('requires an explicit replacement time without a confirmation box and posts only opening dual CAS with canonical Istanbul date', async () => {
   const { fetcher, read, apply } = setup();
   fireEvent.click(screen.getByRole('button', { name: 'Yeni takip planını aç' }));
   expect((screen.getByLabelText('Yeni takip zamanı (İstanbul)') as HTMLInputElement).value).toBe(
     '',
   );
+  expect(screen.queryByRole('checkbox')).toBeNull();
   fireEvent.change(screen.getByLabelText('Yeni takip zamanı (İstanbul)'), {
-    target: { value: '2026-10-19T11:00:00' },
+    target: { value: '2026-10-19T11:00' },
   });
-  fireEvent.click(
-    screen.getByLabelText('Mevcut takibi tamamlayıp yenisini planlamayı onaylıyorum'),
-  );
   fireEvent.click(screen.getByRole('button', { name: 'Takibi tamamla ve planla' }));
   await waitFor(() => expect(apply).toHaveBeenCalledOnce());
   const write = fetcher.mock.calls.find(([, i]) => i?.method === 'POST')!;
@@ -121,14 +119,13 @@ it('requires explicit replacement/confirmation and posts only opening dual CAS w
   expect(read).toHaveBeenCalled();
 });
 function plan() {
-  const optionalPlan = screen.queryByRole('checkbox', { name: 'Yeni takip planla' });
-  fireEvent.click(optionalPlan ?? screen.getByRole('button', { name: 'Yeni takip planını aç' }));
+  // Inline completion offers quick times next to "Yeni takip açma"; otherwise the plan opens.
+  const quick = screen.queryByRole('button', { name: /Yarın/ });
+  if (quick) fireEvent.click(quick);
+  else fireEvent.click(screen.getByRole('button', { name: 'Yeni takip planını aç' }));
   fireEvent.change(screen.getByLabelText('Yeni takip zamanı (İstanbul)'), {
-    target: { value: '2026-10-19T11:00:00' },
+    target: { value: '2026-10-19T11:00' },
   });
-  fireEvent.click(
-    screen.getByLabelText('Mevcut takibi tamamlayıp yenisini planlamayı onaylıyorum'),
-  );
 }
 const submit = () =>
   fireEvent.click(screen.getByRole('button', { name: 'Takibi tamamla ve planla' }));
@@ -158,12 +155,10 @@ it.each([503, 429])(
     const form = screen.getByRole('form', { name: 'Takip tamamlama formu' });
     fireEvent.submit(form);
     fireEvent.submit(form);
-    await screen.findByRole('button', { name: 'Aynı tamamlama isteğini yeniden dene' });
+    await screen.findByRole('button', { name: 'Yeniden dene' });
     expect(writes).toBe(1);
-    expect(
-      screen.getByRole('button', { name: 'Plan taslağını kapat' }).hasAttribute('disabled'),
-    ).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Aynı tamamlama isteğini yeniden dene' }));
+    expect(screen.getByRole('button', { name: 'Vazgeç' }).hasAttribute('disabled')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Yeniden dene' }));
     await waitFor(() => expect(view.apply).toHaveBeenCalled());
     const attempts = view.fetcher.mock.calls.filter(([, i]) => i?.method);
     expect(attempts).toHaveLength(2);
@@ -175,9 +170,7 @@ it('keeps GET-only recovery after confirmed completion; does not repeat the writ
   view.read.mockRejectedValueOnce(new Error('offline'));
   plan();
   submit();
-  fireEvent.click(
-    await screen.findByRole('button', { name: 'Yalnız tamamlama kuyruğunu yeniden oku' }),
-  );
+  fireEvent.click(await screen.findByRole('button', { name: 'Listeyi yenile' }));
   await waitFor(() => expect(view.apply).toHaveBeenCalled());
   expect(view.fetcher.mock.calls.filter(([, i]) => i?.method)).toHaveLength(1);
 });
@@ -185,11 +178,11 @@ it('does not infer success from a missing task when the POST response is malform
   const view = setup((_u, i) => (i?.method ? response({ completedTaskId: 'wrong' }) : undefined));
   plan();
   submit();
-  await screen.findByRole('button', { name: 'Aynı tamamlama isteğini yeniden dene' });
+  await screen.findByRole('button', { name: 'Yeniden dene' });
   expect(view.apply).not.toHaveBeenCalled();
   expect(view.read).not.toHaveBeenCalled();
 });
-it('compares the authorized current state after409, preserving date and requiring fresh confirmation', async () => {
+it('compares the authorized current state after409, preserving date and resubmitting with fresh versions', async () => {
   let writes = 0;
   const view = setup((_u, i) => (i?.method && ++writes === 1 ? response(null, 409) : undefined));
   view.read.mockResolvedValue({
@@ -198,18 +191,12 @@ it('compares the authorized current state after409, preserving date and requirin
   });
   plan();
   submit();
-  fireEvent.click(
-    await screen.findByRole('button', { name: 'Güncel tamamlama durumunu karşılaştır' }),
-  );
-  await screen.findByText(/Karşılaştırılan: yenileme v8/);
+  fireEvent.click(await screen.findByRole('button', { name: 'Güncel durumu göster' }));
+  await screen.findByText(/Güncel takip zamanı:/);
   expect(
     (screen.getByLabelText('Yeni takip zamanı (İstanbul)') as HTMLInputElement).value,
   ).toContain('2026-10-19T11:00');
-  submit();
   expect(writes).toBe(1);
-  fireEvent.click(
-    screen.getByLabelText('Mevcut takibi tamamlayıp yenisini planlamayı onaylıyorum'),
-  );
   submit();
   await waitFor(() => expect(writes).toBe(2));
   const body = JSON.parse(
@@ -221,10 +208,8 @@ it('does not substitute first-page versions if a conflicting task is no longer i
   setup((_u, i) => (i?.method ? response(null, 409) : undefined));
   plan();
   submit();
-  fireEvent.click(
-    await screen.findByRole('button', { name: 'Güncel tamamlama durumunu karşılaştır' }),
-  );
-  await screen.findByText(/Seçtiğiniz takip güncel iş listenizde bulunamadı/);
+  fireEvent.click(await screen.findByRole('button', { name: 'Güncel durumu göster' }));
+  await screen.findByText(/Bu takip artık açık değil/);
   expect(
     screen.getByRole('button', { name: 'Takibi tamamla ve planla' }).hasAttribute('disabled'),
   ).toBe(true);
@@ -275,7 +260,7 @@ it('keeps workflow drafts independent and prevents a sibling operation discardin
   const view = setup();
   plan();
   fireEvent.click(screen.getByRole('button', { name: 'Görev atama seçeneklerini aç' }));
-  await screen.findByText(/Diğer görev işleminin açık taslağını kapatın/);
+  await screen.findByText(/Önce açık olan diğer işlemi kaydedin veya vazgeçin/);
   expect(
     (screen.getByLabelText('Yeni takip zamanı (İstanbul)') as HTMLInputElement).value,
   ).toContain('2026-10-19');
@@ -416,27 +401,24 @@ it('integrates the interaction draft guard and holds the operation key when retu
   );
   fireEvent.click(await screen.findByRole('button', { name: /Sentetik/ }));
   openWorkspaceSections();
-  openWorkspaceSection('İletişim');
-  fireEvent.click(await screen.findByRole('button', { name: 'İletişim kaydı ekle' }));
-  fireEvent.change(screen.getByLabelText('Görüşme sonucu'), { target: { value: 'NOTE' } });
-  fireEvent.change(screen.getByLabelText('İç not'), { target: { value: 'Kaybolmamalı' } });
-  openWorkspaceSection('Görev işlemleri');
+  openWorkspaceSection('Görüşme sonrası');
+  fireEvent.click(await screen.findByRole('radio', { name: 'Yalnız not' }));
+  fireEvent.change(screen.getByLabelText('Not'), { target: { value: 'Kaybolmamalı' } });
+  openWorkspaceSection('Sonraki arama');
   plan();
   submit();
-  await screen.findByText(/İletişim taslağını açıkça kapatın/);
+  await screen.findByText(/Görüşme sonrası formunda kaydedilmemiş bilgi var/);
   expect(posts).toBe(0);
-  expect((screen.getByLabelText('İç not') as HTMLTextAreaElement).value).toBe('Kaybolmamalı');
-  openWorkspaceSection('İletişim');
-  fireEvent.click(screen.getByRole('button', { name: 'Görüşmelere dön' }));
-  openWorkspaceSection('Görev işlemleri');
+  expect((screen.getByLabelText('Not') as HTMLTextAreaElement).value).toBe('Kaybolmamalı');
+  openWorkspaceSection('Görüşme sonrası');
+  fireEvent.click(screen.getByRole('button', { name: 'Temizle' }));
+  openWorkspaceSection('Sonraki arama');
   submit();
-  await screen.findByRole('button', { name: 'Aynı tamamlama isteğini yeniden dene' });
+  await screen.findByRole('button', { name: 'Yeniden dene' });
   fireEvent.click(screen.getByRole('button', { name: 'Görev listesine dön' }));
   await screen.findByText(/Görev işleminin sonucu çözülmeden/);
-  expect(screen.getByRole('button', { name: 'Aynı tamamlama isteğini yeniden dene' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Yeniden dene' })).toBeTruthy();
   expect(posts).toBe(1);
-  openWorkspaceSection('İletişim');
-  expect(
-    screen.getByRole('button', { name: 'İletişim kaydı ekle' }).closest('fieldset')?.disabled,
-  ).toBe(true);
+  openWorkspaceSection('Görüşme sonrası');
+  expect(screen.getByRole('radio', { name: 'Görüşüldü' }).closest('fieldset')?.disabled).toBe(true);
 });

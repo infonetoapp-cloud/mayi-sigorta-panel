@@ -112,18 +112,29 @@ it('opens the form from bundled history without an extra request and still refre
     expect(fetcher).toHaveBeenCalledWith('/api/renewals/r/interactions', expect.anything()),
   );
 });
+const outcomeLabel: Record<string, string> = {
+  NOTE: 'Yalnız not',
+  CONTACT_CONFIRMED: 'Görüşüldü',
+  ATTEMPT_NO_RESPONSE: 'Ulaşılamadı',
+};
 async function draft(outcome = 'NOTE', channel = 'OTHER') {
-  fireEvent.click(await screen.findByRole('button', { name: 'İletişim kaydı ekle' }));
-  fireEvent.change(screen.getByLabelText('Görüşme sonucu'), { target: { value: outcome } });
+  // With an open follow-up the call form is already open; otherwise it opens with one click.
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('button', { name: 'İletişim kaydı ekle' }) ??
+        screen.queryByRole('radiogroup', { name: 'Görüşme sonucu' }),
+    ).toBeTruthy(),
+  );
+  const add = screen.queryByRole('button', { name: 'İletişim kaydı ekle' });
+  if (add) fireEvent.click(add);
+  fireEvent.click(screen.getByRole('radio', { name: outcomeLabel[outcome]! }));
   if (outcome !== 'NOTE')
     fireEvent.change(screen.getByLabelText('İletişim kanalı'), { target: { value: channel } });
   fireEvent.change(screen.getByLabelText('Gerçekleşme zamanı (İstanbul)'), {
     target: { value: '2026-10-18T00:30:00' },
   });
   if (outcome === 'NOTE')
-    fireEvent.change(screen.getByLabelText('İç not'), { target: { value: 'Taslak not' } });
-  else if (outcome === 'CONTACT_CONFIRMED')
-    fireEvent.click(screen.getByLabelText('Gerçek müşteri temasının gerçekleştiğini doğruluyorum'));
+    fireEvent.change(screen.getByLabelText('Not'), { target: { value: 'Taslak not' } });
 }
 it('converts explicit Istanbul local occurrence to canonical UTC without inferring invalid dates', () => {
   expect(canonicalOccurrence('2026-10-18T00:30:00')).toBe('2026-10-17T21:30:00.000Z');
@@ -206,7 +217,7 @@ it('creates a note with OTHER/null contact, no invented CAS, then verifies autho
   mount('r', risk);
   await draft();
   fireEvent.click(screen.getByRole('button', { name: 'İletişim kaydını kaydet' }));
-  await screen.findByText('İletişim kaydı kaydedildi ve geçmiş güncellendi.');
+  await screen.findByText('Görüşme kaydedildi.');
   await waitFor(() => expect(risk).toHaveBeenLastCalledWith('clean'));
   const request = f.mock.calls.find(([, i]) => i?.method === 'POST')!;
   expect(JSON.parse(String(request[1]!.body))).toEqual({
@@ -246,7 +257,7 @@ it('checks the attached note without reposting', async () => {
   fireEvent.change(screen.getByLabelText('Not (isteğe bağlı)'), { target: { value: note } });
   fireEvent.click(screen.getByRole('button', { name: 'İletişim kaydını kaydet' }));
   const retry = await screen.findByRole('button', {
-    name: 'Kaydedilen iletişim geçmişini yeniden oku',
+    name: 'Geçmişi yenile',
   });
   missing = false;
   fireEvent.click(retry);
@@ -263,19 +274,20 @@ it.each([
   await draft(outcome, channel);
   expect(screen.queryByRole('option', { name: 'WhatsApp açıldı' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'İletişim kaydını kaydet' }));
-  await screen.findByText('İletişim kaydı kaydedildi ve geçmiş güncellendi.');
+  await screen.findByText('Görüşme kaydedildi.');
   const sent = JSON.parse(String(f.mock.calls.find(([, i]) => i?.method === 'POST')![1]!.body));
   expect(sent).toMatchObject({ outcome, channel, note: null, companyContactId: null });
   expect(f.mock.calls.some(([u]) => u.includes('whatsapp'))).toBe(false);
 });
-it('requires actual contact confirmation rather than treating a call attempt as contact proof', async () => {
+it('records a reached customer from the explicit choice alone, without an extra confirmation box', async () => {
   const f = fixture();
   mount();
   await draft('CONTACT_CONFIRMED', 'PHONE');
-  fireEvent.click(screen.getByLabelText('Gerçek müşteri temasının gerçekleştiğini doğruluyorum'));
+  expect(screen.queryByRole('checkbox')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'İletişim kaydını kaydet' }));
-  await screen.findByRole('alert');
-  expect(f.mock.calls.some(([, i]) => i?.method === 'POST')).toBe(false);
+  await screen.findByText('Görüşme kaydedildi.');
+  const post = f.mock.calls.find(([, i]) => i?.method === 'POST')!;
+  expect(JSON.parse(String(post[1]!.body)).outcome).toBe('CONTACT_CONFIRMED');
 });
 it('requires an explicit active selection when the company has no primary contact', async () => {
   const f = fixture(undefined, {
@@ -291,7 +303,7 @@ it('requires an explicit active selection when the company has no primary contac
   expect(f.mock.calls.some(([, i]) => i?.method)).toBe(false);
   fireEvent.change(screen.getByLabelText('İrtibat kişisi'), { target: { value: 'contact' } });
   fireEvent.click(screen.getByRole('button', { name: 'İletişim kaydını kaydet' }));
-  await screen.findByText('İletişim kaydı kaydedildi ve geçmiş güncellendi.');
+  await screen.findByText('Görüşme kaydedildi.');
   expect(
     JSON.parse(String(f.mock.calls.find(([, i]) => i?.method)![1]!.body)).companyContactId,
   ).toBe('contact');
@@ -315,7 +327,7 @@ it.each(['primary', 'other'])(
     if (choice === 'other') fireEvent.change(contact, { target: { value: choice } });
     expect(contact.value).toBe(choice);
     fireEvent.click(screen.getByRole('button', { name: 'İletişim kaydını kaydet' }));
-    await screen.findByText('İletişim kaydı kaydedildi ve geçmiş güncellendi.');
+    await screen.findByText('Görüşme kaydedildi.');
     expect(
       JSON.parse(String(f.mock.calls.find(([, i]) => i?.method === 'POST')![1]!.body))
         .companyContactId,
@@ -338,13 +350,13 @@ it.each([503, 429])(
     const form = screen.getByRole('form', { name: 'Yeni iletişim kaydı' });
     fireEvent.submit(form);
     fireEvent.submit(form);
-    await screen.findByRole('button', { name: 'Aynı iletişim isteğini yeniden dene' });
+    await screen.findByRole('button', { name: 'Yeniden dene' });
     expect(writes).toBe(1);
     expect(
       screen.getByRole('button', { name: 'İletişim kaydını kaydet' }).hasAttribute('disabled'),
     ).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Aynı iletişim isteğini yeniden dene' }));
-    await screen.findByText('İletişim kaydı kaydedildi ve geçmiş güncellendi.');
+    fireEvent.click(screen.getByRole('button', { name: 'Yeniden dene' }));
+    await screen.findByText('Görüşme kaydedildi.');
     const attempts = f.mock.calls.filter(([, i]) => i?.method === 'POST');
     expect(attempts).toHaveLength(2);
     expect(attempts[0]![0] === attempts[1]![0]).toBe(true);
@@ -362,10 +374,8 @@ it('retries GET only when a successful write has failed authorized readback', as
   mount();
   await draft();
   fireEvent.click(screen.getByRole('button', { name: 'İletişim kaydını kaydet' }));
-  fireEvent.click(
-    await screen.findByRole('button', { name: 'Kaydedilen iletişim geçmişini yeniden oku' }),
-  );
-  await screen.findByText('İletişim kaydı kaydedildi ve geçmiş güncellendi.');
+  fireEvent.click(await screen.findByRole('button', { name: 'Geçmişi yenile' }));
+  await screen.findByText('Görüşme kaydedildi.');
   expect(f.mock.calls.filter(([, i]) => i?.method === 'POST')).toHaveLength(1);
 });
 it.each(['id', 'note'])(
@@ -394,15 +404,15 @@ it.each(['id', 'note'])(
     await draft();
     fireEvent.click(screen.getByRole('button', { name: 'İletişim kaydını kaydet' }));
     const retry = await screen.findByRole('button', {
-      name: 'Kaydedilen iletişim geçmişini yeniden oku',
+      name: 'Geçmişi yenile',
     });
-    expect(screen.queryByText('İletişim kaydı kaydedildi ve geçmiş güncellendi.')).toBeNull();
+    expect(screen.queryByText('Görüşme kaydedildi.')).toBeNull();
     fireEvent.click(retry);
-    await screen.findByText('İletişim kaydı kaydedildi ve geçmiş güncellendi.');
+    await screen.findByText('Görüşme kaydedildi.');
     expect(f.mock.calls.filter(([, i]) => i?.method === 'POST')).toHaveLength(1);
   },
 );
-it('preserves a conflicting draft, refreshes authorized history and requires a new explicit confirmation', async () => {
+it('preserves a conflicting draft, refreshes authorized history and lets the user save again with a new key', async () => {
   let writes = 0;
   const f = fixture((_u, i) =>
     i?.method === 'POST' && ++writes === 1 ? response(null, 409) : undefined,
@@ -410,18 +420,12 @@ it('preserves a conflicting draft, refreshes authorized history and requires a n
   mount();
   await draft();
   fireEvent.click(screen.getByRole('button', { name: 'İletişim kaydını kaydet' }));
-  fireEvent.click(
-    await screen.findByRole('button', { name: 'Güncel iletişim bilgilerini karşılaştır' }),
-  );
-  await screen.findByLabelText('Güncel bilgileri inceledim, taslağı yeniden göndermek istiyorum');
-  expect((screen.getByLabelText('İç not') as HTMLTextAreaElement).value).toBe('Taslak not');
-  fireEvent.click(screen.getByRole('button', { name: 'İletişim kaydını kaydet' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Güncel hâlini göster' }));
+  await screen.findByText(/Bu kayıt az önce değişti. Güncel hâlini gösteriyoruz/);
+  expect((screen.getByLabelText('Not') as HTMLTextAreaElement).value).toBe('Taslak not');
   expect(writes).toBe(1);
-  fireEvent.click(
-    screen.getByLabelText('Güncel bilgileri inceledim, taslağı yeniden göndermek istiyorum'),
-  );
   fireEvent.click(screen.getByRole('button', { name: 'İletişim kaydını kaydet' }));
-  await screen.findByText('İletişim kaydı kaydedildi ve geçmiş güncellendi.');
+  await screen.findByText('Görüşme kaydedildi.');
   const attempts = f.mock.calls.filter(([, i]) => i?.method);
   expect(attempts[0]![1]!.body === attempts[1]![1]!.body).toBe(true);
   expect(
@@ -451,17 +455,13 @@ it('does not replace a company contact removed by the authorized conflict refres
   await draft();
   fireEvent.change(screen.getByLabelText('İrtibat kişisi'), { target: { value: 'old' } });
   fireEvent.click(screen.getByRole('button', { name: 'İletişim kaydını kaydet' }));
-  fireEvent.click(
-    await screen.findByRole('button', { name: 'Güncel iletişim bilgilerini karşılaştır' }),
-  );
-  await screen.findByLabelText('Güncel bilgileri inceledim, taslağı yeniden göndermek istiyorum');
+  fireEvent.click(await screen.findByRole('button', { name: 'Güncel hâlini göster' }));
+  await screen.findByText(/Bu kayıt az önce değişti. Güncel hâlini gösteriyoruz/);
   expect((screen.getByLabelText('İrtibat kişisi') as unknown as HTMLSelectElement).value).toBe(
     'old',
   );
-  fireEvent.click(
-    screen.getByLabelText('Güncel bilgileri inceledim, taslağı yeniden göndermek istiyorum'),
-  );
   fireEvent.click(screen.getByRole('button', { name: 'İletişim kaydını kaydet' }));
+  await screen.findByText('Aktif bir irtibat kişisi seçin.');
   expect(f.mock.calls.filter(([, i]) => i?.method)).toHaveLength(1);
 });
 it.each([403, 404])(
@@ -475,13 +475,11 @@ it.each([403, 404])(
     await draft();
     fireEvent.click(screen.getByRole('button', { name: 'İletişim kaydını kaydet' }));
     await screen.findByRole('alert');
-    expect(screen.queryByLabelText('İç not')).toBeNull();
+    expect(screen.queryByLabelText('Not')).toBeNull();
     expect(document.body.textContent).not.toContain('unsafe SQL');
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Güncel iletişim bilgilerini karşılaştır' }),
-    );
-    await screen.findByLabelText('İç not');
-    expect((screen.getByLabelText('İç not') as HTMLTextAreaElement).value).toBe('Taslak not');
+    fireEvent.click(screen.getByRole('button', { name: 'Güncel hâlini göster' }));
+    await screen.findByLabelText('Not');
+    expect((screen.getByLabelText('Not') as HTMLTextAreaElement).value).toBe('Taslak not');
     expect(f.mock.calls.filter(([, i]) => i?.method)).toHaveLength(1);
   },
 );
@@ -580,6 +578,14 @@ it.each([true, false])(
         return response(
           replaced ? { ...queue, items: [{ ...queueTask('b'), dueAt: end }] } : queue,
         );
+      if (url === '/api/renewals/r/operation-context')
+        return response({
+          renewalId: 'r',
+          taskId: 'a',
+          taskVersion: 1,
+          renewalVersion: 1,
+          dueAt: queueTask('a').dueAt,
+        });
       if (url === '/api/renewals/r/interactions' && init?.method === 'POST')
         replaced = !!JSON.parse(String(init.body)).followup;
       return undefined;
@@ -592,22 +598,23 @@ it.each([true, false])(
     fireEvent.click(await screen.findByRole('button', { name: /Kuyruk a/ }));
     await draft('ATTEMPT_NO_RESPONSE', 'PHONE');
     fireEvent.change(screen.getByLabelText('Not (isteğe bağlı)'), { target: { value: note } });
-    const toggle = screen.getByRole('checkbox', { name: 'Sonraki takibi planla' });
-    const save = screen.getByRole('button', { name: 'İletişim kaydını kaydet' });
+    const save = screen.getByRole('button', { name: 'Kaydet' });
     const posts = () => f.mock.calls.filter(([, init]) => init?.method === 'POST');
-    expect(screen.queryByLabelText('Yeni takip zamanı (İstanbul)')).toBeNull();
-    fireEvent.click(toggle);
-    const time = screen.getByLabelText('Yeni takip zamanı (İstanbul)');
-    expect(time.closest('form')).toBe(save.closest('form'));
+    // A reached/unreached call proposes the next call; the time stays visible and editable.
+    expect(screen.getByRole('button', { name: /Yarın/ }).getAttribute('aria-pressed')).toBe('true');
+    const time = screen.getByLabelText('Tarih ve saat (İstanbul)');
+    fireEvent.change(time, { target: { value: '2000-01-01T10:00' } });
     fireEvent.click(save);
-    await screen.findByText('Sonraki takip için ileri bir tarih ve saat seçin.');
+    await screen.findByText('Sonraki arama için ileri bir tarih ve saat seçin.');
     expect(posts()).toHaveLength(0);
     fireEvent.change(time, { target: { value: '2099-10-19T11:00' } });
-    if (!planned) fireEvent.click(toggle);
+    if (!planned) {
+      fireEvent.click(screen.getByRole('button', { name: 'Tarih değişmesin' }));
+      expect(screen.queryByLabelText('Tarih ve saat (İstanbul)')).toBeNull();
+    }
     fireEvent.click(save);
     if (planned) {
-      await screen.findByText(/Sonraki takip .* için planlandı/);
-      expect(screen.queryByLabelText('Yeni takip zamanı (İstanbul)')).toBeNull();
+      await screen.findByText(/Görüşme kaydedildi. Sonraki arama:/);
       expect(screen.queryByRole('button', { name: 'Takibi tamamla ve planla' })).toBeNull();
     } else {
       const history = await screen.findByRole('list', { name: 'İletişim geçmişi' });
@@ -652,13 +659,13 @@ it('guards dirty navigation, retains submitted interaction attempts and ignores 
       </MemoryRouter>,
     );
     fireEvent.click(await screen.findByRole('button', { name: /Kuyruk a/ }));
-    openWorkspaceSection('İletişim');
+    openWorkspaceSection('Görüşme sonrası');
     await draft();
     fireEvent.click(screen.getByRole('button', { name: /Kuyruk b/ }));
-    await screen.findByText('Hedefi değiştirmeden önce');
-    expect((screen.getByLabelText('İç not') as HTMLTextAreaElement).value).toBe('Taslak not');
+    await screen.findByText('Kaydedilmemiş değişiklik var');
+    expect((screen.getByLabelText('Not') as HTMLTextAreaElement).value).toBe('Taslak not');
     fireEvent.click(screen.getByRole('button', { name: 'Bu ekranda kal' }));
-    fireEvent.click(screen.getByRole('button', { name: 'İletişim kaydını kaydet' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(posted).toBe(true));
     fireEvent.click(screen.getByRole('button', { name: /Kuyruk b/ }));
     expect(
@@ -666,13 +673,13 @@ it('guards dirty navigation, retains submitted interaction attempts and ignores 
         'Bu takipteki işlemin sonucu doğrulanmadı. Listeye dönmeden önce sonucu kontrol edin.',
       ),
     ).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Ayrılmayı onayla' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Kaydetmeden ayrıl' })).toBeNull();
     expect(
       within(screen.getByRole('region', { name: 'Seçili görev özeti' })).getByRole('heading', {
         name: 'Kuyruk a',
       }),
     ).toBeTruthy();
-    expect((screen.getByLabelText('İç not') as HTMLTextAreaElement).value).toBe('Taslak not');
+    expect((screen.getByLabelText('Not') as HTMLTextAreaElement).value).toBe('Taslak not');
     fireEvent.click(screen.getByRole('button', { name: 'Görev listesine dön' }));
     expect(screen.getByRole('region', { name: 'Yenileme iletişim geçmişi ve kaydı' })).toBeTruthy();
     mounted.unmount();

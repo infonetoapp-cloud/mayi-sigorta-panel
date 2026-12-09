@@ -273,24 +273,32 @@ export function useTaskQueue(owner: boolean, bookmark?: QueueBookmark) {
       [...new Set(pages.current.values())]
         .filter((url) => url.startsWith('/api/tasks/today?'))
         .slice(0, 10),
-    async readOperation(taskId: string, signal: AbortSignal): Promise<TaskReadback> {
+    async readOperation(
+      taskId: string,
+      signal: AbortSignal,
+      closed = false,
+    ): Promise<TaskReadback> {
       const original = pages.current.get(taskId),
         request = generation.current,
         authority = state.authority,
         mode = view;
       if (!original) throw new Error('PROVENANCE_MISSING');
-      let readUrl = original;
       const exactContext = original.startsWith('/api/tasks/') && original.includes('/context?');
+      // A task closed by an accepted write no longer has an open-only context: read the queue.
+      let readUrl = closed && exactContext ? base : original;
       const currentPage = await readCustomerResource(
-        original,
+        readUrl,
         signal,
-        exactContext ? taskQueueContextFor(taskId, mode === 'UNASSIGNED') : taskQueueReadSchema,
+        exactContext && readUrl === original
+          ? taskQueueContextFor(taskId, mode === 'UNASSIGNED')
+          : taskQueueReadSchema,
       )
         .catch(async (error) => {
           if (
             !signal.aborted &&
             request === generation.current &&
             exactContext &&
+            readUrl === original &&
             error instanceof CustomerReadError &&
             error.status === 404
           ) {
