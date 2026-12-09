@@ -462,7 +462,6 @@ function Detail({ id }: { id: string }) {
                   renewalId={id}
                   customerId={item.customer.id}
                   active={section === 'quotes'}
-                  multiCompany
                   canOperate={() =>
                     item.isOpen &&
                     !risk.current.quote.dirty &&
@@ -480,7 +479,7 @@ function Detail({ id }: { id: string }) {
                     if (e.currentTarget.open) setLegacyVisited(true);
                   }}
                 >
-                  <summary>Teklif belgeleri ve önceki işlemler</summary>
+                  <summary>Eski teklif belgeleri</summary>
                   <p>
                     Önceden oluşturulan tekliflerin paylaşım ve poliçe bağlantıları burada korunur.
                   </p>

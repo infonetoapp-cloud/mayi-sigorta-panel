@@ -191,13 +191,21 @@ it('parses Turkish money exactly, including explicit zero, and rejects ambiguous
   for (const [input, expected] of [
     ['12.500,50', 1250050],
     ['12500,5', 1250050],
-    ['12.500', 1250000],
     ['0', 0],
     ['0,00', 0],
     ['90071992547409,91', Number.MAX_SAFE_INTEGER],
   ] as const)
     expect(priceMinor(input)).toBe(expected);
-  for (const input of ['', '-1', '1,123', '12.50,50', '1e3', 'Infinity', '90071992547409,92'])
+  for (const input of [
+    '',
+    '-1',
+    '1,123',
+    '12.500',
+    '12.50,50',
+    '1e3',
+    'Infinity',
+    '90071992547409,92',
+  ])
     expect(priceMinor(input)).toBeNull();
 });
 

@@ -25,6 +25,8 @@ interface Props {
   lossCycleFrom?: string;
   directAction?: 'renew' | 'lost' | 'manage';
   completedFollowup?: boolean;
+  /** "Poliçeleştir" on an offer row: open the policy step with that chosen price. */
+  issueRequest?: { revisionId: string; n: number };
   onDismissRenewal?: () => void;
   read: (signal: AbortSignal) => Promise<TaskReadback>;
   canOperate: () => boolean;
@@ -973,6 +975,7 @@ export function RenewalOutcomesSection(props: Props) {
             {...props}
             mode="CREATE_POLICY"
             autoStart={props.directAction === 'renew'}
+            startWith={props.issueRequest}
             onDismiss={props.directAction === 'renew' ? props.onDismissRenewal : undefined}
             blocked={() =>
               lostRisk.current.dirty ||

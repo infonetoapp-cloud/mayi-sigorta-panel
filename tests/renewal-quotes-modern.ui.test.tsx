@@ -133,7 +133,7 @@ function workspace(quoteStatus = 200) {
   return fetcher;
 }
 function openOfferDocuments() {
-  const summary = screen.getByText('Teklif belgeleri ve önceki işlemler');
+  const summary = screen.getByText('Eski teklif belgeleri');
   const details = summary.closest('details')!;
   if (!details.open) {
     details.open = true;

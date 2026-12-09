@@ -3,6 +3,7 @@ import { ChevronDown } from 'lucide-react';
 import type { TodayTaskDto } from '../../../shared/types';
 import { RenewalPriceWorkspace } from '../sales/RenewalPriceWorkspace';
 import { RenewalQuotesSection, type QuoteRisk } from './RenewalQuotesSection';
+import type { SalesPriceRevision } from '../../../shared/sales-prices';
 
 const clean: QuoteRisk = { dirty: false, unresolved: false };
 
@@ -14,6 +15,7 @@ export function TodayRenewalOffers({
   compareRenewal,
   onRisk,
   onContinueToOutcome,
+  onIssue,
 }: {
   task: TodayTaskDto;
   active: boolean;
@@ -22,6 +24,7 @@ export function TodayRenewalOffers({
   compareRenewal: (signal: AbortSignal) => Promise<number | null>;
   onRisk: (risk: QuoteRisk) => void;
   onContinueToOutcome: () => void;
+  onIssue?: (price: SalesPriceRevision) => void;
 }) {
   const [visited, setVisited] = useState(false);
   const [priceRisk, setPriceRisk] = useState(clean);
@@ -34,7 +37,10 @@ export function TodayRenewalOffers({
   return (
     <>
       {active && !canOperate() && (
-        <p role="status">Teklif kaydı için önce açık taslağı kapatın veya işlemi doğrulayın.</p>
+        <p role="status" className="renewal-offer-hint">
+          Teklif tutarları şu an değiştirilemiyor: &quot;Sonraki arama&quot; veya &quot;Sonuç&quot;
+          bölümünde açık bir form var. Onu kaydedin ya da vazgeçin.
+        </p>
       )}
       <RenewalPriceWorkspace
         active={active}
@@ -45,6 +51,7 @@ export function TodayRenewalOffers({
         canOperate={() => canOperate() && !legacyRisk.dirty && !legacyRisk.unresolved}
         onRisk={setPriceRisk}
         onContinue={onContinueToOutcome}
+        onIssue={onIssue}
       />
       <details
         className="today-offer-documents"
@@ -53,7 +60,7 @@ export function TodayRenewalOffers({
         }}
       >
         <summary>
-          Teklif belgeleri ve önceki işlemler
+          Eski teklif belgeleri
           <ChevronDown aria-hidden="true" />
         </summary>
         {visited && (

@@ -15,7 +15,7 @@ import type { TodayTaskDto, TodayTasksResponseData } from '../src/shared/types';
 
 function openQuoteDocuments() {
   openWorkspaceSection('Görüşme sonrası');
-  const details = screen.getByText('Teklif belgeleri ve önceki işlemler').closest('details')!;
+  const details = screen.getByText('Eski teklif belgeleri').closest('details')!;
   if (!details.open) {
     details.open = true;
     fireEvent(details, new Event('toggle'));
@@ -937,7 +937,7 @@ it.each(['quote-draft', 'sent-draft', 'sent-unresolved'])(
     }
     openWorkspaceSection('Sonuç');
     fireEvent.click(screen.getByRole('button', { name: 'Yenilenmedi olarak sonuçlandır' }));
-    await screen.findByText(/Önce iletişim\/görev\/teklif taslağını/);
+    await screen.findByText(/kaydedilmemiş bilgiyi/);
     expect(screen.queryByRole('form', { name: 'LOST sonuçlandırma' })).toBeNull();
     if (kind === 'quote-draft')
       expect((screen.getByLabelText('Teklif koşulları') as HTMLTextAreaElement).value).toBe(

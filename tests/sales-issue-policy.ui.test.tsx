@@ -145,7 +145,6 @@ it.each([false, true])(
     }
     fireEvent.click(screen.getByRole('button', { name: 'Devam et' }));
     expect(screen.getByText('Müşterinin kabul ettiği fiyat')).toBeTruthy();
-    fireEvent.click(screen.getByLabelText('Poliçe ve ödeme bilgilerini kontrol ettim'));
     fireEvent.click(screen.getByRole('button', { name: 'Poliçeyi kaydet' }));
     await waitFor(() => expect(f.changed).toHaveBeenCalledWith(result));
     expect(f.writes()).toHaveLength(1);

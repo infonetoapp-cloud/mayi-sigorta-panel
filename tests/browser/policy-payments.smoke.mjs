@@ -225,7 +225,6 @@ try {
         .waitFor();
     } else {
       await form.getByRole('button', { name: 'Devam et', exact: true }).click();
-      await form.getByLabel('Poliçe ve ödeme bilgilerini kontrol ettim').check();
       console.info('POLICY_PAYMENTS submitting', flow);
       const path = flow === 'renewal' ? '/close-won' : '/issue-policy';
       let savedResponse;

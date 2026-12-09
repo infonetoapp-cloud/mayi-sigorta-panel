@@ -141,6 +141,12 @@ function Workspace({ owner }: { owner: boolean }) {
   const [quoteBlocking, setQuoteBlocking] = useState(false);
   const [communicationPinned, setCommunicationPinned] = useState(false);
   const [rescheduling, setRescheduling] = useState(false);
+  // "Poliçeleştir" on an offer row opens the policy step for that chosen price.
+  const [issueRequest, setIssueRequest] = useState<{
+    taskId: string;
+    revisionId: string;
+    n: number;
+  } | null>(null);
   const [rescheduleNotice, setRescheduleNotice] = useState('');
   const [undo, setUndo] = useState<{ taskId: string; renewalId: string; dueAt: string } | null>(
     null,
@@ -1269,7 +1275,7 @@ function Workspace({ owner }: { owner: boolean }) {
                             disabled={operationUnresolved || terminalBlocking}
                             submitBlockedReason={
                               quoteBlocking
-                                ? 'Teklif tutarı henüz kaydedilmedi. Önce "Tutarı kaydet"e basın veya tutarı silin.'
+                                ? 'Teklif tutarı henüz kaydedilmedi. Önce tablodaki kaydet düğmesine basın veya yazdığınızı silin.'
                                 : undefined
                             }
                             between={
@@ -1298,6 +1304,14 @@ function Workspace({ owner }: { owner: boolean }) {
                                   }
                                   onRisk={onQuoteRisk}
                                   onContinueToOutcome={() => openOperation('outcomes', true)}
+                                  onIssue={(price) => {
+                                    setIssueRequest({
+                                      taskId: selected.taskId,
+                                      revisionId: price.revisionId,
+                                      n: Date.now(),
+                                    });
+                                    openOperation('outcomes', true);
+                                  }}
                                 />
                               </fieldset>
                             }
@@ -1391,6 +1405,9 @@ function Workspace({ owner }: { owner: boolean }) {
                           cycleEnabled
                           key={'outcomes:' + interactionKey}
                           task={selected}
+                          issueRequest={
+                            issueRequest?.taskId === selected.taskId ? issueRequest : undefined
+                          }
                           read={(signal) => queue.readOperation(selected.taskId, signal)}
                           canOperate={() => {
                             if (activeInteraction.current !== interactionKey) return false;
@@ -1404,7 +1421,7 @@ function Workspace({ owner }: { owner: boolean }) {
                                 (quoteRisk.current.risk.dirty || quoteRisk.current.risk.unresolved))
                             ) {
                               setOperationMessage(
-                                'Önce iletişim/görev/teklif taslağını açıkça kapatın veya önceki yazımı doğrulayın. Sonuçlandırma mevcut taslağı/anahtarı silmez.',
+                                'Önce kaydedilmemiş bilgiyi (görüşme, teklif tutarı veya sonraki arama) kaydedin ya da temizleyin.',
                               );
                               return false;
                             }

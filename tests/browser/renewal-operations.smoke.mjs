@@ -203,7 +203,6 @@ try {
       await form.getByLabel('Brüt prim', { exact: false }).fill('1500,50');
       await form.getByLabel('Ödeme yöntemi', { exact: false }).selectOption('demo-payment');
       await form.getByRole('button', { name: 'Devam et', exact: true }).click();
-      await form.getByLabel('Poliçe ve ödeme bilgilerini kontrol ettim', { exact: true }).check();
       await form.getByRole('button', { name: 'Poliçeyi kaydet', exact: true }).click();
       await page.getByText(/Yeni poliçe kaydedildi/).waitFor();
       page.off('request', recordWon);

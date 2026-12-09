@@ -17,7 +17,7 @@ import { useCustomerResource, readCustomerResource } from '../customers/customer
 import { SalesWriteError } from './sales-write';
 import { verifyPriceCommand, type PriceAttempt } from './sales-price-write';
 import { restoreWorkspaceOffset } from '../../components/layout/workspace-scroll';
-import { formatMoneyMinor } from '../../lib/monetary';
+import { formatMoneyMinor, moneyEcho, moneyInputError } from '../../lib/monetary';
 import { priceInsurersSchema, priceMinor } from './price-input';
 import { OfferAmountForm } from './OfferAmountForm';
 export { priceMinor } from './price-input';
@@ -359,7 +359,7 @@ export function SalesPricesSection({
     if (!draft || locked || conflict || !canOperate()) return;
     const minor = priceMinor(amount);
     if (minor === null) {
-      setError('Tutarı örneğin 12.500,50 biçiminde, en fazla iki ondalıkla girin.');
+      setError(moneyInputError(amount));
       return;
     }
     const common = {
@@ -886,7 +886,11 @@ export function SalesPricesSection({
                         setError('');
                       }}
                     />
-                    <small id={formId + '-hint'}>Örnek: 12.500,50</small>
+                    <small id={formId + '-hint'} aria-live="polite">
+                      {moneyEcho(amount, currency)
+                        ? 'Kaydedilecek: ' + moneyEcho(amount, currency)
+                        : 'Örnek: 12500 veya 12.500,50'}
+                    </small>
                   </div>
                   <details>
                     <summary>Fiyat ayrıntıları</summary>

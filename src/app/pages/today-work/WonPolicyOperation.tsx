@@ -27,6 +27,7 @@ import {
 interface Props {
   mode?: 'LINK_POLICY' | 'CREATE_POLICY';
   autoStart?: boolean;
+  startWith?: { revisionId: string; n: number };
   completedFollowup?: boolean;
   onDismiss?: () => void;
   task: TodayTaskDto;
@@ -435,6 +436,14 @@ export function WonPolicyOperation(props: Props) {
       }
     });
   }
+  const startedWith = useRef(0);
+  useEffect(() => {
+    const request = props.startWith;
+    if (!request || startedWith.current === request.n || !creating) return;
+    if (props.blocked() || !props.canOperate()) return;
+    startedWith.current = request.n;
+    void start();
+  });
   const autoStarted = useRef(false);
   useEffect(() => {
     if (!props.autoStart) autoStarted.current = false;
@@ -910,6 +919,8 @@ export function WonPolicyOperation(props: Props) {
               <WonCreatePolicyForm
                 task={target}
                 sourcePolicyId={props.autoStart ? (target.policyId ?? undefined) : undefined}
+                preferredPriceRevisionId={props.startWith?.revisionId}
+                suggestedStartDate={target.policyEndDate ?? undefined}
                 masked={masked}
                 disabled={busy || !!pending || !!accepted || conflict}
                 onBusy={setFormBusy}

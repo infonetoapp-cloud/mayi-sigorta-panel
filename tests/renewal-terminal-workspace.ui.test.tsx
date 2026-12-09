@@ -180,7 +180,7 @@ it.each(['communication', 'task'])(
     }
     openWorkspaceSection('Sonuç');
     fireEvent.click(screen.getByRole('button', { name: 'Yenilenmedi olarak sonuçlandır' }));
-    await screen.findByText(/Önce iletişim\/görev\/teklif taslağını/);
+    await screen.findByText(/kaydedilmemiş bilgiyi/);
     expect(screen.queryByRole('form', { name: 'LOST sonuçlandırma' })).toBeNull();
     expect(
       (

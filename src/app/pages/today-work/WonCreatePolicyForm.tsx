@@ -2,7 +2,7 @@ import { policyInstallmentRange } from '../../../shared/policy-payments';
 import { useEffect, useRef, useState } from 'react';
 import type { PolicyDetailDto, SelectableCatalogsDto, TodayTaskDto } from '../../../shared/types';
 import { Button } from '../../components/ui/button';
-import { parseMoneyInput, MONEY_INPUT_HELP } from '../../lib/monetary';
+import { parseMoneyInput, MONEY_INPUT_HELP, moneyEcho } from '../../lib/monetary';
 import { readCustomerResource } from '../customers/customer-resource';
 import {
   automaticPolicyProductHint,
@@ -69,6 +69,8 @@ export function WonCreatePolicyForm({
   rejectedPrice,
   newBusiness,
   sourcePolicyId,
+  preferredPriceRevisionId,
+  suggestedStartDate,
 }: {
   task: Pick<TodayTaskDto, 'customerId' | 'customerDisplayName' | 'assigneeMembershipId'> & {
     renewalId?: string;
@@ -80,6 +82,10 @@ export function WonCreatePolicyForm({
   rejectedPrice: number;
   newBusiness?: { caseId: string; branchId: string };
   sourcePolicyId?: string;
+  /** Chosen on the offer table: skip the choice step when that price is offered. */
+  preferredPriceRevisionId?: string;
+  /** The renewed policy's end date; the new policy normally starts that day. */
+  suggestedStartDate?: string;
 }) {
   const prices = useWonPriceOptions(
     masked ? undefined : task.renewalId,
@@ -102,8 +108,7 @@ export function WonCreatePolicyForm({
     [step, setStep] = useState(0),
     [review, setReview] = useState<CreateReview | null>(null),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState(''),
-    [confirmed, setConfirmed] = useState(false);
+    [error, setError] = useState('');
   const endEdited = useRef(false);
   const epoch = useRef(0),
     lock = useRef(false),
@@ -114,7 +119,6 @@ export function WonCreatePolicyForm({
     if (!rejectedPrice) return;
     setSelected('');
     setReview(null);
-    setConfirmed(false);
     setStep(0);
     prices.reload();
   }, [rejectedPrice]);
@@ -135,7 +139,6 @@ export function WonCreatePolicyForm({
   }, [error]);
   useEffect(() => {
     if (disabled) {
-      setConfirmed(false);
       setReview(null);
       setStep((previous) => (previous === 2 ? 1 : previous));
     }
@@ -240,7 +243,6 @@ export function WonCreatePolicyForm({
       return next;
     });
     setReview(null);
-    setConfirmed(false);
     setError('');
   }
   function differences() {
@@ -328,7 +330,8 @@ export function WonCreatePolicyForm({
       ? automaticPolicyProductHint(products[0].name, branch?.name)
       : '';
   const options = quotes.map(eligibleWonQuote).filter((q) => q !== null);
-  function next() {
+  function next(choice = selected) {
+    const selected = choice;
     if (!catalogs) {
       setError(
         'Şirket ve ödeme seçenekleri yüklenemedi. Kayıtlı teklifleri yenileyip tekrar deneyin.',
@@ -364,7 +367,6 @@ export function WonCreatePolicyForm({
     setQuote(q);
     setPrice(chosenPrice);
     setReason('');
-    setConfirmed(false);
     setError('');
     setDraft((d) => {
       const next = { ...d };
@@ -410,11 +412,32 @@ export function WonCreatePolicyForm({
             (chosenPrice.startDate ? defaultPolicyEnd(chosenPrice.startDate) : d.endDate),
         });
       }
+      // With a single payment method there is nothing to choose.
+      const onlyPayment = policyPaymentChoices(catalogs.paymentMethods);
+      if (!next.paymentMethodId && onlyPayment.length === 1)
+        next.paymentMethodId = onlyPayment[0]!.id;
+      // A renewal normally starts the day the old policy ends; the employee can still change it.
+      if (!next.startDate && suggestedStartDate && /^\d{4}-\d{2}-\d{2}$/.test(suggestedStartDate)) {
+        next.startDate = suggestedStartDate;
+        if (!endEdited.current) next.endDate = defaultPolicyEnd(suggestedStartDate);
+      }
       next.productId = selectPolicyProduct(matchingPolicyProducts(catalogs, next), next.productId);
       return next;
     });
     setStep(1);
   }
+  const preferredApplied = useRef(false);
+  useEffect(() => {
+    if (!preferredPriceRevisionId || preferredApplied.current || step !== 0 || !catalogs) return;
+    if (prices.loading) return;
+    const match = prices.options.find(
+      (option) => option.source.revisionId === preferredPriceRevisionId,
+    );
+    preferredApplied.current = true;
+    if (!match) return;
+    setSelected(priceOptionKey(match));
+    next(priceOptionKey(match));
+  });
   const field = (key: keyof PolicyDraft, label: string, type = 'text') => (
     <div>
       <label htmlFor={'issue-' + key}>{label} *</label>
@@ -489,16 +512,13 @@ export function WonCreatePolicyForm({
           if (s) {
             setReview(s);
             setReviewSignature(signature(catalogs));
-            setConfirmed(false);
             setError('');
             setStep(2);
           }
           return;
         }
-        if (!review || !confirmed) {
-          setError('Poliçe bilgilerini kontrol edip onaylayın.');
-          return;
-        }
+        // The review step itself is the confirmation; "Poliçeyi kaydet" saves what is shown.
+        if (!review) return;
         void work(async (signal) => {
           const c = await readCatalogs(signal);
           if (signal.aborted) return;
@@ -514,7 +534,6 @@ export function WonCreatePolicyForm({
               productId: selectPolicyProduct(matchingPolicyProducts(c, d), d.productId),
             }));
             setStep(1);
-            setConfirmed(false);
             setError('Seçimler değişti. Bilgileri yeniden kontrol edin.');
             return;
           }
@@ -524,7 +543,6 @@ export function WonCreatePolicyForm({
             const fresh = rows.quotes.find((q) => q.id === review.quote!.quoteId);
             const chosen = fresh ? eligibleWonQuote(fresh) : null;
             if (!chosen || JSON.stringify(chosen) !== JSON.stringify(review.quote)) {
-              setConfirmed(false);
               setError(
                 'Seçilen teklif değişti veya süresi doldu. Teklifleri yeniden okuyup seçim yapın.',
               );
@@ -584,6 +602,17 @@ export function WonCreatePolicyForm({
                 {newBusiness ? 'Teklifsiz devam et' : 'Teklif bağlamadan devam et'}
               </option>
             </select>
+            {!newBusiness &&
+              !prices.loading &&
+              !prices.failed &&
+              !prices.options.length &&
+              !options.length && (
+                <p className="issue-help" role="status">
+                  Müşterinin seçtiği teklif henüz işaretlenmedi. Teklif tutarları tablosunda
+                  &quot;Müşteri bunu seçti&quot; düğmesine basın ya da &quot;Teklif bağlamadan devam
+                  et&quot; ile poliçeyi kaydedin.
+                </p>
+              )}
             {newBusiness && selected === 'NONE' && (
               <>
                 <label htmlFor="issue-no-quote">Teklif kaydı olmadan devam etme nedeni *</label>
@@ -697,7 +726,11 @@ export function WonCreatePolicyForm({
               {field('startDate', 'Başlangıç tarihi', 'date')}
               {field('endDate', 'Bitiş tarihi', 'date')}
               {field('grossPremium', 'Brüt prim')}
-              <p className="issue-help">{MONEY_INPUT_HELP}</p>
+              <p className="issue-help" aria-live="polite">
+                {moneyEcho(draft.grossPremium, draft.currency)
+                  ? 'Kaydedilecek: ' + moneyEcho(draft.grossPremium, draft.currency)
+                  : MONEY_INPUT_HELP}
+              </p>
               {field('currency', 'Para birimi')}
               {select('paymentMethodId', 'Ödeme yöntemi', payments)}
               {method?.supportsInstallments && range && (
@@ -824,15 +857,6 @@ export function WonCreatePolicyForm({
                 ? 'Kaydettiğinizde yeni poliçe oluşturulur, teklif çalışması poliçelendirildi olarak kapanır ve ilgili takip tamamlanır.'
                 : 'Kaydettiğinizde yeni poliçe oluşturulur, yenileme poliçelendirildi olarak kapanır ve ilgili takip tamamlanır.'}
             </p>
-            <label className="issue-confirm">
-              <input
-                type="checkbox"
-                name="confirmed"
-                checked={confirmed}
-                onChange={(e) => setConfirmed(e.target.checked)}
-              />
-              Poliçe ve ödeme bilgilerini kontrol ettim
-            </label>
           </>
         )}
         <div className="customer-form-actions">
@@ -841,7 +865,6 @@ export function WonCreatePolicyForm({
               variant="outline"
               onClick={() => {
                 setStep(step - 1);
-                setConfirmed(false);
                 setError('');
               }}
             >

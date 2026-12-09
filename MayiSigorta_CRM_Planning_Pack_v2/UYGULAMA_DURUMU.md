@@ -2,6 +2,20 @@
 
 Son güncelleme: **9 Aralık 2026**. Mimari kaynak: [NIHAI_MIMARI_VE_UYGULAMA_PLANI.md](NIHAI_MIMARI_VE_UYGULAMA_PLANI.md), sürüm 1.2/F-27 auth + F-28 recovery + ortak acente/özel Task kararı. Authorization source-of-truth: [RG-00_AUTHORIZATION_CONTRACT.md](RG-00_AUTHORIZATION_CONTRACT.md). Önceki ClamAV/Queue kanıtları tarihsel checkpoint'lerdir; güncel gereksinimler [ileri yönlü supersession kaydındadır](M4_INTERNAL_DOCUMENT_SECURITY_DECISION.md).
 
+## B blok 2 — teklif karşılaştırma tablosu, satırdan "Müşteri bunu seçti → Poliçeleştir", tek para okuyucu — 9 Aralık 2026, yerel
+
+Kaynak: `DENETIM_RAPORU_2026-12-08.md` Y1, U4, U5, O3, Y2. Dal `claude/b2-import`. Commit, push ve yayın yok.
+
+- **Y2:** Teklif ekranı kendi ayrıştırıcısıyla "12.500"ü 12.500 TL kabul ediyordu; poliçe formu ve içe aktarma aracı reddediyordu. Teklif ekranı ortak `parseMoneyInput` kuralına bağlandı (UX003 kararı: iki türlü okunabilen yazım tahmin edilmez). Hata mesajı doğru yazımı söylüyor ("15.620" → "Binlik ise 15.620,00 ya da 15620 yazın"). Teklif, poliçe sihirbazı ve fiyat formunda alanın altında "Kaydedilecek: 12.500,00 ₺" görünüyor; eksik sıfır kaydetmeden fark ediliyor. Aynı metnin teklif, poliçe ve finans alanlarında aynı sonuca çevrildiğini sabitleyen birim testi eklendi.
+- **U4/Y1/O3 — karşılaştırma tablosu** (`src/app/pages/sales/RenewalOfferTable.tsx`): yenilemede her aktif şirket bir satır; Anadolu önce. Satırda tutar alanı, durum rozeti ("Tutar kaydedildi / Müşteriye iletildi / Müşteri seçti / Seçim geri alındı") ve sıradaki adım var. Birden çok tutar tek "Tutarları kaydet" ile kaydediliyor; bir şirket hata verirse o şirket adıyla bildiriliyor, kaydedilmeyen tutarlar duruyor, aynı düğme güvenle tekrar deniyor. Şirket sayısı 6'yı geçerse fiyatsız olanlar "Diğer şirketler (N)" arkasında. Eski modelden kalan satırlar "Geçmiş kayıt · durum" etiketiyle salt okunur. Fiyat geçmişi ve ayrıntılı kayıt (koşul, dönem, tam paylaşım/onay kaydı) kapalı "Fiyat geçmişi ve ayrıntılı kayıt" bölümünde.
+- **"Müşteri bunu seçti":** tek tık; sunucu kuralı gereği önce "iletildi", sonra "kabul" yazılıyor. Her adım izin verilen sonraki adımı yeniden okuyor; bağlantı kopup tekrar basılırsa ikinci kayıt oluşmuyor. "Seçimi geri al" satırda.
+- **"Poliçeleştir":** seçilen satırdan Sonuç paneline geçip sihirbazı o fiyatla doğrudan 2. adımda açıyor. Şirket, branş, prim seçilen fiyattan; başlangıç tarihi eski poliçenin bitişinden; tek ödeme yöntemi varsa o seçili geliyor. Son adımdaki "kontrol ettim" onay kutusu kaldırıldı (kontrol ekranı onayın kendisi).
+- **U5:** Kabul edilmiş teklif yoksa sihirbazın ilk adımı ne yapılacağını söylüyor ("Müşteri bunu seçti"ye basın ya da teklif bağlamadan devam edin).
+- Teklif tablosu kilitliyse nedeni yazılı. Sonuç paneli kaydedilmemiş bilgi varken sade mesaj veriyor. Eski teklif bölümünün adı "Eski teklif belgeleri".
+- **Doğrulama:** 64 arayüz test dosyası 810/810 (yeni: `renewal-offer-table` 5 test, sihirbazın seçili fiyatla açılması 1 test, para okuyucu 1 test; teklif alanı testleri yeni tabloya göre yazıldı). `tsc`, `prettier`, `eslint` temiz. Yerel kabul sunucusunda Edge ile, konsol hatası 0: tutar gir → kaydet → "Müşteri bunu seçti" → "Poliçeleştir" → poliçe no → Devam et → Poliçeyi kaydet = **5 tık + 2 alan** (önce yaklaşık 20 tık + 3 alan). Kayıttan sonra kuyrukta "Yeni poliçe kaydedildi…" ve "Poliçeyi aç" görünüyor. Tablo 1440/768/390 px'te yatay taşma olmadan çiziliyor. Demo kataloğunda tek şirket olduğu için üç şirketli kayıt tarayıcıda değil birim testinde doğrulandı.
+- **Bilerek kapsam dışı:** eski teklif modelinin (QuoteVersion) yazımının tamamen kapatılması ve veri geçişi; poliçe sihirbazı hâlâ eski "gönderilmiş teklif" seçeneklerini de okuyor. Satış çalışması sayfasındaki (yenileme dışı) fiyat ekranı değişmedi.
+- **Sonraki tek görev:** B blok 3 — U3/O2 (kalan teknik metinler, kimin tamamladığını söyleyen çakışma mesajı, kapanmış takipte işlem düğmelerinin gizlenmesi).
+
 ## B blok 1 — tek "Görüşme sonrası" paneli, onay kutularının kaldırılması, Zamanı değiştir + Geri al — 9 Aralık 2026, yerel
 
 Kaynak: `DENETIM_RAPORU_2026-12-08.md` çalışan UX bulguları (U1, U2, O2'nin takip kısmı). Dal `claude/b2-import`. Commit, push ve yayın yok.
@@ -19,7 +33,7 @@ Kaynak: `DENETIM_RAPORU_2026-12-08.md` çalışan UX bulguları (U1, U2, O2'nin 
   - Not + teklif tutarı + sonraki arama: **3 tık + 2 alan**.
   - Zamanı değiştir: **2 tık**; Geri al çalıştı.
 - **Kalan (B blok 2+):** aynı şirkete yinelenen fiyat satırları ve karşılaştırma tablosu (Y1/U4/U5/O3/Y2); diğer ekranlarda sade metin (U3); menü, kırılma, kontrast, yoğun tablo, `tel:` bağlantısı (O8/U6–U10/D2).
-- **Sonraki tek görev:** B blok 2 — teklif tutarları karşılaştırma ve "kabul → poliçeleştir" akışı.
+- **Sonraki tek görev:** B blok 2 (aşağıdaki bölümde yapıldı).
 
 ## C.11 — D3 durum kodu, D4 geliştirme bağımlılıkları, O7 depo envanteri — 9 Aralık 2026, yerel
 
