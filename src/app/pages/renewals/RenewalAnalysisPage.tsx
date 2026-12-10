@@ -27,11 +27,8 @@ import { interactionTime } from '../today-work/interaction-model';
 import { istanbulDay, shiftDeadlineDay } from './renewal-deadline';
 import { RecoveredCustomers } from './RecoveredCustomers';
 import { UnrecoveredCustomers } from './UnrecoveredCustomers';
-import {
-  RenewalYearComparison,
-  renewalRateDenominator,
-  type ComparisonLink,
-} from './RenewalYearComparison';
+import { GroupChart, PremiumSummary, ReasonChart, ResultOverview } from './RenewalAnalysisCharts';
+import { renewalRateDenominator, type ComparisonLink } from './renewal-rate';
 
 type Summary = z.infer<typeof renewalAnalysisSummarySchema>;
 type Cohort = Pick<RenewalAnalysisQuery, 'period' | 'from' | 'to' | 'branch' | 'insurer'>;
@@ -40,7 +37,6 @@ const compareSelection = z.object({
   comparisonBranch: renewalAnalysisQuery.shape.branch.unwrap(),
 });
 type CompareSelection = z.infer<typeof compareSelection>;
-const premiumMetrics = ['newPremium', 'preservedPremium', 'lostPremium'] as const;
 const resultLabels = {
   WON: 'Yenilendi',
   LOST: 'Yenilenmedi',
@@ -49,7 +45,6 @@ const resultLabels = {
   UNVERIFIED: 'Doğrulanamadı',
 };
 const number = new Intl.NumberFormat('tr-TR');
-const percent = new Intl.NumberFormat('tr-TR', { style: 'percent', maximumFractionDigits: 1 });
 
 function asSearch(values: RenewalAnalysisQuery) {
   const entries = Object.entries(values).filter((entry): entry is [string, string] => !!entry[1]);
@@ -148,71 +143,6 @@ function Filters({
       <Button type="submit">Uygula</Button>
       {error && <p role="alert">Başlangıç tarihi bitiş tarihinden önce veya aynı gün olmalı.</p>}
     </form>
-  );
-}
-
-function Breakdown({
-  title,
-  label,
-  groups,
-  cohort,
-  field,
-}: {
-  title: string;
-  label: string;
-  groups: Summary['branches'];
-  cohort: Cohort;
-  field: 'branch' | 'insurer';
-}) {
-  const metrics =
-    cohort.period === 'due'
-      ? (['total', 'won', 'lost', 'open'] as const)
-      : (['total', 'won', 'lost'] as const);
-  const visible = groups.filter(({ counts }) => counts.total > 0);
-  return (
-    <section className="renewal-analysis-card">
-      <h2>{title}</h2>
-      {visible.length === 0 ? (
-        <p>Bu seçimde gösterilecek dağılım yok.</p>
-      ) : (
-        <div className="renewal-analysis-table-scroll">
-          <table className="renewal-analysis-table">
-            <thead>
-              <tr>
-                <th scope="col">{label}</th>
-                {metrics.map((metric) => (
-                  <th scope="col" key={metric}>
-                    {metric === 'total' ? 'Toplam' : analysisMetricLabels[metric]}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {visible.map(({ id, name, counts }) => (
-                <tr key={id}>
-                  <th scope="row">{name}</th>
-                  {metrics.map((metric) => (
-                    <td key={metric}>
-                      {counts[metric] ? (
-                        <Link
-                          aria-label={`${name}, ${analysisMetricLabels[metric]}, ${counts[metric]} kayıt`}
-                          to={asSearch({ ...cohort, [field]: id, metric })}
-                          preventScrollReset
-                        >
-                          {number.format(counts[metric])}
-                        </Link>
-                      ) : (
-                        '0'
-                      )}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </section>
   );
 }
 
@@ -350,11 +280,6 @@ function Analysis({
     renewalAnalysisSummarySchema,
   );
   const counts = data?.counts;
-  const denominator = renewalRateDenominator(period, counts);
-  const tiles =
-    period === 'due'
-      ? (['total', 'won', 'lost', 'open'] as const)
-      : (['total', 'won', 'lost'] as const);
   const reasonName = data?.reasons.find(({ id }) => id === reason);
   const recordCount = reason
     ? reasonName?.count
@@ -444,62 +369,40 @@ function Analysis({
       )}
       {data && counts && (
         <>
-          <div className="renewal-analysis-tiles">
-            {tiles.map((key) => (
-              <Link
-                key={key}
-                to={asSearch({ ...cohort, metric: key })}
-                preventScrollReset
-                aria-current={
-                  metric === key && !reason && !currency && !comparison ? 'true' : undefined
-                }
-                className={`renewal-analysis-tile renewal-analysis-tile--${key}`}
-              >
-                <span>
-                  {key === 'total' && period === 'closed'
-                    ? 'Sonuçlanan işler'
-                    : analysisMetricLabels[key]}
-                </span>
-                <strong>{number.format(counts[key])}</strong>
-                <ArrowRight size={18} aria-hidden="true" />
-              </Link>
-            ))}
-            <div className="renewal-analysis-tile renewal-analysis-rate">
-              <span>Yenileme oranı</span>
-              <strong className={denominator ? undefined : 'renewal-analysis-text-value'}>
-                {denominator ? percent.format(counts.won / denominator) : 'Veri yok'}
-              </strong>
-              <small>
-                {period === 'due'
-                  ? 'Yenilenen / dönemdeki yenilemeler'
-                  : 'Yenilenen / sonuçlanan işler'}
-              </small>
+          <ResultOverview
+            counts={counts}
+            period={period}
+            link={(key) => asSearch({ ...cohort, metric: key })}
+            selected={!reason && !currency && !comparison ? metric : undefined}
+          />
+          {(data.recoveredCustomers !== null || data.unrecoveredCustomers !== null) && (
+            <div className="renewal-analysis-tiles analysis-recovery">
+              {data.recoveredCustomers !== null && (
+                <Link
+                  to={recoveryLink()}
+                  preventScrollReset
+                  aria-current={metric === 'recovered' ? 'true' : undefined}
+                  className="renewal-analysis-tile renewal-analysis-tile--recovered"
+                >
+                  <span>Geri kazanılan müşteriler</span>
+                  <strong>{number.format(data.recoveredCustomers)}</strong>
+                  <ArrowRight size={18} aria-hidden="true" />
+                </Link>
+              )}
+              {data.unrecoveredCustomers !== null && (
+                <Link
+                  to={pendingLink()}
+                  preventScrollReset
+                  aria-current={metric === 'unrecovered' ? 'true' : undefined}
+                  className="renewal-analysis-tile renewal-analysis-tile--unrecovered"
+                >
+                  <span>Geri kazanılamayan müşteriler</span>
+                  <strong>{number.format(data.unrecoveredCustomers)}</strong>
+                  <ArrowRight size={18} aria-hidden="true" />
+                </Link>
+              )}
             </div>
-            {data.recoveredCustomers !== null && (
-              <Link
-                to={recoveryLink()}
-                preventScrollReset
-                aria-current={metric === 'recovered' ? 'true' : undefined}
-                className="renewal-analysis-tile renewal-analysis-tile--recovered"
-              >
-                <span>Geri kazanılan müşteriler</span>
-                <strong>{number.format(data.recoveredCustomers)}</strong>
-                <ArrowRight size={18} aria-hidden="true" />
-              </Link>
-            )}
-            {data.unrecoveredCustomers !== null && (
-              <Link
-                to={pendingLink()}
-                preventScrollReset
-                aria-current={metric === 'unrecovered' ? 'true' : undefined}
-                className="renewal-analysis-tile renewal-analysis-tile--unrecovered"
-              >
-                <span>Geri kazanılamayan müşteriler</span>
-                <strong>{number.format(data.unrecoveredCustomers)}</strong>
-                <ArrowRight size={18} aria-hidden="true" />
-              </Link>
-            )}
-          </div>
+          )}
           <div className="renewal-analysis-signals">
             {period === 'due' && (
               <Link to={asSearch({ ...cohort, metric: 'overdue' })} preventScrollReset>
@@ -560,13 +463,25 @@ function Analysis({
           {/* One level only (audit "matruşka"): a chosen list replaces the summary sections;
               the comparison table stays while comparing, because it switches that list. */}
           {(!metric || comparison) && (
-            <RenewalYearComparison
-              summary={data}
-              period={period}
-              from={from}
-              to={to}
-              link={compareLink}
-            />
+            <div className="analysis-grid">
+              <GroupChart
+                title="Branşlara göre"
+                groups={data.branches}
+                previous={data.previous}
+                period={period}
+                from={from}
+                to={to}
+                drill={(id, key) => asSearch({ ...cohort, branch: id, metric: key })}
+                compare={compareLink}
+              />
+              {!metric && (
+                <ReasonChart
+                  reasons={data.reasons}
+                  link={(id) => asSearch({ ...cohort, metric: 'lost', reason: id })}
+                  showAmount={showAmount}
+                />
+              )}
+            </div>
           )}
           {comparison && selectedBranch && selectedRange && (
             <AnalysisRecords
@@ -616,77 +531,21 @@ function Analysis({
             </p>
           )}
           {!metric && (
-            <>
-              <section className="renewal-analysis-card">
-                <h2>Primler</h2>
-                <p>Her para biriminin toplamı ayrı gösterilir.</p>
-                <div className="renewal-analysis-premiums">
-                  {premiumMetrics.map((key) => (
-                    <div key={key}>
-                      <h3>{analysisMetricLabels[key]}</h3>
-                      {data.premiums[key].length ? (
-                        data.premiums[key].map((amount) => (
-                          <Link
-                            key={amount.currency}
-                            to={asSearch({ ...cohort, metric: key, currency: amount.currency })}
-                            preventScrollReset
-                          >
-                            {showAmount(amount.minor, amount.currency)}{' '}
-                            <ArrowRight size={16} aria-hidden="true" />
-                          </Link>
-                        ))
-                      ) : (
-                        <span>—</span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </section>
-              <section className="renewal-analysis-card">
-                <h2>Yenilenmeme nedenleri</h2>
-                {data.reasons.length ? (
-                  <ul className="renewal-analysis-reasons">
-                    {data.reasons.map(({ id, name, count, amounts }) => (
-                      <li key={id}>
-                        <div>
-                          <strong>{name}</strong>
-                          <small>
-                            {amounts
-                              .map(({ minor, currency }) => showAmount(minor, currency))
-                              .join(' · ')}
-                          </small>
-                        </div>
-                        <Link
-                          to={asSearch({ ...cohort, metric: 'lost', reason: id })}
-                          preventScrollReset
-                          aria-label={`${name}, ${count} kayıt`}
-                        >
-                          {number.format(count)} kayıt <ArrowRight size={16} aria-hidden="true" />
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p>Bu seçimde yenilenmeyen poliçe yok.</p>
-                )}
-              </section>
-              <div className="renewal-analysis-breakdowns">
-                <Breakdown
-                  title="Branşa göre"
-                  label="Branş"
-                  groups={data.branches}
-                  cohort={cohort}
-                  field="branch"
-                />
-                <Breakdown
-                  title="Sigorta şirketine göre"
-                  label="Şirket"
-                  groups={data.insurers}
-                  cohort={cohort}
-                  field="insurer"
-                />
-              </div>
-            </>
+            <div className="analysis-grid analysis-grid--even">
+              <PremiumSummary
+                premiums={data.premiums}
+                link={(key, code) => asSearch({ ...cohort, metric: key, currency: code })}
+                showAmount={showAmount}
+              />
+              <GroupChart
+                title="Sigorta şirketlerine göre"
+                groups={data.insurers}
+                period={period}
+                from={from}
+                to={to}
+                drill={(id, key) => asSearch({ ...cohort, insurer: id, metric: key })}
+              />
+            </div>
           )}
           <p className="renewal-analysis-period-note">
             Görüntüleme yetkinizdeki kayıtlar · Türkiye saati. Branş ve şirket eski poliçeye aittir.

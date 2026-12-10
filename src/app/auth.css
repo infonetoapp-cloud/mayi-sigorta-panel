@@ -195,6 +195,7 @@
 }
 .personnel-table th,
 .personnel-table td {
+  text-align: start;
   padding: var(--space-3);
   border-bottom: 1px solid var(--border);
   vertical-align: top;

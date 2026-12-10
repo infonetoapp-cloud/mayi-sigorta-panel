@@ -1,7 +1,7 @@
 import { useId, useState, type FormEvent } from 'react';
 import { useCan } from '../../access';
 import { Copy, Phone, Plus } from 'lucide-react';
-import { phoneProblem } from '../../../shared/phone';
+import { formatPhone, phoneProblem } from '../../../shared/phone';
 import type { PrimaryContactSummary } from '../../../shared/types';
 import { Button } from '../../components/ui/button';
 import { getCsrfToken, invalidateCsrfToken } from '../../csrf';
@@ -185,7 +185,10 @@ export function CustomerCallFact({
           {href && number ? (
             <span className="customer-call-line">
               <Button asChild variant="outline" className="customer-call-number">
-                <a href={href}>{number}</a>
+                <a href={href}>
+                  <Phone aria-hidden="true" />
+                  {formatPhone(number)}
+                </a>
               </Button>
               <CopyNumber number={number} />
             </span>
@@ -209,12 +212,12 @@ export function CustomerCallFact({
                 href={href}
                 aria-label={
                   directPhone
-                    ? primaryContact.displayName + ' numarasını ara: ' + number
+                    ? primaryContact.displayName + ' numarasını ara: ' + formatPhone(number)
                     : undefined
                 }
               >
                 <Phone aria-hidden="true" />
-                {directPhone ? number : 'Şirketi ara · ' + number}
+                {directPhone ? formatPhone(number) : 'Şirketi ara · ' + formatPhone(number)}
               </a>
             </Button>
             <CopyNumber number={number} />

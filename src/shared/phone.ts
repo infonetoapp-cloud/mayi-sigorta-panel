@@ -21,3 +21,20 @@ export function phoneProblem(value: string): string | null {
         : digits.length === 10;
   return valid ? null : PHONE_HINT;
 }
+
+/** Shows a Turkish number in the familiar 0532 123 45 67 grouping; other numbers stay as typed. */
+export function formatPhone(value: string): string {
+  const compact = value.trim().replace(/[\s().-]/g, '');
+  const digits = compact.replace(/^\+/, '');
+  const group = (ten: string) =>
+    `${ten.slice(0, 3)} ${ten.slice(3, 6)} ${ten.slice(6, 8)} ${ten.slice(8)}`;
+  if (/^\d+$/.test(digits)) {
+    if (digits.length === 12 && digits.startsWith('90'))
+      return (compact.startsWith('+') ? '+90 ' : '0') + group(digits.slice(2));
+    if (!compact.startsWith('+') && digits.length === 11 && digits.startsWith('0'))
+      return '0' + group(digits.slice(1));
+    if (!compact.startsWith('+') && digits.length === 10 && !digits.startsWith('0'))
+      return '0' + group(digits);
+  }
+  return value.trim();
+}
