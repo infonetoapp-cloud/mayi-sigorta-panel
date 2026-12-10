@@ -297,12 +297,9 @@ async function checkRenewalAnalysis(page, account) {
         .getByText('Yenilenmedi', { exact: true })
         .waitFor();
       // A chosen list replaces the summary sections; the comparison table is back on the summary.
-      assert.equal(
-        await page.getByRole('region', { name: 'Geçen yılla karşılaştırma' }).count(),
-        0,
-      );
+      assert.equal(await page.getByRole('region', { name: 'Branşlara göre' }).count(), 0);
       await page.getByRole('link', { name: 'Özete dön', exact: true }).click();
-      const comparison = page.getByRole('region', { name: 'Geçen yılla karşılaştırma' });
+      const comparison = page.getByRole('region', { name: 'Branşlara göre' });
       await comparison.getByRole('link', { name: /-100 yüzde puan fark/ }).click();
       const periodSwitch = page.getByRole('navigation', { name: 'Karşılaştırılan kayıt dönemi' });
       await periodSwitch.getByRole('link', { name: 'Bu dönem', exact: true }).waitFor();

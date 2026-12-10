@@ -336,6 +336,13 @@
 .catalog-table thead {
   background: var(--table-heading);
 }
+/* The legacy wrapper makes every table a scroll block; on a wide catalog that left the rows at
+   half width. Wide catalogs keep a real table (it still scrolls inside .catalog-table). */
+@container (width >= 39rem) {
+  .legacy-workspace .catalog-table table {
+    display: table;
+  }
+}
 .catalog-feedback {
   padding: var(--space-6);
   color: var(--muted-foreground);

@@ -2,9 +2,26 @@
 
 Son güncelleme: **10 Aralık 2026**. Mimari kaynak: [NIHAI_MIMARI_VE_UYGULAMA_PLANI.md](NIHAI_MIMARI_VE_UYGULAMA_PLANI.md), sürüm 1.2/F-27 auth + F-28 recovery + ortak acente/özel Task kararı. Authorization source-of-truth: [RG-00_AUTHORIZATION_CONTRACT.md](RG-00_AUTHORIZATION_CONTRACT.md). Önceki ClamAV/Queue kanıtları tarihsel checkpoint'lerdir; güncel gereksinimler [ileri yönlü supersession kaydındadır](M4_INTERNAL_DOCUMENT_SECURITY_DECISION.md).
 
-## Canlı gezinti düzeltmeleri — 10 Aralık 2026, yerel
+## Grafikli yenileme analizi ve görsel düzeltmeler — 10 Aralık 2026, yerel
+
+Kullanıcı isteği: "tüm sayfaları kontrol et tekrardan… yenileme analizinde modern grafiklerle işi halletmeliyiz, karmaşık görünüyor." Canlı panel kullanıcının Chrome oturumunda salt okunur gezildi (yazım yok). Dal `claude/analysis-charts`; canlıya alınmadı, migration yok.
+
+- **Yenileme analizi sadeleşti:** yedi ayrı kutu + karşılaştırma tablosu + iki dağılım tablosu yerine dört kart:
+  - *Yenileme oranı:* büyük oran, "N yenilemeden M tanesi yenilendi" cümlesi, yenilenen/açık/yenilenmeyen tek renkli dağılım çubuğu ve tıklanabilir sayılar (yeşil ile kırmızı yan yana gelmez; renkler renk körlüğü denetiminden geçti, her rengin yanında yazı var).
+  - *Branşlara göre:* her branş için kayıt sayısıyla orantılı çubuk, sayı bağlantıları, bu dönem oranı, geçen yıl oranı ve ▲/▼ puan farkı (eski "Geçen yılla karşılaştırma" ve "Branşa göre" tabloları birleşti).
+  - *Yenilenmeme nedenleri:* çoktan aza sıralı çubuklar.
+  - *Primler:* "Eski primin %X kadarı korundu" göstergesi + üç tutar; *Sigorta şirketlerine göre* aynı çubuk düzeninde.
+  - Bağlantılar, ayrıntı listeleri, geçen yıl karşılaştırma geçişi ve geri kazanım kutuları aynı adreslerle çalışır. Grafik kitaplığı eklenmedi (düz HTML/CSS).
+- **Telefon:** müşteri ve yenileme sayfalarındaki arama düğmesi numarayı `0535 213 58 03` biçiminde ve telefon simgesiyle gösterir (kayıtlı veri değişmez).
+- **Kataloglar:** geniş ekranda tablo kartın yarısında kalıyordu (eski sarmalayıcı her tabloyu blok yapıyordu); artık tam genişlik. Dar ekrandaki kart görünümü aynı.
+- **Personel:** tablo başlıkları ve adlar sola hizalı.
+- **Gezintide görülen, bu turda yapılmayanlar:** sekmelerde sayı rozetleri (API gerektirir), müşteri profiline hızlı işlem düğmeleri, 2560 px ekranda sayfaların 1200 px'te kalması (okunabilirlik için bilinçli sınır), canlıdaki test kayıtlarının arşivi (ayrı onay).
+
+## Canlı gezinti düzeltmeleri — 10 Aralık 2026, canlıda
 
 Kullanıcı yetkisi: "Evet, yap" (canlı gezintide bulunan mantık/kullanım sorunları ve iyileştirmeler, 1. ve 2. maddeler). Dal `claude/live-walkthrough-fixes`. Canlıda yazım, migration ve dağıtım yok; canlıdaki test kayıtlarının arşivlenmesi ayrı onay bekliyor.
+
+**Yayın (10 Aralık 2026, kullanıcı onayı "Evet, canlıya al"):** PR 28 tüm CI kontrolleri yeşilken birleştirildi (main `eb97d1e`). `release:client`, `verify:release-client`, `verify:boundaries` temiz; production uygulama sürümü `754abb34` (%100), geri dönüş hedefi `bb4e894f`. Migration yok. Canlı doğrulama: `/`, `/login`, `/renewals`, `/policies`, `/api/health` 200; `/api/auth/session` oturumsuz 401; canlıdaki varlık adları (`index-g_DkFJ1-.js`, `index-DIGUYoba.css`) yerel derlemeyle aynı. Oturumlu canlı ekran kontrolü kullanıcının girişini gerektirir.
 
 - **Yenileme listesi:**
   - Açık yenilemenin durum sütunu her satırda "İletişim bekleniyor" yazıyordu; açık bir yenilemeyi bu durumdan çıkaran kod yolu yok, yani etiket bilgi taşımıyordu. Sütun artık **"Sıradaki takip"**: planlanan en yakın takip tarihi, geçmişse "Geciken" etiketi; takip yoksa kırmızı "Takip planlanmadı". Böylece takipsiz kalan açık yenilemeler görünür oldu.
