@@ -1064,6 +1064,31 @@ export async function closeRenewalLost(
   rawInput: unknown,
   rawIdempotencyKey: string,
 ): Promise<{ data: RenewalLostResult; replayed: boolean }> {
+  try {
+    return await closeRenewalLostOnce(context, db, renewalId, rawInput, rawIdempotencyKey);
+  } catch (error) {
+    // An identical request with the same key can commit after this attempt read "no receipt"
+    // but before its own state checks or batch, which then report a conflict. If the receipt
+    // exists now, run once more so the normal replay path validates and returns it.
+    if (!(error instanceof RenewalCommandError) || error.status !== 409) throw error;
+    const receipt = await readReceipt(
+      db,
+      activeMembership(context),
+      context.userId,
+      rawIdempotencyKey.trim(),
+    );
+    if (!receipt) throw error;
+    return closeRenewalLostOnce(context, db, renewalId, rawInput, rawIdempotencyKey);
+  }
+}
+
+async function closeRenewalLostOnce(
+  context: AuthenticatedUserContext,
+  db: D1Database,
+  renewalId: string,
+  rawInput: unknown,
+  rawIdempotencyKey: string,
+): Promise<{ data: RenewalLostResult; replayed: boolean }> {
   const active = activeMembership(context);
   const input = closeRenewalLostRequestSchema.parse(rawInput);
   const idempotencyKey = rawIdempotencyKey.trim();

@@ -164,6 +164,39 @@ function changeGrantScopeBeforeMutationBatch(
   }) as D1Database;
 }
 
+/** Lets the first receipt lookup read "no receipt", then waits until `release` before returning. */
+function holdFirstReceiptRead(database: D1Database) {
+  let held = false;
+  let release!: () => void;
+  let markRead!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  const read = new Promise<void>((resolve) => (markRead = resolve));
+  const db = new Proxy(database, {
+    get(target, property) {
+      if (property === 'prepare') {
+        return (sql: string) => {
+          const statement = target.prepare(sql);
+          if (held || !sql.includes('FROM operation_receipts')) return statement;
+          held = true;
+          return {
+            bind: (...values: unknown[]) => ({
+              first: async <T>() => {
+                const row = await statement.bind(...values).first<T>();
+                markRead();
+                await released;
+                return row;
+              },
+            }),
+          } as unknown as D1PreparedStatement;
+        };
+      }
+      const value = Reflect.get(target, property, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  }) as D1Database;
+  return { db, read, release };
+}
+
 describe('M3-T03 explicit Renewal outcome commands on local D1', () => {
   let mf: miniflare.Miniflare;
   let db: D1Database;
@@ -947,6 +980,58 @@ describe('M3-T03 explicit Renewal outcome commands on local D1', () => {
       await db
         .prepare(
           "SELECT count(*) AS count FROM renewal_state_history WHERE renewal_id='terminal-race-renewal' AND to_state='LOST'",
+        )
+        .first<{ count: number }>(),
+    ).toEqual({ count: 1 });
+  });
+
+  it('replays an identical LOST retry that read no receipt just before the first attempt committed', async () => {
+    await db.batch([
+      db.prepare(
+        `INSERT INTO policies
+           (id,agency_id,customer_id,insurer_id,product_id,branch_id,payment_method_id,
+            assignee_membership_id,policy_number,normalized_policy_number,start_date,end_date,
+            gross_premium_minor,currency)
+         VALUES('terminal-late-policy','terminal-agency','terminal-customer','terminal-insurer',
+           'terminal-product','terminal-branch','terminal-payment','terminal-membership',
+           'TERM-006','TERM006','2026-01-01','2026-10-29',9500,'TRY')`,
+      ),
+      db.prepare(
+        `INSERT INTO renewal_opportunities
+           (id,agency_id,expiring_policy_id,assignee_membership_id,state,version,created_at,updated_at)
+         VALUES('terminal-late-renewal','terminal-agency','terminal-late-policy','terminal-membership',
+           'CONTACT_PENDING',1,'2026-09-24T06:00:00.000Z','2026-09-24T06:00:00.000Z')`,
+      ),
+      db.prepare(
+        `INSERT INTO tasks
+           (id,agency_id,customer_id,renewal_id,kind,title,due_at,assignee_membership_id,
+            status,actor_kind,version,created_at,updated_at)
+         VALUES('terminal-late-primary-task','terminal-agency','terminal-customer','terminal-late-renewal',
+           'RENEWAL_FOLLOWUP','Late retry follow-up','2026-09-24T06:00:00.000Z',
+           'terminal-membership','OPEN','SYSTEM',1,'2026-09-24T06:00:00.000Z','2026-09-24T06:00:00.000Z')`,
+      ),
+    ]);
+    const payload = {
+      expectedPrimaryTaskId: 'terminal-late-primary-task',
+      expectedRenewalVersion: 1,
+      expectedTaskVersion: 1,
+      lossReasonId: 'terminal-loss-price',
+      lossReasonNotes: null,
+    };
+    const key = 'terminal-late-retry-key';
+    const lagging = holdFirstReceiptRead(db);
+    // The retry reads "no receipt" first; the original request then commits before it goes on.
+    const retry = closeRenewalLost(actor, lagging.db, 'terminal-late-renewal', payload, key);
+    await lagging.read;
+    const original = await closeRenewalLost(actor, db, 'terminal-late-renewal', payload, key);
+    lagging.release();
+
+    expect(original.replayed).toBe(false);
+    expect(await retry).toEqual({ data: original.data, replayed: true });
+    expect(
+      await db
+        .prepare(
+          "SELECT count(*) AS count FROM renewal_state_history WHERE renewal_id='terminal-late-renewal' AND to_state='LOST'",
         )
         .first<{ count: number }>(),
     ).toEqual({ count: 1 });

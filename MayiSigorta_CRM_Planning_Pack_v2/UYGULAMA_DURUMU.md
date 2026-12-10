@@ -1,6 +1,25 @@
 # Uygulama durumu
 
-Son güncelleme: **9 Aralık 2026**. Mimari kaynak: [NIHAI_MIMARI_VE_UYGULAMA_PLANI.md](NIHAI_MIMARI_VE_UYGULAMA_PLANI.md), sürüm 1.2/F-27 auth + F-28 recovery + ortak acente/özel Task kararı. Authorization source-of-truth: [RG-00_AUTHORIZATION_CONTRACT.md](RG-00_AUTHORIZATION_CONTRACT.md). Önceki ClamAV/Queue kanıtları tarihsel checkpoint'lerdir; güncel gereksinimler [ileri yönlü supersession kaydındadır](M4_INTERNAL_DOCUMENT_SECURITY_DECISION.md).
+Son güncelleme: **10 Aralık 2026**. Mimari kaynak: [NIHAI_MIMARI_VE_UYGULAMA_PLANI.md](NIHAI_MIMARI_VE_UYGULAMA_PLANI.md), sürüm 1.2/F-27 auth + F-28 recovery + ortak acente/özel Task kararı. Authorization source-of-truth: [RG-00_AUTHORIZATION_CONTRACT.md](RG-00_AUTHORIZATION_CONTRACT.md). Önceki ClamAV/Queue kanıtları tarihsel checkpoint'lerdir; güncel gereksinimler [ileri yönlü supersession kaydındadır](M4_INTERNAL_DOCUMENT_SECURITY_DECISION.md).
+
+## Ara sıra kırılan iki test kararlı hale getirildi — 10 Aralık 2026, yerel
+
+Kullanım turu PR #26'nın CI'ında iki test yük altında birer kez kırıldı, tekrar çalıştırınca geçti. Dal `claude/flaky-tests-determinism`. Canlıda yazım, migration ve dağıtım yok.
+
+- **Yenileme "kaybedildi" kapanışında çift tıklama (gerçek sunucu hatası, düzeltildi):**
+  - Belirti: `renewal-loss-cycle.api` testinde aynı işlem anahtarıyla eşzamanlı iki istek `[200, 200]` yerine `[200, 409]` döndü (CI çalıştırması 48394658592, shard 2/4).
+  - Kök neden: `closeRenewalLost` önce işlem makbuzunu okuyor, sonra yenileme durumunu ve satış döngüsü sürümünü kontrol ediyor. İkinci istek "makbuz yok" okuduktan hemen sonra birinci istek tamamlanırsa, ikinci istek kapanmış yenilemeyi görüp `RENEWAL_STATE_CONFLICT` (409) döndürüyordu. Yalnız makbuz benzersizlik çakışması tekrar oynatmaya dönüyordu. Kullanıcı çift tıklamasında aynı şey olabilirdi.
+  - Düzeltme (`src/server/renewals/commands.ts`): komut 409 ile biterse makbuz yeniden okunur; aynı anahtarın makbuzu artık varsa komut bir kez daha çalışır ve mevcut tekrar oynatma yolu (parmak izi, yetki ve kayıt doğrulaması dahil) sonucu döndürür. Farklı içerikli istek yine 409 alır; farklı anahtarlı rakip istekler yine `[200, 409]`.
+  - Kanıt testi (`renewals.m3-t03-terminal`): ikinci isteğin makbuz okumasını, birinci istek tamamlanana kadar bekletir. Düzeltme olmadan her seferinde `RENEWAL_STATE_CONFLICT` ile kırıldı; düzeltmeyle geçiyor.
+- **Müşteri geçmişinde zeyil/poliçe sırası (test verisi, düzeltildi):**
+  - Sunucu sırası zaten kararlı: zaman, sonra tür, sonra kimlik (sayfalama imleci de aynı üçlüyü kullanıyor). Değiştirilmedi.
+  - Kök neden: test poliçeyi ve zeyili art arda yazıyordu; ikisi aynı milisaniyeye düşünce tür sırası poliçeyi öne alıyordu. Test verisine ayrık geçmiş zamanlar verildi (poliçe −2 dk, zeyil −1 dk).
+- **Doğrulama:**
+  - İki test tek başına 20'şer kez üst üste çalıştırıldı: 20/20 ve 20/20 geçti.
+  - Yük altında `npx vitest run --maxWorkers=4 --shard=2/4` (üç ilgili dosya da bu shard'da): 74 dosya, 1077 test geçti, 1 atlandı.
+  - İlgili dört dosya (`renewals.m3-t03-terminal`, `renewal-loss-cycle.api`, `customer-history.api`, `auth.restore-proof`) birlikte: 103/103.
+  - `tsc` ve eslint temiz. Değişen dosyalar prettier'dan temiz geçiyor (yerel Windows kopyasındaki satır sonu uyarıları depodaki LF dosyalarda yok).
+- **Açık:** Aynı "makbuz okundu, sonra durum değişti" aralığı diğer idempotent komutlarda (iptal, yeniden açma, kazanıldı kapanışı vb.) de olabilir. Bu turda yalnız kırılan komut düzeltildi; diğerleri ayrı iş olarak ele alınmalı.
 
 ## Kullanım turu — sahip ve çalışan gözüyle sadeleştirme — 9 Aralık 2026, yerel
 
