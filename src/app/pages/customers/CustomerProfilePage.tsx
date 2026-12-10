@@ -45,6 +45,7 @@ import { CustomerCoverage, useCustomerCoverage } from './CustomerCoverage';
 import { CustomerInsurerNumbers } from './CustomerInsurerNumbers';
 import { CustomerVehicles } from './CustomerVehicles';
 import { SalesCasesSection } from '../sales/SalesCases';
+import { WorkStatus } from '../today-work/work-presentation';
 import { CustomerHistory } from './CustomerHistory';
 import { CustomerCallFact } from './CustomerCallFact';
 import { CustomerBranchSummary } from './CustomerActiveBranches';
@@ -594,6 +595,7 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
                         timeStyle: 'short',
                       }).format(new Date(task.dueAt))}
                     </time>
+                    {Date.parse(task.dueAt) < Date.now() && <WorkStatus bucket="OVERDUE" />}
                   </>
                 ) : next.loading ? (
                   'Takip alınıyor…'

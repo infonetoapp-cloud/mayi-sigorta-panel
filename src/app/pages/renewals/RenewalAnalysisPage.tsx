@@ -503,10 +503,15 @@ function Analysis({
           <div className="renewal-analysis-signals">
             {period === 'due' && (
               <Link to={asSearch({ ...cohort, metric: 'overdue' })} preventScrollReset>
-                Vadesi geçip açık kalan yenilemeler <strong>{number.format(counts.overdue)}</strong>
+                Bu dönemde vadesi geçip açık kalan <strong>{number.format(counts.overdue)}</strong>
                 <ArrowRight size={16} aria-hidden="true" />
               </Link>
             )}
+            {/* The period count above only covers the selected dates; this opens every late renewal. */}
+            <Link to="/renewals?vade=late">
+              Tüm geciken yenilemeler (tarih seçiminden bağımsız)
+              <ArrowRight size={16} aria-hidden="true" />
+            </Link>
             {counts.voided > 0 && (
               <Link to={asSearch({ ...cohort, metric: 'voided' })} preventScrollReset>
                 Geçersiz <strong>{number.format(counts.voided)}</strong>

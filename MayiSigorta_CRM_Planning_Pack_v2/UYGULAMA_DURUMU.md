@@ -2,6 +2,35 @@
 
 Son güncelleme: **10 Aralık 2026**. Mimari kaynak: [NIHAI_MIMARI_VE_UYGULAMA_PLANI.md](NIHAI_MIMARI_VE_UYGULAMA_PLANI.md), sürüm 1.2/F-27 auth + F-28 recovery + ortak acente/özel Task kararı. Authorization source-of-truth: [RG-00_AUTHORIZATION_CONTRACT.md](RG-00_AUTHORIZATION_CONTRACT.md). Önceki ClamAV/Queue kanıtları tarihsel checkpoint'lerdir; güncel gereksinimler [ileri yönlü supersession kaydındadır](M4_INTERNAL_DOCUMENT_SECURITY_DECISION.md).
 
+## Canlı gezinti düzeltmeleri — 10 Aralık 2026, yerel
+
+Kullanıcı yetkisi: "Evet, yap" (canlı gezintide bulunan mantık/kullanım sorunları ve iyileştirmeler, 1. ve 2. maddeler). Dal `claude/live-walkthrough-fixes`. Canlıda yazım, migration ve dağıtım yok; canlıdaki test kayıtlarının arşivlenmesi ayrı onay bekliyor.
+
+- **Yenileme listesi:**
+  - Açık yenilemenin durum sütunu her satırda "İletişim bekleniyor" yazıyordu; açık bir yenilemeyi bu durumdan çıkaran kod yolu yok, yani etiket bilgi taşımıyordu. Sütun artık **"Sıradaki takip"**: planlanan en yakın takip tarihi, geçmişse "Geciken" etiketi; takip yoksa kırmızı "Takip planlanmadı". Böylece takipsiz kalan açık yenilemeler görünür oldu.
+  - Takip bilgisi yalnız o görevi görmeye yetkili kişiye döner (sahip veya acente geneli `task.read`; atanan kapsamında yalnız kendi görevi). Atanan kapsamındaki kişi başkasının özel görevini göremeyeceği için ona "Takip planlanmadı" değil "—" gösterilir; özel görev kararı korunur.
+  - Durum adı her yerde "Açık" oldu. Kapanmış satırlarda bağlantı "Ayrıntıyı gör". Boş liste metni görünüme ve filtreye göre değişiyor.
+- **Kapatılmış yenileme ayrıntısı:** neden (Diğer seçildiyse notuyla), kapanış zamanı ve kapatan kişi gösteriliyor.
+- **Yenileme analizi:** "Gecikenler" sayısı seçilen döneme bağlı olduğu için "Bu dönemde vadesi geçip açık kalan" olarak adlandırıldı; dönemden bağımsız "Tüm geciken yenilemeler" bağlantısı eklendi.
+- **Poliçe listesi:** "Aktif" sekmesi süresi dolmuş poliçeleri de gösteriyordu. Artık **"Yürürlükte"** (bitiş bugün veya sonrası) ve ayrı **"Süresi dolan"** sekmesi var. Sunucu değişmedi; istemci bitiş tarihi filtresini ekliyor.
+- **Poliçe ayrıntısı:** poliçenin yenilemesi varsa "Yenilemesi" düğmesi doğrudan o yenilemeyi açar.
+- **Yeni müşteri:**
+  - Acentenin varsayılan sigorta şirketi önceden seçili gelir (değiştirilebilir, formu "değişti" saymaz).
+  - Aynı telefon veya ad soyadla kayıtlı müşteri varsa engellemeden uyarır ve mevcut kartın bağlantısını verir.
+  - Telefon kontrolü: Türkiye numarası 0'lı, 0'sız, 90/+90'lı yazılabilir; yabancı numara + ile. Yeni müşteri, iletişim bilgisi düzenleme ve görüşme ekranından telefon ekleme aynı kuralı kullanır. Düzenlemede yalnız değişen numara kontrol edilir; eski kayıtlar kaydedilebilir kalır. Sunucu kuralı değişmedi (eski veri ve içe aktarım bozulmasın diye).
+- **Müşteri profili:** "Sıradaki iş" gecikmişse "Geciken" etiketi.
+- **Hasar:**
+  - Yeni hasar dosyasında poliçe müşteri adıyla da aranır: rakamsız arama müşteri listesi getirir, müşteri seçilince onun poliçeleri listelenir. Müşteri adı poliçe seçeneklerinde de görünür.
+  - Kapanmamış ve 14 gündür güncellenmeyen dosyada "X gündür hareket yok" uyarısı (liste ve ayrıntı).
+- **Personel izinleri:** 37 izin tek liste yerine iş alanına göre başlıklar altında (Müşteri, Poliçe, Yenileme ve teklif, Görüşme ve takip, Hasar, Belgeler, Hassas bilgiler, Yönetim); her başlıkta seçili sayısı görünür. İzin kuralları değişmedi.
+- **Doğrulama:**
+  - Tam takım 4 parça (`--maxWorkers=2 --shard=N/4`): 3581 test geçti, 3 atlandı, kırmızı yok.
+  - Yeni testler: `tests/live-walkthrough-fixes.ui.test.tsx` (10 test: telefon kuralı, varsayılan şirket, mükerrer uyarısı, poliçe sekmeleri, takip sütunu, kapanış bilgisi, poliçeden yenilemeye bağlantı, hareketsiz hasar, adla hasar poliçesi). `renewal-browsing.api` içinde takip bilgisinin yalnız yetkili okuyucuya döndüğü ve kapanış bilgisi için 2 test.
+  - Yeni hasar testi gerçek bir hatayı yakaladı: müşteri bağlamı olmadan açılan ekranda boş müşteri kimliği seçilen müşterinin önüne geçiyordu. Düzeltildi.
+  - `tsc`, eslint ve prettier temiz. Tarayıcı smoke testi (`npm run test:ui-smoke`) geçti.
+  - Yerel kabul sunucusunda (bellek içi D1, demo verisi) sahip hesabıyla gezildi; 1440 ve 390 genişlikte ekran görüntüsüyle bakıldı. Bu gezintide poliçe sekmelerinin iki satıra taştığı ve hasar ekranında seçili müşteri satırının ızgarayı bozduğu görüldü, ikisi de düzeltildi. Konsolda sayfa hatası yok.
+- **Açık:** Canlıdaki test kayıtları (TEST-CODEX, TEST-TERRA, TEST-2011, "Panel Deneme Akış Kontrolü") hâlâ duruyor; arşivleme ayrı onay bekliyor. Mükerrer müşteri uyarısı yeni kayıtları önler, mevcut mükerrer kayıtları birleştirmez.
+
 ## Test kararlılığı düzeltmesi canlıya alındı — 10 Aralık 2026
 
 Kullanıcı yetkisi: "Evet, canlıya al".

@@ -27,6 +27,7 @@ import {
   PolicyReadNotice,
 } from './policy-display';
 import { useCan } from '../../access';
+import { renewalBrowsePageSchema } from '../renewals/renewal-browse-schemas';
 const mainSections = [
   ['general', 'Poliçe bilgileri'],
   ['parties', 'Sigortalılar ve lehtarlar'],
@@ -40,6 +41,7 @@ const sections = [...mainSections, ...otherSections];
 
 function PolicyPage({ id }: { id: string }) {
   const canReadClaims = useCan('claim.read');
+  const canReadRenewals = useCan('renewal.read');
   const location = useLocation();
   const workOrigin = useWorkReturnBookmark();
   const [params] = useSearchParams();
@@ -143,6 +145,9 @@ function PolicyPage({ id }: { id: string }) {
                       Poliçeyi düzenle
                     </Link>
                   </Button>
+                )}
+                {canReadRenewals && (
+                  <PolicyRenewalLink policyId={policy.id} customerId={policy.customerId} />
                 )}
                 {canReadClaims && (
                   <Button asChild variant="outline">
@@ -283,4 +288,27 @@ function PolicyPage({ id }: { id: string }) {
 export default function PolicyDetailPage() {
   const { policyId = '' } = useParams();
   return <PolicyPage key={policyId} id={policyId} />;
+}
+
+/** Opens the renewal that belongs to this policy, when there is one the reader may see. */
+function PolicyRenewalLink({ policyId, customerId }: { policyId: string; customerId: string }) {
+  const { data } = useCustomerResource(
+    '/api/renewals?' + new URLSearchParams({ view: 'ALL', customerId, limit: '50' }),
+    renewalBrowsePageSchema,
+  );
+  const renewal = data?.items.find((item) => item.policy.id === policyId);
+  if (!renewal) return null;
+  return (
+    <Button asChild variant="outline">
+      <Link
+        to={
+          '/renewals/' +
+          encodeURIComponent(renewal.id) +
+          (renewal.isOpen ? '?section=communication' : '')
+        }
+      >
+        Yenilemesi
+      </Link>
+    </Button>
+  );
 }

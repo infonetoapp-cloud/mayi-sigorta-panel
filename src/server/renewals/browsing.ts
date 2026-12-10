@@ -47,6 +47,8 @@ interface Row {
   policy_status: 'ACTIVE' | 'CANCELLED' | 'VOIDED';
   next_due_at?: string;
   next_case_id?: string;
+  followup_due_at: string | null;
+  followup_known: number;
   phone: string | null;
   email: string | null;
   reference_name: string | null;
@@ -54,6 +56,9 @@ interface Row {
   vehicle_id: string | null;
   vehicle_version: number | null;
   details_json: string | null;
+  loss_reason_name?: string | null;
+  loss_note?: string | null;
+  closed_by_name?: string | null;
 }
 /** Common records only. Never joins, filters by, returns or guesses another employee's Task. */
 export async function renewalReadSelection(
@@ -116,7 +121,11 @@ export async function renewalReadSelection(
     health: health.decision === 'ALLOW' ? health.effectiveScope : null,
   };
 }
-const columns = `r.id,r.state,r.version,r.closed_at,p.customer_id,c.display_name,p.id AS policy_id,p.policy_number,p.start_date,p.end_date,date(p.end_date,printf('-%d days',COALESCE(settings.renewal_window_days,30))) AS renewal_available_on,i.name AS insurer_name,b.name AS branch_name,p.gross_premium_minor,p.currency,c.archived_at AS customer_archived_at,p.archived_at AS policy_archived_at,p.status AS policy_status`;
+// The open renewal follow-up is shown only to members who may read it: the owner, agency-wide task
+// readers, or an assigned-scope reader for their own task. followup_known=1 means "no due date" is a fact.
+const broadTaskRead = `(m.type='OWNER' OR EXISTS(SELECT 1 FROM membership_permissions tx WHERE tx.membership_id=m.id AND tx.permission_code='task.read' AND tx.scope='AGENCY'))`;
+const followupColumns = `(SELECT min(ft.due_at) FROM tasks ft WHERE ft.agency_id=r.agency_id AND ft.renewal_id=r.id AND ft.kind='RENEWAL_FOLLOWUP' AND ft.status='OPEN' AND (${broadTaskRead} OR (ft.assignee_membership_id=m.id AND EXISTS(SELECT 1 FROM membership_permissions ty WHERE ty.membership_id=m.id AND ty.permission_code='task.read' AND ty.scope='ASSIGNED')))) AS followup_due_at,CASE WHEN ${broadTaskRead} THEN 1 ELSE 0 END AS followup_known`;
+const columns = `r.id,r.state,r.version,r.closed_at,p.customer_id,c.display_name,p.id AS policy_id,p.policy_number,p.start_date,p.end_date,date(p.end_date,printf('-%d days',COALESCE(settings.renewal_window_days,30))) AS renewal_available_on,i.name AS insurer_name,b.name AS branch_name,p.gross_premium_minor,p.currency,c.archived_at AS customer_archived_at,p.archived_at AS policy_archived_at,p.status AS policy_status,${followupColumns}`;
 export const renewalReadFrom = `FROM renewal_opportunities r JOIN policies p ON p.agency_id=r.agency_id AND p.id=r.expiring_policy_id JOIN customers c ON c.agency_id=p.agency_id AND c.id=p.customer_id JOIN insurers i ON i.agency_id=p.agency_id AND i.id=p.insurer_id JOIN insurance_branches b ON b.agency_id=p.agency_id AND b.id=p.branch_id JOIN agency_memberships m ON m.agency_id=r.agency_id JOIN users u ON u.id=m.user_id JOIN agencies a ON a.id=m.agency_id LEFT JOIN agency_settings settings ON settings.agency_id=r.agency_id`;
 function item(row: Row): RenewalBrowseItem {
   return {
@@ -143,6 +152,8 @@ function item(row: Row): RenewalBrowseItem {
       !row.policy_archived_at,
     parentArchived: !!row.customer_archived_at || !!row.policy_archived_at,
     renewalAvailableOn: row.renewal_available_on,
+    ...(row.followup_due_at ? { followupDueAt: row.followup_due_at } : {}),
+    followupKnown: row.followup_known === 1,
     ...(row.next_due_at && row.next_case_id
       ? { nextFollowup: { dueAt: row.next_due_at, caseId: row.next_case_id } }
       : {}),
@@ -285,7 +296,12 @@ export async function readRenewal(
     .prepare(
       `SELECT ${columns},c.phone,c.email,c.reference_name,
  (SELECT CASE WHEN count(*)=1 THEN min(e.external_key) ELSE NULL END FROM external_customer_references e WHERE e.agency_id=c.agency_id AND e.customer_id=c.id AND e.source_namespace='insurer:'||p.insurer_id) AS insurer_number,
- s.vehicle_id,s.vehicle_version,s.details_json ${renewalReadFrom} LEFT JOIN policy_vehicle_snapshots s ON s.agency_id=p.agency_id AND s.policy_id=p.id WHERE ${where.join(' AND ')} LIMIT 1`,
+ s.vehicle_id,s.vehicle_version,s.details_json,
+ lr.name AS loss_reason_name,CASE WHEN lr.code='OTHER' THEN r.loss_reason_notes END AS loss_note,cu.display_name AS closed_by_name
+ ${renewalReadFrom} LEFT JOIN policy_vehicle_snapshots s ON s.agency_id=p.agency_id AND s.policy_id=p.id
+ LEFT JOIN loss_reasons lr ON lr.agency_id=r.agency_id AND lr.id=r.loss_reason_id
+ LEFT JOIN agency_memberships cm ON cm.agency_id=r.agency_id AND cm.id=r.closed_by_membership_id
+ LEFT JOIN users cu ON cu.id=cm.user_id WHERE ${where.join(' AND ')} LIMIT 1`,
     )
     .bind(...values)
     .first<Row>();
@@ -296,6 +312,15 @@ export async function readRenewal(
     email: row.email,
     referenceName: row.reference_name,
     insurerCustomerNumber: row.insurer_number,
+    ...(row.closed_at
+      ? {
+          closure: {
+            reason: row.loss_reason_name ?? null,
+            note: row.loss_note ?? null,
+            closedByName: row.closed_by_name ?? null,
+          },
+        }
+      : {}),
     vehicle: row.vehicle_id
       ? {
           vehicleId: row.vehicle_id,

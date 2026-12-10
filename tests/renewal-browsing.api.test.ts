@@ -112,6 +112,27 @@ it('lists and opens shared renewals with no Task or another employee private Tas
     expect(serialized).not.toMatch(/HIDDEN-PRIVATE|taskId|dueAt|primaryTask|assigneeMembershipId/);
   }
 });
+it('shows the next follow-up only to readers allowed to see that Task', async () => {
+  const ownerPage = await list('', owner);
+  const ownerRows = new Map(ownerPage.items.map((row) => [row.id, row]));
+  expect(ownerRows.get('browse-r1')).toMatchObject({
+    followupDueAt: '2026-11-14T09:00:00.000Z',
+    followupKnown: true,
+  });
+  // The owner sees every Task, so a renewal without one is known to have no follow-up.
+  expect(ownerRows.get('browse-r0')?.followupKnown).toBe(true);
+  expect(ownerRows.get('browse-r0')?.followupDueAt).toBeUndefined();
+  // An ASSIGNED reader cannot tell whether another employee planned one.
+  for (const row of (await list()).items) {
+    expect(row.followupDueAt).toBeUndefined();
+    expect(row.followupKnown).toBe(false);
+  }
+  const voided = await f.request('/api/renewals/browse-r2', 'GET', member);
+  expect(voided.status).toBe(200);
+  const closure = ((await voided.json()) as { data: RenewalBrowseDetail }).data.closure;
+  expect(closure).toMatchObject({ reason: null, note: null });
+  expect(closure?.closedByName).toEqual(expect.any(String));
+});
 it('returns the shared follow-up without widening history or health access', async () => {
   await f.db
     .prepare(
@@ -901,4 +922,19 @@ it('rechecks ASSIGNED scopes in SQL instead of treating a shared policy or task 
   const scoped = renewalAnalysisSummarySchema.parse(await analysisData(reportRange));
   expect(scoped.counts.total).toBe(0);
   expect(scoped.previous?.branches).toEqual([]);
+});
+
+it('explains a lost renewal with its reason, note and closer', async () => {
+  const r = await f.request('/api/renewals/browse-r1', 'GET', owner);
+  expect(r.status).toBe(200);
+  const data = ((await r.json()) as { data: RenewalBrowseDetail }).data;
+  expect(data.state).toBe('LOST');
+  expect(data.closure).toMatchObject({
+    reason: 'Başka şirkette poliçe',
+    note: 'PRIVATE-ANALYSIS-NOTE',
+  });
+  expect(data.closure?.closedByName).toEqual(expect.any(String));
+  const open = await f.request('/api/renewals/browse-r3', 'GET', owner);
+  if (open.status === 200)
+    expect(((await open.json()) as { data: RenewalBrowseDetail }).data.closure).toBeUndefined();
 });

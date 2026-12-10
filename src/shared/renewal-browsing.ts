@@ -1,7 +1,7 @@
 import type { RenewalStateCode } from './types';
 import type { PolicyVehicle } from './vehicles';
 export const renewalStateLabels: Record<RenewalStateCode, string> = {
-  CONTACT_PENDING: 'İletişim bekleniyor',
+  CONTACT_PENDING: 'Açık',
   CONTACTED: 'Görüşüldü',
   QUOTE_PREPARING: 'Teklif hazırlanıyor',
   QUOTE_SENT: 'Teklif gönderildi',
@@ -31,6 +31,10 @@ export interface RenewalBrowseItem {
   readonly parentArchived: boolean;
   readonly renewalAvailableOn?: string;
   readonly nextFollowup?: { dueAt: string; caseId: string };
+  /** Open renewal follow-up the reader may see. */
+  readonly followupDueAt?: string;
+  /** True when the reader sees every follow-up, so a missing followupDueAt means none is planned. */
+  readonly followupKnown?: boolean;
 }
 export interface RenewalBrowseDetail extends RenewalBrowseItem {
   readonly phone: string | null;
@@ -38,6 +42,12 @@ export interface RenewalBrowseDetail extends RenewalBrowseItem {
   readonly referenceName: string | null;
   readonly insurerCustomerNumber: string | null;
   readonly vehicle: PolicyVehicle | null;
+  /** Who closed the renewal and, for a loss, why. Present only on closed renewals. */
+  readonly closure?: {
+    readonly reason: string | null;
+    readonly note: string | null;
+    readonly closedByName: string | null;
+  };
 }
 export interface RenewalBrowsePage {
   readonly items: readonly RenewalBrowseItem[];

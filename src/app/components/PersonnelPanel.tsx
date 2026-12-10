@@ -120,6 +120,28 @@ function TemporaryAccessView({ access, close }: { access: TemporaryAccess; close
   );
 }
 
+const permissionGroups: { title: string; match: (code: string) => boolean }[] = [
+  { title: 'Müşteri', match: (code) => code.startsWith('customer.') },
+  { title: 'Poliçe', match: (code) => code.startsWith('policy.') },
+  {
+    title: 'Yenileme ve teklif',
+    match: (code) => code.startsWith('renewal.') || code.startsWith('quote.'),
+  },
+  {
+    title: 'Görüşme ve takip',
+    match: (code) => code.startsWith('interaction.') || code.startsWith('task.'),
+  },
+  { title: 'Hasar', match: (code) => code.startsWith('claim.') },
+  { title: 'Belgeler', match: (code) => code.startsWith('document.') },
+  { title: 'Hassas bilgiler (kimlik, sağlık)', match: (code) => code.startsWith('sensitive.') },
+  {
+    title: 'Yönetim, rapor ve dışa aktarım',
+    match: (code) =>
+      ['report.', 'export.', 'audit.', 'catalog.', 'agency.', 'finance.'].some((prefix) =>
+        code.startsWith(prefix),
+      ),
+  },
+];
 function PermissionEditor({
   grants,
   onChange,
@@ -130,74 +152,97 @@ function PermissionEditor({
   owner?: boolean;
 }) {
   const id = useId();
+  const visible = PERMISSION_CATALOG.filter(
+    (p) =>
+      !isRetiredPermission(p.code) &&
+      (owner ? p.classification === 'SENSITIVE' : !isOwnerOnlyPermission(p.code)),
+  );
+  // Grouped by work area so the owner reads a handful of headings instead of one long list.
+  const groups = permissionGroups
+    .map((group) => ({ ...group, items: visible.filter((p) => group.match(p.code)) }))
+    .filter((group) => group.items.length);
   return (
-    <div className="permission-list">
-      {PERMISSION_CATALOG.filter(
-        (p) =>
-          !isRetiredPermission(p.code) &&
-          (owner ? p.classification === 'SENSITIVE' : !isOwnerOnlyPermission(p.code)),
-      ).map((p) => {
-        const g = grants.find((x) => x.permission_code === p.code);
-        const sharedCustomerRead = p.code === 'customer.read';
-        const titleId = `${id}-${p.code}-title`;
-        const descriptionId = `${id}-${p.code}-description`;
-        const requiredTitles = p.dependencies
-          .map((code) => PERMISSION_CATALOG.find((permission) => permission.code === code)?.title)
-          .filter(Boolean);
+    <div className="permission-groups">
+      {groups.map((group) => {
+        const chosen = group.items.filter(
+          (p) => p.code === 'customer.read' || grants.some((g) => g.permission_code === p.code),
+        ).length;
         return (
-          <div key={p.code} className="permission-row">
-            <label>
-              <input
-                type="checkbox"
-                aria-labelledby={titleId}
-                aria-describedby={descriptionId}
-                checked={sharedCustomerRead || !!g}
-                disabled={sharedCustomerRead}
-                onChange={(e) =>
-                  onChange(
-                    e.target.checked
-                      ? [
-                          ...grants,
-                          {
-                            permission_code: p.code,
-                            scope: p.scopeKind === 'UNSCOPED' ? 'UNSCOPED' : 'ASSIGNED',
-                          },
-                        ]
-                      : grants.filter((x) => x.permission_code !== p.code),
-                  )
-                }
-              />
-              <span id={titleId}>{p.title}</span>
-              <small id={descriptionId}>
-                {sharedCustomerRead
-                  ? 'Tüm çalışanlar acentedeki müşteri kartlarını görebilir.'
-                  : p.description}
-                {requiredTitles.length > 0 && ` Gerekli izin: ${requiredTitles.join(', ')}.`}
+          <details key={group.title} className="permission-group" open>
+            <summary>
+              {group.title}{' '}
+              <small>
+                {chosen}/{group.items.length} seçili
               </small>
-            </label>
-            {p.scopeKind === 'RECORD_SCOPED' && g && !sharedCustomerRead && (
-              <select
-                aria-label={`${p.title} kapsamı`}
-                value={g.scope}
-                onChange={(e) =>
-                  onChange(
-                    grants.map((x) =>
-                      x.permission_code === p.code
-                        ? { ...x, scope: e.target.value as Grant['scope'] }
-                        : x,
-                    ),
-                  )
-                }
-              >
-                <option value="ASSIGNED">Atanan kayıtlar</option>
-                <option value="AGENCY">Acente geneli</option>
-              </select>
-            )}
-          </div>
+            </summary>
+            <div className="permission-list">{group.items.map((p) => renderPermission(p))}</div>
+          </details>
         );
       })}
     </div>
   );
+  function renderPermission(p: (typeof PERMISSION_CATALOG)[number]) {
+    {
+      const g = grants.find((x) => x.permission_code === p.code);
+      const sharedCustomerRead = p.code === 'customer.read';
+      const titleId = `${id}-${p.code}-title`;
+      const descriptionId = `${id}-${p.code}-description`;
+      const requiredTitles = p.dependencies
+        .map((code) => PERMISSION_CATALOG.find((permission) => permission.code === code)?.title)
+        .filter(Boolean);
+      return (
+        <div key={p.code} className="permission-row">
+          <label>
+            <input
+              type="checkbox"
+              aria-labelledby={titleId}
+              aria-describedby={descriptionId}
+              checked={sharedCustomerRead || !!g}
+              disabled={sharedCustomerRead}
+              onChange={(e) =>
+                onChange(
+                  e.target.checked
+                    ? [
+                        ...grants,
+                        {
+                          permission_code: p.code,
+                          scope: p.scopeKind === 'UNSCOPED' ? 'UNSCOPED' : 'ASSIGNED',
+                        },
+                      ]
+                    : grants.filter((x) => x.permission_code !== p.code),
+                )
+              }
+            />
+            <span id={titleId}>{p.title}</span>
+            <small id={descriptionId}>
+              {sharedCustomerRead
+                ? 'Tüm çalışanlar acentedeki müşteri kartlarını görebilir.'
+                : p.description}
+              {requiredTitles.length > 0 && ` Gerekli izin: ${requiredTitles.join(', ')}.`}
+            </small>
+          </label>
+          {p.scopeKind === 'RECORD_SCOPED' && g && !sharedCustomerRead && (
+            <select
+              aria-label={`${p.title} kapsamı`}
+              value={g.scope}
+              onChange={(e) =>
+                onChange(
+                  grants.map((x) =>
+                    x.permission_code === p.code
+                      ? { ...x, scope: e.target.value as Grant['scope'] }
+                      : x,
+                  ),
+                )
+              }
+            >
+              <option value="ASSIGNED">Atanan kayıtlar</option>
+              <option value="AGENCY">Acente geneli</option>
+            </select>
+          )}
+        </div>
+      );
+    }
+  }
 }
 export function PersonnelPanel() {
   const listGeneration = useRef(0);

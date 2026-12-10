@@ -179,3 +179,15 @@
     display: none;
   }
 }
+.claim-customer-matches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  margin-block: var(--space-2);
+}
+.claim-idle {
+  display: block;
+  color: var(--work-late-text);
+  font-weight: 600;
+}

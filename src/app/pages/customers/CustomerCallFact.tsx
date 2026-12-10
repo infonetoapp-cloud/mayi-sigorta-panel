@@ -1,6 +1,7 @@
 import { useId, useState, type FormEvent } from 'react';
 import { useCan } from '../../access';
 import { Copy, Phone, Plus } from 'lucide-react';
+import { phoneProblem } from '../../../shared/phone';
 import type { PrimaryContactSummary } from '../../../shared/types';
 import { Button } from '../../components/ui/button';
 import { getCsrfToken, invalidateCsrfToken } from '../../csrf';
@@ -54,7 +55,7 @@ function AddPhone({
   async function save(event: FormEvent) {
     event.preventDefault();
     const phone = value.trim();
-    if (phone.replace(/\D/g, '').length < 7 || phone.length > 50)
+    if (!phone || phone.length > 50 || phoneProblem(phone))
       return setError('Telefon numarasını alan koduyla yazın, örneğin 0532 000 00 00.');
     setBusy(true);
     setError('');

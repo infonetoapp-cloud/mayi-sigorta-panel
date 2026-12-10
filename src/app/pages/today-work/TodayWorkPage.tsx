@@ -51,7 +51,7 @@ import {
 } from './work-navigation';
 
 const states: Record<RenewalStateCode, string> = {
-  CONTACT_PENDING: 'İletişim bekleniyor',
+  CONTACT_PENDING: 'Açık',
   CONTACTED: 'Görüşüldü',
   QUOTE_PREPARING: 'Teklif hazırlanıyor',
   QUOTE_SENT: 'Teklif gönderildi',

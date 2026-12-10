@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { phoneProblem } from '../../shared/phone';
 import { z } from 'zod';
 import { istanbulToday, validBirthDate } from '../../shared/customer-profile';
 import { CustomerReferenceField } from '../pages/customers/CustomerReferenceField';
@@ -249,6 +250,11 @@ export function CustomerContactSection({
           }
           if (draft.phone.trim().length > 50 || draft.address.trim().length > 1000) {
             setError('Telefon en fazla 50, adres en fazla 1000 karakter olabilir.');
+            return;
+          }
+          // Only a changed number is checked, so an older record can still be edited.
+          if (draft.phone.trim() !== (customer.phone ?? '').trim() && phoneProblem(draft.phone)) {
+            setError(phoneProblem(draft.phone)!);
             return;
           }
           if (

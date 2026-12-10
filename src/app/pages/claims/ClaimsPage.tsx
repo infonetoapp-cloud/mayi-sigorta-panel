@@ -19,6 +19,7 @@ import { policyDate } from '../policies/policy-display';
 import { ClaimEditor } from './ClaimEditor';
 import { claimDetailFor, claimPageFor } from './claim-read-schemas';
 import { policyDetailFor, policyListReadSchema } from '../policies/policy-read-schemas';
+import { customerListReadSchema } from '../customers/customer-read-schemas';
 function ClaimStatus({
   status,
   prominent,
@@ -32,6 +33,20 @@ function ClaimStatus({
       {claimStatuses[status]}
     </RecordStatus>
   );
+}
+/** An open claim that nobody has touched for two weeks is easy to forget; say so next to its status. */
+const STALE_CLAIM_DAYS = 14;
+function ClaimIdle({
+  status,
+  updatedAt,
+}: {
+  status: ClaimDetail['claim']['status'];
+  updatedAt: string;
+}) {
+  if (status === 'COMPLETED') return null;
+  const days = Math.floor((Date.now() - Date.parse(updatedAt)) / 86_400_000);
+  if (!(days >= STALE_CLAIM_DAYS)) return null;
+  return <small className="claim-idle">{days} gündür hareket yok</small>;
 }
 function canStartClaim(
   policy: Pick<PolicyDto, 'customerId' | 'archivedAt' | 'status'>,
@@ -62,18 +77,29 @@ function ClaimCreate({
     [search, setSearch] = useState(''),
     [query, setQuery] = useState(''),
     title = useRef<HTMLHeadingElement>(null);
+  // Staff usually know the customer, not the policy number: a query without digits searches names,
+  // and choosing a customer lists that customer's policies.
+  const [picked, setPicked] = useState<{ id: string; name: string } | null>(null);
+  const byName = !!query && !/\d/.test(query);
+  const policyCustomer = customerId || picked?.id;
   const choices = useCustomerResource(
-    selected
+    selected || (byName && !policyCustomer)
       ? null
       : '/api/policies?' +
           new URLSearchParams({
             pageSize: '20',
             includeLabels: 'true',
             searchMode: 'prefix',
-            ...(query ? { search: query } : {}),
-            ...(customerId ? { customerId } : {}),
+            ...(query && !picked && !byName ? { search: query } : {}),
+            ...(policyCustomer ? { customerId: policyCustomer } : {}),
           }),
     policyListReadSchema,
+  );
+  const customers = useCustomerResource(
+    selected || customerId || picked || !byName || query.length < 2
+      ? null
+      : '/api/customers?' + new URLSearchParams({ limit: '8', search: query }),
+    customerListReadSchema,
   );
   const decoder = useMemo(() => policyDetailFor(selected), [selected]);
   const policy = useCustomerResource(
@@ -114,11 +140,16 @@ function ClaimCreate({
               onSubmit={(e) => {
                 e.preventDefault();
                 const next = search.trim();
+                setPicked(null);
                 if (next === query) choices.reload();
                 else setQuery(next);
               }}
             >
-              <label htmlFor="claim-policy-q">Poliçe numarası ile ara</label>
+              <label htmlFor="claim-policy-q">
+                {customerId
+                  ? 'Poliçe numarası ile ara'
+                  : 'Müşteri adı veya poliçe numarası ile ara'}
+              </label>
               <div className="operation-policy-search-input">
                 <input
                   id="claim-policy-q"
@@ -147,11 +178,39 @@ function ClaimCreate({
                   <option key={p.id} value={p.id}>
                     {p.policyNumber} · {p.labels?.insurerName ?? 'Poliçe'} ·{' '}
                     {p.labels?.branchName ?? ''}
+                    {!policyCustomer && p.labels?.customerDisplayName
+                      ? ` · ${p.labels.customerDisplayName}`
+                      : ''}
                   </option>
                 ))}
               </select>
             </div>
           </div>
+          {picked ? (
+            <p className="operation-meta">
+              Seçili müşteri: <strong>{picked.name}</strong>{' '}
+              <Button type="button" variant="ghost" onClick={() => setPicked(null)}>
+                Değiştir
+              </Button>
+            </p>
+          ) : (
+            !!customers.data?.items.length && (
+              <div className="claim-customer-matches" role="group" aria-label="Eşleşen müşteriler">
+                <span>Müşteriyi seçin:</span>
+                {customers.data.items.map((customer) => (
+                  <Button
+                    key={customer.id}
+                    type="button"
+                    variant="outline"
+                    onClick={() => setPicked({ id: customer.id, name: customer.displayName })}
+                  >
+                    {customer.displayName}
+                    {customer.phone ? ` · ${customer.phone}` : ''}
+                  </Button>
+                ))}
+              </div>
+            )
+          )}
           {choices.loading && <p role="status">Poliçeler yükleniyor…</p>}
           {choices.error && (
             <div>
@@ -162,7 +221,12 @@ function ClaimCreate({
             </div>
           )}
           {options?.length === 0 && (
-            <p role="status">Uygun poliçe bulunamadı. Başka bir poliçe numarasıyla arayın.</p>
+            <p role="status">
+              Uygun poliçe bulunamadı. Başka bir poliçe numarası veya müşteri adı deneyin.
+            </p>
+          )}
+          {byName && !policyCustomer && customers.data?.items.length === 0 && (
+            <p role="status">Bu adla müşteri bulunamadı.</p>
           )}
           <p className="operation-meta">
             İlk 20 kayıt gösterilir. Eski dönem poliçeleri de seçilebilir; hasar tarihi poliçe
@@ -274,6 +338,7 @@ function ClaimDetailPanel({
                 {d?.claim.fileNumber ?? 'Hasar dosyası'}
               </h1>
               {d && <ClaimStatus status={d.claim.status} prominent />}
+              {d && <ClaimIdle status={d.claim.status} updatedAt={d.claim.updatedAt} />}
             </div>
             {d && (
               <p>
@@ -739,6 +804,7 @@ export default function ClaimsPage() {
                       </th>
                       <td role="cell" className="operation-row-status">
                         <ClaimStatus status={c.status} />
+                        <ClaimIdle status={c.status} updatedAt={c.updatedAt} />
                       </td>
                       <td role="cell" data-label="Dosya / Tarih" className="operation-row-key">
                         <div>
