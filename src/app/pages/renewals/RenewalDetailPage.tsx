@@ -396,6 +396,20 @@ function Detail({ id }: { id: string }) {
                 : item.state === 'LOST'
                   ? 'Bu dönem yenilenmedi olarak kapandı. Müşteri sonradan kararını değiştirirse bu yenilemeyi yeniden açabilirsiniz.'
                   : 'Bu yenileme işlem için kapalıdır. Kayıtlı bilgileri inceleyebilirsiniz.'}
+              {item.closedAt && (
+                <small className="renewal-closure-facts">
+                  {[
+                    item.state === 'LOST' &&
+                      'Neden: ' +
+                        (item.closure?.reason ?? 'belirtilmedi') +
+                        (item.closure?.note ? ` (${item.closure.note})` : ''),
+                    'Kapanış: ' + interactionTime(item.closedAt),
+                    item.closure?.closedByName && 'Kapatan: ' + item.closure.closedByName,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </small>
+              )}
             </p>
           )}
           {item.parentArchived || item.policy.status !== 'ACTIVE' ? (

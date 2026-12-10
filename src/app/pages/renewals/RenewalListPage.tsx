@@ -19,7 +19,8 @@ import { RenewalDeadlineIcon, RenewalDeadlineStatus } from './RenewalDeadlineSta
 import { renewalBrowsePageSchema } from './renewal-browse-schemas';
 import { interactionTime } from '../today-work/interaction-model';
 import { FollowupQueueButton } from '../today-work/FollowupQueueButton';
-import { renewalStateLabels } from '../../../shared/renewal-browsing';
+import type { RenewalBrowseItem } from '../../../shared/renewal-browsing';
+import { WorkStatus } from '../today-work/work-presentation';
 import { RENEWAL_ANALYSIS_PATH } from '../../../shared/renewal-analysis';
 import {
   deadlinePresentation,
@@ -95,6 +96,8 @@ export default function RenewalListPage({ owner = false }: { owner?: boolean }) 
     else next.delete('cursor');
     setParams(next);
   }
+  // Switching between Açık / Yenilenmeyenler / Sonraki dönem is not a filter.
+  const filtered = !!(from || to || params.get('q') || params.get('vade'));
   return (
     <div className="customer-modern renewal-browsing renewal-list-page" ref={pageRef}>
       <PageHeader
@@ -243,10 +246,7 @@ export default function RenewalListPage({ owner = false }: { owner?: boolean }) 
           </div>
           <Button type="submit">Filtreleri uygula</Button>
         </details>
-        {(from ||
-          to ||
-          params.get('q') ||
-          (params.get('view') && params.get('view') !== 'OPEN')) && (
+        {filtered && (
           <Button
             variant="ghost"
             onClick={() => {
@@ -306,7 +306,9 @@ export default function RenewalListPage({ owner = false }: { owner?: boolean }) 
                   <th scope="col">Branş</th>
                   <th scope="col">{viewMode === 'NEXT' ? 'Takip zamanı' : 'Poliçe vadesi'}</th>
                   <th scope="col">Kalan süre</th>
-                  <th scope="col">Sıradaki işlem</th>
+                  <th scope="col">
+                    {viewMode === 'LOST' || viewMode === 'NEXT' ? 'Durum' : 'Sıradaki takip'}
+                  </th>
                   <th scope="col">İşlem</th>
                 </tr>
               </thead>
@@ -350,9 +352,13 @@ export default function RenewalListPage({ owner = false }: { owner?: boolean }) 
                       <td role="cell" data-label="Kalan süre" className="renewal-table-deadline">
                         {item.isOpen ? <RenewalDeadlineStatus {...deadline} /> : '—'}
                       </td>
-                      <td role="cell" data-label="Sıradaki işlem" className="renewal-table-status">
+                      <td
+                        role="cell"
+                        data-label={item.isOpen ? 'Sıradaki takip' : 'Durum'}
+                        className="renewal-table-status"
+                      >
                         {item.isOpen ? (
-                          <strong>{renewalStateLabels[item.state]}</strong>
+                          <RenewalFollowupCell item={item} />
                         ) : (
                           <RenewalStatus state={item.state} />
                         )}
@@ -382,7 +388,7 @@ export default function RenewalListPage({ owner = false }: { owner?: boolean }) 
                               data-list-return-target={item.id + ':detail'}
                               onClick={rememberPosition}
                             >
-                              {item.nextFollowup ? 'Takibi aç' : 'Yenilemeyi aç'}{' '}
+                              {item.nextFollowup ? 'Takibi aç' : 'Ayrıntıyı gör'}{' '}
                               <ArrowRight aria-hidden="true" />
                             </Link>
                           </Button>
@@ -394,7 +400,17 @@ export default function RenewalListPage({ owner = false }: { owner?: boolean }) 
               </tbody>
             </table>
           </div>
-          {data.items.length === 0 && <p>Seçtiğiniz filtrelere uygun yenileme bulunamadı.</p>}
+          {data.items.length === 0 && (
+            <p>
+              {filtered
+                ? 'Seçtiğiniz filtrelere uygun yenileme bulunamadı.'
+                : viewMode === 'LOST'
+                  ? 'Yenilenmedi olarak kapanan yenileme yok.'
+                  : viewMode === 'NEXT'
+                    ? 'Planlanmış sonraki dönem takibi yok.'
+                    : 'Açık yenileme yok.'}
+            </p>
+          )}
           {(params.has('cursor') || data.nextCursor) && (
             <nav className="customer-list-pagination" aria-label="Yenileme listesi sayfaları">
               <Button
@@ -423,4 +439,20 @@ export default function RenewalListPage({ owner = false }: { owner?: boolean }) 
       )}
     </div>
   );
+}
+
+/** The next step for an open renewal: its follow-up time, or a clear warning when none is planned. */
+function RenewalFollowupCell({ item }: { item: RenewalBrowseItem }) {
+  if (item.followupDueAt) {
+    const late = Date.parse(item.followupDueAt) < Date.now();
+    return (
+      <span className="renewal-followup-cell">
+        <time dateTime={item.followupDueAt}>{interactionTime(item.followupDueAt)}</time>
+        {late && <WorkStatus bucket="OVERDUE" />}
+      </span>
+    );
+  }
+  if (item.followupKnown)
+    return <strong className="renewal-followup-missing">Takip planlanmadı</strong>;
+  return <span>—</span>;
 }

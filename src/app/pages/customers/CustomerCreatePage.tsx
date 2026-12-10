@@ -12,6 +12,8 @@ import { BackLink } from '../../components/layout/BackLink';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
+import { phoneProblem } from '../../../shared/phone';
+import { customerListReadSchema } from './customer-read-schemas';
 import { NavigationDecision } from '../../components/layout/NavigationDecision';
 import { registerQuotePopGuard } from '../today-work/quote-navigation';
 
@@ -42,6 +44,7 @@ export default function CustomerCreatePage() {
   const [draft, setDraft] = useState(initial);
   const [errors, setErrors] = useState<Partial<Fields>>({});
   const [insurers, setInsurers] = useState<{ id: string; name: string }[]>([]);
+  const defaultInsurer = useRef('');
   const [insurerError, setInsurerError] = useState('');
   const [insurerLoad, setInsurerLoad] = useState(0);
   useEffect(() => {
@@ -49,11 +52,19 @@ export default function CustomerCreatePage() {
     setInsurerError('');
     void fetch('/api/catalogs/insurers', { signal: controller.signal, cache: 'no-store' })
       .then(async (response) => {
-        const result = (await response.json()) as ApiResponse<{ id: string; name: string }[]>;
+        const result = (await response.json()) as ApiResponse<
+          { id: string; name: string; isDefault?: boolean }[]
+        >;
         if (controller.signal.aborted) return;
         if (!response.ok || !result.success || !Array.isArray(result.data))
           throw new Error('Insurers unavailable');
         setInsurers(result.data);
+        // The agency's default insurer is the usual choice; prefill it but leave it changeable.
+        const preferred = result.data.find((insurer) => insurer.isDefault)?.id;
+        if (preferred) {
+          defaultInsurer.current = preferred;
+          setDraft((old) => (old.insurerId ? old : { ...old, insurerId: preferred }));
+        }
         if (!result.data.length)
           setInsurerError('Aktif sigorta şirketi yok. Katalogdan bir şirket eklenmesi gerekiyor.');
       })
@@ -74,7 +85,12 @@ export default function CustomerCreatePage() {
   const created = useRef(false);
   const navigationRisk = useRef({ dirty: false, frozen: false });
   navigationRisk.current = {
-    dirty: type !== 'INDIVIDUAL' || Object.values(draft).some((value) => value !== ''),
+    dirty:
+      type !== 'INDIVIDUAL' ||
+      Object.entries(draft).some(
+        ([key, value]) =>
+          value !== '' && !(key === 'insurerId' && value === defaultInsurer.current),
+      ),
     frozen: busy || !!pending,
   };
   const saving = useRef(false),
@@ -273,6 +289,7 @@ export default function CustomerCreatePage() {
     if (values.email && !z.email().safeParse(values.email).success)
       invalid.email = 'Geçerli bir e-posta adresi girin.';
     if (values.phone.length > 50) invalid.phone = 'Telefon en fazla 50 karakter olabilir.';
+    else if (phoneProblem(values.phone)) invalid.phone = phoneProblem(values.phone)!;
     if (values.address.length > 1000) invalid.address = 'Adres en fazla 1000 karakter olabilir.';
     if (
       type === 'INDIVIDUAL' &&
@@ -513,6 +530,14 @@ export default function CustomerCreatePage() {
                 {field('address', 'Adres', 1000)}
               </div>
             </fieldset>
+            <PossibleDuplicates
+              phone={draft.phone}
+              name={
+                type === 'COMPANY'
+                  ? draft.companyTitle
+                  : `${draft.firstName} ${draft.lastName}`.trim()
+              }
+            />
             <p className="customer-legacy-hint">
               Müşteri no, seçilen sigorta şirketinin verdiği numaradır; elle girilir, başındaki
               sıfırlar korunur. Kurumsal müşteride vergi no da zorunludur. Başka şirketlerin müşteri
@@ -548,6 +573,71 @@ export default function CustomerCreatePage() {
           </form>
         </CardContent>
       </Card>
+    </div>
+  );
+}
+
+/**
+ * Warns, without blocking, when a customer with the same phone or name already exists, so staff can
+ * open the existing card instead of creating a second one.
+ */
+function PossibleDuplicates({ phone, name }: { phone: string; name: string }) {
+  const [matches, setMatches] = useState<
+    { id: string; displayName: string; phone?: string | null }[]
+  >([]);
+  const digits = phone.replace(/\D/g, '');
+  const phoneTerm = digits.length >= 10 && !phoneProblem(phone) ? digits : '';
+  const nameTerm = name.trim().length >= 5 && name.trim().includes(' ') ? name.trim() : '';
+  useEffect(() => {
+    if (!phoneTerm && !nameTerm) {
+      setMatches([]);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      void Promise.all(
+        [phoneTerm, nameTerm].filter(Boolean).map((term) =>
+          fetch('/api/customers?' + new URLSearchParams({ limit: '3', search: term }), {
+            signal: controller.signal,
+            cache: 'no-store',
+          })
+            .then((response) => (response.ok ? response.json() : null))
+            .then((body: unknown) =>
+              customerListReadSchema.safeParse((body as { data?: unknown })?.data),
+            )
+            .catch(() => null),
+        ),
+      ).then((results) => {
+        if (controller.signal.aborted) return;
+        const seen = new Map<string, { id: string; displayName: string; phone?: string | null }>();
+        for (const result of results)
+          if (result?.success)
+            for (const item of result.data.items) if (!item.archivedAt) seen.set(item.id, item);
+        setMatches([...seen.values()].slice(0, 3));
+      });
+    }, 500);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [phoneTerm, nameTerm]);
+  if (!matches.length) return null;
+  return (
+    <div className="customer-duplicate-note" role="note">
+      <strong>Bu müşteri zaten kayıtlı olabilir.</strong>
+      <span>
+        Aynı telefon veya adla kayıt bulundu. Aynı kişiyse yeni kayıt yerine mevcut kartı açın:
+      </span>
+      <ul>
+        {matches.map((match) => (
+          <li key={match.id}>
+            <Link to={'/customers/' + encodeURIComponent(match.id)} target="_blank" rel="noopener">
+              {match.displayName}
+              {match.phone ? ` · ${match.phone}` : ''}
+            </Link>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

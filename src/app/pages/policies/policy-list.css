@@ -32,14 +32,15 @@
   font-size: var(--text-body);
 }
 .policy-list-views {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  inline-size: min(100%, 25rem);
+  display: flex;
+  flex-wrap: wrap;
+  inline-size: fit-content;
+  max-inline-size: 100%;
   border-block-end: 1px solid var(--border);
 }
 .app-shell .policy-list-views [data-slot='button'] {
   min-block-size: var(--target-touch);
-  padding-inline: var(--space-1);
+  padding-inline: var(--space-3);
   border-radius: var(--radius) var(--radius) 0 0;
   border-block-end: 2px solid transparent;
 }

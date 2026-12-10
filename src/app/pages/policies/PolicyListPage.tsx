@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ArrowRight, Plus, Search, SlidersHorizontal } from 'lucide-react';
+import { istanbulToday } from '../../../shared/customer-profile';
 import { Link, useSearchParams } from 'react-router';
 import { PageHeader } from '../../components/layout/PageContainer';
 import { RecordPagination } from '../../components/layout/OperationalNavigation';
@@ -25,7 +26,8 @@ const defaultFilters = {
   sort: 'end_date_asc',
 };
 const views = [
-  ['ACTIVE', 'Aktif', 'Aktif kayıtlar'],
+  ['ACTIVE', 'Yürürlükte', 'Yürürlükteki poliçeler'],
+  ['EXPIRED', 'Süresi dolan', 'Süresi dolmuş poliçeler'],
   ['CANCELLED', 'İptal', 'İptal edilenler'],
   ['VOIDED', 'Geçersiz', 'Geçersiz kayıtlar'],
   ['ALL', 'Tümü', 'Tümü'],
@@ -50,9 +52,18 @@ function requestUrl(applied: ReturnType<typeof filters>, cursor: string | null) 
     query.set('search', applied.search);
     query.set('searchMode', applied.advanced.searchMode);
   }
-  if (applied.status !== 'ALL') query.set('status', applied.status);
-  if (applied.advanced.endFrom) query.set('endFrom', applied.advanced.endFrom);
-  if (applied.advanced.endTo) query.set('endTo', applied.advanced.endTo);
+  // Yürürlükte = active and not yet ended; Süresi dolan = active record whose term has ended.
+  const today = istanbulToday();
+  const yesterday = new Date(Date.parse(today + 'T00:00:00Z') - 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  let { endFrom, endTo } = applied.advanced;
+  if (applied.status === 'ACTIVE' && (!endFrom || endFrom < today)) endFrom = today;
+  if (applied.status === 'EXPIRED' && (!endTo || endTo > yesterday)) endTo = yesterday;
+  if (applied.status !== 'ALL')
+    query.set('status', applied.status === 'EXPIRED' ? 'ACTIVE' : applied.status);
+  if (endFrom) query.set('endFrom', endFrom);
+  if (endTo) query.set('endTo', endTo);
   query.set('sort', applied.advanced.sort);
   if (cursor) query.set('cursor', cursor);
   return `/api/policies?${query}`;

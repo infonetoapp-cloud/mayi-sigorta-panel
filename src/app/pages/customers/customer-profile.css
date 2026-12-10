@@ -1122,3 +1122,16 @@
   margin: 0 0 var(--space-3);
   color: var(--muted-foreground);
 }
+.customer-duplicate-note {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--work-today-text) 35%, transparent);
+  border-radius: var(--radius);
+  background: var(--work-today-surface);
+  color: var(--foreground);
+}
+.customer-duplicate-note ul {
+  margin: 0;
+  padding-inline-start: 1.25rem;
+}

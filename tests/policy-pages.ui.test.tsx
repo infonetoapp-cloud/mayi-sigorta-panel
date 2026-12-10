@@ -377,7 +377,8 @@ it('loads read-only related sections on demand and formats negative endorsement 
   );
   mount('/policies/a');
   await screen.findByRole('heading', { name: 'POL-a' });
-  expect(urls).toEqual(['/api/policies/a']);
+  // The renewal shortcut asks for this customer's renewals; every other section waits until opened.
+  expect(urls.filter((url) => !url.startsWith('/api/renewals?'))).toEqual(['/api/policies/a']);
   fireEvent.click(screen.getByRole('link', { name: 'Sigortalılar ve lehtarlar' }));
   await screen.findByText('Sigortalı Adı');
   expect(screen.getByText('Sigortalı · Pasif')).toBeTruthy();

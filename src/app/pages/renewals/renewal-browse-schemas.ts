@@ -28,6 +28,8 @@ const item = z.object({
   parentArchived: z.boolean(),
   renewalAvailableOn: z.iso.date().optional(),
   nextFollowup: z.object({ dueAt: z.iso.datetime(), caseId: text }).optional(),
+  followupDueAt: z.iso.datetime().optional(),
+  followupKnown: z.boolean().default(false),
 });
 
 export const renewalBrowsePageSchema = z.object({
@@ -40,6 +42,9 @@ const detail = item.extend({
   email: nullableText,
   referenceName: nullableText,
   insurerCustomerNumber: nullableText,
+  closure: z
+    .object({ reason: nullableText, note: nullableText, closedByName: nullableText })
+    .optional(),
   vehicle: z
     .object({
       vehicleId: text,
