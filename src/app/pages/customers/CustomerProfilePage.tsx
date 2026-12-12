@@ -59,7 +59,8 @@ import { CustomerActivity } from './CustomerPresence';
 import { CustomerCallFact } from './CustomerCallFact';
 import { CustomerBranchSummary } from './CustomerActiveBranches';
 import { LoadingSkeleton } from '../../components/ui/loading-skeleton';
-import { useCan } from '../../access';
+import { useCan, useDocumentAccess } from '../../access';
+import { RecordDocuments } from '../../components/RecordDocuments';
 import { usePolicyAccess } from '../policies/use-policy-access';
 import { useSelectedPolicy, useRenewalOpening } from '../policies/PolicyNextSteps';
 const primarySections = [
@@ -595,6 +596,7 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
   const quickOffer = section === 'sales' && params.get('offer') === 'new' && !customer.archivedAt;
   const showNote = !quickOffer && canWriteNote && section !== 'notes' && section !== 'management';
   const showPolicy = canAddPolicy && historyVisible;
+  const showDocuments = useDocumentAccess().read && historyVisible;
   function sectionLink([key, label, short]: (typeof sections)[number]) {
     const selected = key === section || (key === 'general' && section === 'notes');
     return (
@@ -642,7 +644,7 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
               )}
             </div>
           </div>
-          {!customer.archivedAt && (showNote || showPolicy) && (
+          {!customer.archivedAt && (showNote || showPolicy || showDocuments) && (
             <div className="customer-profile-actions" ref={quick.tableRegion}>
               {showNote && (
                 <Button asChild variant="outline">
@@ -650,6 +652,13 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
                     <NotebookPen aria-hidden="true" /> {noteInProgress ? 'Nota dön' : 'Not ekle'}
                   </Link>
                 </Button>
+              )}
+              {showDocuments && (
+                <RecordDocuments
+                  ownerType="CUSTOMER"
+                  ownerId={customer.id}
+                  label={customer.displayName}
+                />
               )}
               {showPolicy && (
                 <Button asChild variant={task ? 'outline' : 'default'}>

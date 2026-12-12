@@ -1,3 +1,5 @@
+@import '../record-documents.css';
+
 /* Reusable workspace surfaces, explicitly scoped; no native/legacy reset. */
 .app-shell:has(.crm-workspace),
 .app-body:has(.crm-workspace) {

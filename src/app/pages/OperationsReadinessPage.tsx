@@ -284,6 +284,12 @@ function ReadinessReport({ data }: { data: Status }) {
         <summary>
           Belge ayarları <ChevronDown size={16} aria-hidden="true" />
         </summary>
+        {!data.documentAccessEnabled && (
+          <p>
+            Dosya yükleme ve indirme şu anda kapalı. Personel izinlerini değiştirmek bu özelliği
+            açmaz. Otomatik yedekleme ve denetimler ayrı çalışır.
+          </p>
+        )}
         <dl>
           {[
             ['Çalışan belge erişimi', data.documentAccessEnabled],

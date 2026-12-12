@@ -365,6 +365,9 @@ export function registerLocalAuthRoutes(
         state: row.kind,
         email: row.login_email,
         isOwner: row.kind === 'NORMAL' && member?.type === 'OWNER',
+        ...(row.kind === 'NORMAL' && c.env.DOCUMENTS_ENABLED === 'true'
+          ? { documentsEnabled: true }
+          : {}),
         permissions: grants ? grants.results.map((grant) => grant.code) : [],
       });
     } catch (error) {

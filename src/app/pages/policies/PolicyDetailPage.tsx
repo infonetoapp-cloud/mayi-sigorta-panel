@@ -1,3 +1,4 @@
+import { RecordDocuments } from '../../components/RecordDocuments';
 import { usePolicyAccess } from './use-policy-access';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import { useEffect, useMemo, useState } from 'react';
@@ -179,6 +180,14 @@ function PolicyPage({ id }: { id: string }) {
                   )}
                   {canReadRenewals && (
                     <PolicyRenewalLink policyId={policy.id} customerId={policy.customerId} />
+                  )}
+                  {!policy.archivedAt && (
+                    <RecordDocuments
+                      ownerType="POLICY"
+                      ownerId={policy.id}
+                      label={policy.policyNumber}
+                      readOnly={policy.status !== 'ACTIVE'}
+                    />
                   )}
                   {canReadClaims && (
                     <Button asChild variant="outline">

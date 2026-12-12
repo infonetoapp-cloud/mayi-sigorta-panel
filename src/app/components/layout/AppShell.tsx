@@ -184,6 +184,7 @@ export function AppShell({
         <main id="main-content" ref={mainRef} tabIndex={-1} className="app-main">
           <AccessProvider
             activeSession={session.state === 'NORMAL'}
+            documentsEnabled={session.documentsEnabled === true}
             owner={session.isOwner}
             permissions={session.permissions ?? null}
           >

@@ -10,6 +10,7 @@ import {
   saveDocumentAttachment,
   type UploadAttempt,
 } from '../documents-api';
+import { useCan } from '../access';
 import { ReauthForm } from '../AuthShell';
 const confirmationSchema = z
   .object({
@@ -26,10 +27,20 @@ type Confirmation = z.infer<typeof confirmationSchema>;
 export function DocumentSection({
   ownerType,
   ownerId,
+  readOnly = false,
+  onPending,
 }: {
   ownerType: 'CUSTOMER' | 'POLICY' | 'QUOTE';
   ownerId: string;
+  readOnly?: boolean;
+  onPending?: (busy: boolean) => void;
 }) {
+  const canUpload = useCan('document.upload') && !readOnly;
+  const identityRead = useCan('sensitive.identity.read');
+  const identityWrite = useCan('sensitive.identity.write');
+  const healthRead = useCan('sensitive.health.read');
+  const healthWrite = useCan('sensitive.health.write');
+  const picker = useRef<HTMLInputElement>(null);
   const [rows, setRows] = useState<EmployeeDocumentDto[]>([]),
     [cursor, setCursor] = useState<string | null>(null),
     [file, setFile] = useState<File | null>(null),
@@ -42,7 +53,11 @@ export function DocumentSection({
     [clock, setClock] = useState(Date.now()),
     [reauth, setReauth] = useState<string | null>(null),
     [confirmation, setConfirmation] = useState<Confirmation | null>(null),
-    [available, setAvailable] = useState(false);
+    [available, setAvailable] = useState(false),
+    [loading, setLoading] = useState(true);
+  useEffect(() => {
+    onPending?.(busy || !!retry);
+  }, [busy, retry, onPending]);
   const generation = useRef(0),
     loadSequence = useRef(0),
     lock = useRef(false);
@@ -51,6 +66,7 @@ export function DocumentSection({
       ? e.message
       : 'Belge işlemi tamamlanamadı. Lütfen tekrar deneyin veya yöneticinizle görüşün.';
   async function load(next?: string) {
+    setLoading(true);
     const g = generation.current,
       s = ++loadSequence.current;
     try {
@@ -58,10 +74,12 @@ export function DocumentSection({
       if (g !== generation.current || s !== loadSequence.current) return;
       setRows((prev) => (next ? [...prev, ...page.documents] : page.documents));
       setCursor(page.nextCursor);
+      setLoading(false);
       setAvailable(true);
       setError('');
     } catch (e) {
       if (g === generation.current && s === loadSequence.current) {
+        setLoading(false);
         if (e instanceof DocumentProductError && [401, 403, 404].includes(e.status)) {
           generation.current++;
           loadSequence.current++;
@@ -100,9 +118,10 @@ export function DocumentSection({
     };
   }, [ownerType, ownerId]);
   useEffect(() => {
-    const timer = setInterval(() => setClock(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
+    if (!retry || retryAt <= clock) return;
+    const timer = setTimeout(() => setClock(Date.now()), Math.max(0, retryAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [retry, retryAt, clock]);
   async function upload(attempt: UploadAttempt) {
     if (lock.current) return;
     const g = generation.current;
@@ -114,7 +133,8 @@ export function DocumentSection({
       if (g !== generation.current) return;
       setRetry(null);
       setFile(null);
-      setNote('Yükleme alındı; belge işleniyor.');
+      if (picker.current) picker.current.value = '';
+      setNote('Yükleme alındı. Belge işleniyor.');
       await load();
     } catch (e) {
       if (g !== generation.current) return;
@@ -221,13 +241,19 @@ export function DocumentSection({
           Listeyi yenile
         </button>
       </section>
+    ) : onPending ? (
+      <p role="status">
+        {loading ? 'Belgeler yükleniyor…' : 'Bu kayıt için belgeler kullanılamıyor.'}
+      </p>
     ) : null;
   return (
     <section aria-label="Belgeler">
       <h3>Belgeler</h3>
       <p>
-        PDF, JPEG veya PNG · En fazla 20 MiB. İçerik yapısı doğrulanır; virüs taraması yapıldığı
-        anlamına gelmez.
+        {canUpload
+          ? 'PDF, JPEG veya PNG · En fazla 20 MiB. '
+          : 'Yalnızca görüntüleyip indirebilirsiniz. '}
+        Dosya yapısı kontrol edilir. Virüs taraması yapılmaz.
       </p>
       <button type="button" disabled={busy} onClick={() => void load()}>
         Listeyi yenile
@@ -265,47 +291,50 @@ export function DocumentSection({
           Daha fazla belge
         </button>
       )}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!file || busy || retry) return;
-          if (
-            !['application/pdf', 'image/jpeg', 'image/png'].includes(file.type) ||
-            file.size < 1 ||
-            file.size > 20971520
-          ) {
-            setError('Desteklenen PDF/JPEG/PNG dosyası seçin; sınır 20 MiB.');
-            return;
-          }
-          void upload({ ownerType, ownerId, classification, file, key: crypto.randomUUID() });
-        }}
-      >
-        <label>
-          Dosya
-          <input
-            type="file"
-            accept=".pdf,.jpg,.jpeg,.png"
-            disabled={busy || !!retry}
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-          />
-        </label>
-        <label>
-          Belge sınıfı
-          <select
-            value={classification}
-            disabled={busy || !!retry}
-            onChange={(e) => setClassification(e.target.value as UploadAttempt['classification'])}
-          >
-            <option value="GENERAL">Genel</option>
-            <option value="IDENTITY">Kimlik</option>
-            <option value="HEALTH">Sağlık</option>
-          </select>
-        </label>
-        <button type="submit" disabled={!file || busy || !!retry}>
-          Belge yükle
-        </button>
-      </form>
-      {retry && (
+      {canUpload && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!file || busy || retry) return;
+            if (
+              !['application/pdf', 'image/jpeg', 'image/png'].includes(file.type) ||
+              file.size < 1 ||
+              file.size > 20971520
+            ) {
+              setError('Desteklenen PDF/JPEG/PNG dosyası seçin; sınır 20 MiB.');
+              return;
+            }
+            void upload({ ownerType, ownerId, classification, file, key: crypto.randomUUID() });
+          }}
+        >
+          <label>
+            Dosya
+            <input
+              ref={picker}
+              type="file"
+              accept=".pdf,.jpg,.jpeg,.png"
+              disabled={busy || !!retry}
+              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            />
+          </label>
+          <label>
+            Belge sınıfı
+            <select
+              value={classification}
+              disabled={busy || !!retry}
+              onChange={(e) => setClassification(e.target.value as UploadAttempt['classification'])}
+            >
+              <option value="GENERAL">Genel</option>
+              {identityRead && identityWrite && <option value="IDENTITY">Kimlik</option>}
+              {healthRead && healthWrite && <option value="HEALTH">Sağlık</option>}
+            </select>
+          </label>
+          <button type="submit" disabled={!file || busy || !!retry}>
+            Belge yükle
+          </button>
+        </form>
+      )}
+      {canUpload && retry && (
         <div>
           <button
             type="button"
@@ -320,6 +349,7 @@ export function DocumentSection({
             onClick={() => {
               setRetry(null);
               setFile(null);
+              if (picker.current) picker.current.value = '';
               setError('');
             }}
           >

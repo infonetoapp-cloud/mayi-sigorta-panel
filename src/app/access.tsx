@@ -4,11 +4,25 @@ interface Access {
   owner: boolean;
   /** Background collaboration requires an active signed-in workspace. */
   activeSession?: boolean;
+  documentsEnabled?: boolean;
   /** Member permission codes; null when unknown, in which case nothing is hidden. */
   permissions: readonly string[] | null;
 }
 
 const AccessContext = createContext<Access>({ owner: false, permissions: null });
+export function useDocumentAccess() {
+  const { activeSession, documentsEnabled, owner, permissions } = useContext(AccessContext);
+  const has = (code: string) => owner || !!permissions?.includes(code);
+  const read = !!activeSession && documentsEnabled === true && has('document.read');
+  const upload = read && has('document.upload');
+  return {
+    read,
+    upload,
+    identity: upload && has('sensitive.identity.read') && has('sensitive.identity.write'),
+    health: upload && has('sensitive.health.read') && has('sensitive.health.write'),
+  };
+}
+
 export function usePresenceEnabled() {
   const { activeSession, owner, permissions } = useContext(AccessContext);
   return !!activeSession && (owner || !!permissions?.includes('customer.read'));
@@ -19,10 +33,11 @@ export function AccessProvider({
   owner,
   permissions,
   activeSession,
+  documentsEnabled,
   children,
 }: Access & { children: ReactNode }) {
   return (
-    <AccessContext.Provider value={{ owner, permissions, activeSession }}>
+    <AccessContext.Provider value={{ owner, permissions, activeSession, documentsEnabled }}>
       {children}
     </AccessContext.Provider>
   );
