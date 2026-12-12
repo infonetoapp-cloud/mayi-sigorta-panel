@@ -77,6 +77,8 @@ it('pins a pending request then retries the identical uncertain body/key once an
   let writes = 0;
   const fetcher = vi.fn((url: string, init?: RequestInit) => {
     if (url.endsWith('csrf-token')) return Promise.resolve(reply({ token: 'csrf' }));
+    if (url.startsWith('/api/customers?'))
+      return Promise.resolve(reply({ items: [], hasMore: false, nextCursor: null }));
     if (url === '/api/catalogs/insurers')
       return Promise.resolve(reply([{ id: 'test-insurer', name: 'Sentetik sigortacı' }]));
     if (init?.method === 'POST' && ++writes === 1)

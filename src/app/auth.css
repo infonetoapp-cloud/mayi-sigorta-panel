@@ -168,13 +168,6 @@
   font-family: var(--font-body);
   color: var(--foreground);
 }
-.personnel-page header {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 1rem;
-}
 .personnel-table {
   overflow: auto;
   container-type: inline-size;

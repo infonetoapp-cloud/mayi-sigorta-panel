@@ -458,7 +458,7 @@ it.each([
     await open();
     submit();
     const retry = await screen.findByRole('button', {
-      name: 'Yalnız gönderildi kanıtını yeniden oku',
+      name: 'Gönderim kaydını kontrol et',
     });
     expect(screen.queryByText(/Gönderildi kaydı kaydedildi ve geçmişte doğrulandı/)).toBeNull();
     expect(
@@ -540,7 +540,7 @@ it('checks a well-formed returned operationId against the persisted event receip
   );
   await open();
   submit();
-  await screen.findByRole('button', { name: 'Yalnız gönderildi kanıtını yeniden oku' });
+  await screen.findByRole('button', { name: 'Gönderim kaydını kontrol et' });
   expect(screen.queryByText(/Gönderildi kaydı kaydedildi ve geçmişte doğrulandı/)).toBeNull();
   expect(view.fetcher.mock.calls.filter(([, i]) => i?.method)).toHaveLength(1);
 });
@@ -592,7 +592,7 @@ it.each(['new-version', 'SENT', 'ACCEPTED', 'missing-target'])(
     fireEvent.click(
       screen.getByRole('button', { name: 'Gönderildi kaydı için güncel teklifi karşılaştır' }),
     );
-    await screen.findByText(/Seçili sürüm artık güncel\/gönderilebilir değil/);
+    await screen.findByText(/Seçili teklif veya işlem yetkiniz değişti/);
     expect(
       screen.getByRole('button', { name: 'Gönderildi kaydını onayla' }).hasAttribute('disabled'),
     ).toBe(true);
@@ -798,13 +798,13 @@ it('blocks navigation during confirmed-write GET-only recovery without silently 
   openWorkspaceSections();
   await open();
   submit();
-  await screen.findByRole('button', { name: 'Yalnız gönderildi kanıtını yeniden oku' });
+  await screen.findByRole('button', { name: 'Gönderim kaydını kontrol et' });
   fireEvent.click(screen.getByRole('button', { name: 'Görev listesine dön' }));
   await screen.findByText('Listeye dönmeden önce teklif kaydının sonucunu kontrol edin.');
   expect(
     screen.queryByRole('button', { name: 'Aynı gönderildi isteğini yeniden dene' }),
   ).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Yalnız gönderildi kanıtını yeniden oku' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Gönderim kaydını kontrol et' }));
   await success();
   expect(view.fetcher.mock.calls.filter(([, i]) => i?.method)).toHaveLength(1);
 });

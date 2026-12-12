@@ -54,14 +54,20 @@ export async function openDemo(
   );
   try {
     const db = await mf.getD1Database('DB');
+    // Record the files actually applied, so the owner can check this local schema.
+    await db
+      .prepare('CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE)')
+      .run();
     for (const file of readdirSync('db/migrations')
       .filter((file) => /^\d{4}_.*\.sql$/.test(file))
-      .sort())
+      .sort()) {
       for (const sql of readFileSync(resolve('db/migrations', file), 'utf8')
         .split('--> statement-breakpoint')
         .map((value) => value.trim())
         .filter(Boolean))
         await db.prepare(sql).run();
+      await db.prepare('INSERT INTO d1_migrations(name) VALUES (?)').bind(file).run();
+    }
     const now = new Date().toISOString();
     await db.prepare("INSERT INTO agencies(id,status) VALUES('demo-agency','PROVISIONING')").run();
     const contexts: AuthenticatedUserContext[] = [];

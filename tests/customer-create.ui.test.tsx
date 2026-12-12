@@ -23,13 +23,18 @@ function PolicyDestination() {
   const [params] = useSearchParams();
   return <h1>Poliçe müşterisi: {params.get('customerId')}</h1>;
 }
-function mount() {
+function mount(
+  lookup: (url: string) => Promise<Response> = async () =>
+    response({ items: [], hasMore: false, nextCursor: null }),
+) {
   const fetcher = vi.mocked(fetch),
     original = fetcher.getMockImplementation();
   fetcher.mockImplementation((url, init) =>
     String(url) === '/api/catalogs/insurers'
       ? Promise.resolve(response([{ id: 'insurer-test', name: 'Test Sigorta' }]))
-      : original!(url, init),
+      : String(url).startsWith('/api/customers?')
+        ? lookup(String(url))
+        : original!(url, init),
   );
   return render(
     <MemoryRouter initialEntries={['/customers/new']}>
@@ -41,6 +46,103 @@ function mount() {
     </MemoryRouter>,
   );
 }
+function duplicateLookup(lookup: (url: string) => Promise<Response>) {
+  const fetcher = vi.fn(async (url: string, _init?: RequestInit) =>
+    url.endsWith('csrf-token') ? response({ token: 'csrf' }) : response({ id: 'confirmed' }, 201),
+  );
+  vi.stubGlobal('fetch', fetcher);
+  mount(lookup);
+  return () => fetcher.mock.calls.filter(([, init]) => init?.method === 'POST');
+}
+const existing = {
+  id: 'previous',
+  type: 'INDIVIDUAL',
+  displayName: 'DENİZ YILMAZ',
+  phone: '0532 123 45 67',
+  archivedAt: null,
+};
+const pageOf = (...items: unknown[]) => response({ items, hasMore: false, nextCursor: null });
+
+it('waits on rapid save, merges Turkish phone variants and name, and confirms once into the requested policy', async () => {
+  let release!: (response: Response) => void;
+  const writes = duplicateLookup(async (url) =>
+    url.includes('search=90532')
+      ? new Promise((resolve) => {
+          release = resolve;
+        })
+      : pageOf(existing),
+  );
+  await fill();
+  fireEvent.change(screen.getByLabelText('Telefon'), { target: { value: '+90 532 123 45 67' } });
+  const save = screen.getByRole('button', { name: 'Kaydet ve poliçe ekle' });
+  fireEvent.click(save);
+  fireEvent.click(save);
+  await screen.findByText(/Mevcut müşteriler kontrol/);
+  expect(writes()).toHaveLength(0);
+  await act(async () => release(pageOf(existing)));
+  expect(await screen.findAllByRole('link', { name: /DENİZ YILMAZ/ })).toHaveLength(1);
+  expect(screen.getByText(/Ad ve telefon aynı/)).toBeTruthy();
+  expect(writes()).toHaveLength(0);
+  fireEvent.click(screen.getByRole('button', { name: 'Yeni müşteri oluştur ve poliçeye geç' }));
+  await screen.findByText('Poliçe müşterisi: confirmed');
+  expect(writes()).toHaveLength(1);
+});
+it('discards old confirmation when editing, skips archived customers and does not block on a prefix alone', async () => {
+  const writes = duplicateLookup(async (url) =>
+    url.includes('Deniz+')
+      ? pageOf(existing)
+      : pageOf(
+          { ...existing, displayName: 'Ali Yılmaz', archivedAt: '2026-01-01' },
+          { ...existing, id: 'other', displayName: 'Ali Yılmazer' },
+        ),
+  );
+  await fill();
+  fireEvent.click(screen.getByRole('button', { name: 'Müşteriyi kaydet' }));
+  await screen.findByText('Henüz kayıt oluşturulmadı.');
+  fireEvent.change(screen.getByLabelText('Ad'), { target: { value: 'Ali' } });
+  expect(screen.queryByRole('note')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Müşteriyi kaydet' }));
+  await screen.findByText('Modern müşteri profili');
+  expect(writes()).toHaveLength(1);
+  expect(JSON.parse(String(writes()[0]![1]?.body)).firstName).toBe('Ali');
+});
+it('makes failed lookup visible and offers a fresh check without a write', async () => {
+  let failed = true;
+  const writes = duplicateLookup(async () => (failed ? response(null, 503) : pageOf(existing)));
+  await fill();
+  fireEvent.click(screen.getByRole('button', { name: 'Müşteriyi kaydet' }));
+  await screen.findByText(/Bazı kayıtlar kontrol edilemedi/);
+  failed = false;
+  fireEvent.click(screen.getByRole('button', { name: 'Tekrar kontrol et' }));
+  await screen.findByText(/Aynı ad ve soyad/);
+  expect(writes()).toHaveLength(0);
+});
+it('does not offer a bypass after customer access was refused', async () => {
+  const writes = duplicateLookup(async () => response(null, 403));
+  await fill();
+  fireEvent.click(screen.getByRole('button', { name: 'Müşteriyi kaydet' }));
+  await screen.findByText(/görüntüleme yetkinizi/);
+  expect(screen.queryByRole('button', { name: 'Yeni müşteri olarak kaydet' })).toBeNull();
+  expect(writes()).toHaveLength(0);
+});
+it('checks a single-word company without sending a tax number to search', async () => {
+  const lookup = vi.fn(async (_url: string) =>
+    pageOf({ ...existing, type: 'COMPANY', displayName: 'Deniz' }),
+  );
+  const writes = duplicateLookup(lookup);
+  await fillNumber();
+  fireEvent.change(screen.getByLabelText('Müşteri türü'), { target: { value: 'COMPANY' } });
+  fireEvent.change(screen.getByLabelText('Şirket unvanı'), { target: { value: 'Deniz' } });
+  fireEvent.change(screen.getByLabelText('Vergi no (zorunlu)'), {
+    target: { value: '0012345678' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Müşteriyi kaydet' }));
+  await screen.findByText(/Aynı unvan/);
+  expect(
+    lookup.mock.calls.every(([url]) => url.includes('search=Deniz') && !url.includes('0012345678')),
+  ).toBe(true);
+  expect(writes()).toHaveLength(0);
+});
 it('preserves the save-and-add-policy destination through an uncertain creation retry', async () => {
   let count = 0;
   const fetcher = vi.fn(async (url: string, init?: RequestInit) =>

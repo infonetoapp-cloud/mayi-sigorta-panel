@@ -130,9 +130,7 @@ export async function verifyPolicyParties(page, id, index) {
   if (index === 2)
     await page.getByRole('button', { name: 'Aynı işlemi yeniden dene', exact: true }).click();
   if (index === 0)
-    await page
-      .getByRole('button', { name: 'Kaydedilen tarafları yeniden oku', exact: true })
-      .click();
+    await page.getByRole('button', { name: 'Kayıtlı tarafları kontrol et', exact: true }).click();
   await page.getByText('Poliçe tarafı pasifleştirildi.', { exact: true }).waitFor();
   await insuredRow.getByText('Sigortalı · Pasif', { exact: true }).waitFor();
   assert.deepEqual(JSON.parse(deactivations[0].body), { expectedVersion: before.version });

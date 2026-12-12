@@ -96,7 +96,7 @@ export function usePolicyLifecycle(
       setError(
         completed.current
           ? 'İşlem kaydedildi. Poliçe ayrıntıları yeniden yüklenebilir.'
-          : 'Güncel poliçe veya atama seçenekleri okunamadı. Yeni yazım yapılmadı; taslağınız korundu.',
+          : 'Güncel poliçe veya atama seçenekleri yüklenemedi. Taslağınız duruyor. Değişiklikler kaydedilmedi.',
       );
     } finally {
       if (view === epoch.current) setBusy(false);

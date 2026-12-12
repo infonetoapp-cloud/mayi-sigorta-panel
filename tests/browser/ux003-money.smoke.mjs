@@ -176,7 +176,7 @@ try {
     return route.continue();
   });
   await button('Değişiklikleri kaydet').click();
-  await button('Kaydedilen poliçeyi yeniden oku').click();
+  await button('Kaydı kontrol et').click();
   await page.getByText('12.501,50 ₺', { exact: true }).first().waitFor();
   assert.equal(patches, 1);
   assert.equal(

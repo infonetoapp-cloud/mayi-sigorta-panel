@@ -168,6 +168,7 @@ export const policyListQuerySchema = z
     cursor: z.string().max(512).optional(),
     pageSize: z.coerce.number().int().min(1).max(100).default(50),
     includeLabels: z.literal('true').optional(),
+    vehicleReview: z.literal('required').optional(),
   })
   .strict();
 

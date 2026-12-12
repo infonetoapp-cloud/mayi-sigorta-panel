@@ -28,7 +28,7 @@ const detailTitles = [
   ['/tasks/:taskId', 'Görev detayı'],
   ['/sales-cases/:caseId', 'Teklif çalışması'],
   ['/account/password', 'Şifremi değiştir'],
-  [AGENCY_OPERATIONS_PATH, 'İşletim Durumu'],
+  [AGENCY_OPERATIONS_PATH, 'Sistem Durumu'],
 ] as const;
 export function AppShell({
   session,
@@ -182,7 +182,11 @@ export function AppShell({
         />
         <ClientUpdateNotice />
         <main id="main-content" ref={mainRef} tabIndex={-1} className="app-main">
-          <AccessProvider owner={session.isOwner} permissions={session.permissions ?? null}>
+          <AccessProvider
+            activeSession={session.state === 'NORMAL'}
+            owner={session.isOwner}
+            permissions={session.permissions ?? null}
+          >
             <PageContainer>{children}</PageContainer>
           </AccessProvider>
         </main>

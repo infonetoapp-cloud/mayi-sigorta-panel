@@ -2328,13 +2328,17 @@ describe('M3-T02 scoped Today’s Work API', () => {
       };
       expect(page.data.items).toHaveLength(1);
       expect(Object.keys(page.data.items[0] as object).sort()).toEqual([
+        'branchName',
         'id',
         'policyEndDate',
         'policyNumber',
         'state',
+        'vehicleLabel',
         'version',
       ]);
-      expect(JSON.stringify(page.data)).not.toMatch(/taskId|dueAt|assignee|workload|taskVersion/);
+      expect(JSON.stringify(page.data)).not.toMatch(
+        /taskId|dueAt|assignee|workload|taskVersion|vehicleId|chassis|engineNumber/,
+      );
       expect(
         (
           await app.request(

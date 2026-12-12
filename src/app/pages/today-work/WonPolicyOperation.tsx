@@ -1,4 +1,6 @@
+import { FollowupChanges, RenewalConflict } from './RenewalConflict';
 import { exactQuoteUrl } from './quote-model';
+import { vehicleLabel } from '../../../shared/vehicles';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type {
   ApiResponse,
@@ -14,7 +16,7 @@ import { parseAppError } from '../../App';
 import { CustomerReadError, readCustomerResource } from '../customers/customer-resource';
 import type { TaskOperationRisk, TaskReadback } from './TaskOperationsSection';
 import type { QuoteRecord, QuoteVersion } from './quote-model';
-import { WonCreatePolicyForm, type CreateReview } from './WonCreatePolicyForm';
+import { WonCreatePolicyForm, useOfferDraftExit, type CreateReview } from './WonCreatePolicyForm';
 import { premiumMinor } from '../policies/policy-form-model';
 import type { AcceptedPriceSource, WonPriceOption } from '../../../shared/renewal-won-price';
 import {
@@ -135,6 +137,9 @@ function samePolicy(a: PolicyDetailDto, b: PolicyDetailDto) {
 function createdPolicyMatches(p: PolicyDetailDto, id: string, c: CreateReview) {
   return (
     p?.id === id &&
+    (!c.sourceVehicle ||
+      (p.vehicle?.vehicleId === c.sourceVehicle.vehicleId &&
+        p.vehicle.vehicleVersion === c.sourceVehicle.vehicleVersion)) &&
     p.agencyId === c.agencyId &&
     p.customer?.id === c.policy.customerId &&
     p.archivedAt === null &&
@@ -380,6 +385,7 @@ export function WonPolicyOperation(props: Props) {
       customerId: t.customerId,
       status: 'ACTIVE',
       pageSize: '25',
+      includeLabels: 'true',
       sort: 'end_date_desc',
     });
     if (s) {
@@ -441,7 +447,7 @@ export function WonPolicyOperation(props: Props) {
   const startedWith = useRef(0);
   useEffect(() => {
     const request = props.startWith;
-    if (!request || startedWith.current === request.n || !creating) return;
+    if (props.autoStart || !request || startedWith.current === request.n || !creating) return;
     if (props.blocked() || !props.canOperate()) return;
     startedWith.current = request.n;
     void start();
@@ -473,6 +479,17 @@ export function WonPolicyOperation(props: Props) {
         if (!alive(e, c)) return;
         if (id === target.policyId || !validPolicy(p, id, target.customerId, original.agencyId))
           throw Error('INVALID_POLICY');
+        if (
+          original.vehicle &&
+          (p.vehicle?.vehicleId !== original.vehicle.vehicleId || p.branchId !== original.branchId)
+        ) {
+          setError(
+            'Bu poliçenin aracı veya branşı eşleşmiyor. ' +
+              vehicleLabel(original.vehicle.details) +
+              ' için aynı branştaki yeni poliçeyi seçin.',
+          );
+          return;
+        }
         setPolicy(structuredClone(p));
       } catch (cause) {
         if (alive(e, c)) {
@@ -639,11 +656,13 @@ export function WonPolicyOperation(props: Props) {
             return;
           }
           setError(
-            r.status === 409
-              ? creating
-                ? 'Poliçe numarası önceden kaydedilmiş veya takip değişmiş olabilir. Taslağınız duruyor. Güncel kayıtları kontrol edip yeniden inceleyin.'
-                : 'Kazanıldı kaydı çakıştı. Poliçe önceden tahsis edilmiş, hedef veya sürüm değişmiş ya da teklif süresi dolmuş olabilir. Tam primin tamamı dışında tahsis desteklenmez. Taslak korunur; yetkili karşılaştırma, açık yeniden seçim ve onay gerekir.'
-              : 'Kazanıldı işlemi için yetki veya seçili kayıt doğrulanamadı. Korunan ayrıntılar gizlendi; yetkili karşılaştırma gerekir.',
+            code === 'RENEWAL_VEHICLE_CHANGED' || code === 'RENEWAL_VEHICLE_MISMATCH'
+              ? 'Araç bilgileri eşleşmedi veya değişti. Yenileme açık kaldı. Müşteri kartındaki araç ve poliçe bağlantısını kontrol edin.'
+              : r.status === 409
+                ? creating
+                  ? 'Poliçe numarası önceden kaydedilmiş veya takip değişmiş olabilir. Taslağınız duruyor. Güncel kayıtları kontrol edip yeniden inceleyin.'
+                  : 'Poliçe bağlanamadı. Takip değişmiş, poliçe bağlanmış veya teklifin süresi dolmuş olabilir. Seçimleriniz duruyor.'
+                : 'Bu işlem için yetkiniz veya seçtiğiniz kayıt doğrulanamadı.',
           );
           return;
         }
@@ -726,7 +745,7 @@ export function WonPolicyOperation(props: Props) {
           if (!ok) {
             setConfirmed(false);
             setError(
-              'Seçili teklif artık aynı geçerli SENT sürümü değil. Açık yeniden okuma ve seçim gerekir.',
+              'Seçtiğiniz teklif değişti veya geçerliliğini yitirdi. Teklifleri yenileyip tekrar seçin.',
             );
           }
         } catch (cause) {
@@ -876,20 +895,23 @@ export function WonPolicyOperation(props: Props) {
           listed.items.some((p) => p.customerId !== target.customerId)
         ) {
           setError(
-            'Bu takip artık poliçelendirilemiyor. Taslağı kapatıp açık işler listesini kontrol edin.',
+            'Bu takip artık poliçelendirilemiyor. Yenilemenin güncel durumunu kontrol edin.',
           );
           return;
         }
         setMasked(false);
         setCreateComparison(fresh.current);
         setError(
-          `Yetkili aynı-numara poliçe aramasında ${listed.items.length} kayıt bu sayfada bulundu. Otomatik LINK_POLICY veya numara değişikliği yapılmaz; taslağı kontrol edip açıkça yeniden inceleyin.`,
+          listed.items.length
+            ? 'Bu müşteri için aynı numarayla kayıtlı poliçe var. Yeni kayıt açmadan önce müşteri kartını kontrol edin.'
+            : 'Bu müşterinin aktif poliçelerinde aynı numara bulunamadı. Numarayı ve takip bilgilerini kontrol edin.',
         );
       } catch (cause) {
         if (alive(e, c)) fail(cause);
       }
     });
   }
+  const exit = useOfferDraftExit(!!props.startWith, unresolved, reset);
   if (creating)
     return (
       <>
@@ -908,8 +930,14 @@ export function WonPolicyOperation(props: Props) {
             id={editorId}
             title="Yenilemeden yeni poliçe oluştur"
             titleRef={heading}
-            back={props.onDismiss ? 'Görüşmelere dön' : 'Sonuca dön'}
-            onBack={reset}
+            back={
+              props.onDismiss
+                ? props.startWith
+                  ? 'Tekliflere dön'
+                  : 'Görüşmelere dön'
+                : 'Sonuca dön'
+            }
+            onBack={exit.requestExit}
             locked={unresolved}
             context={
               <p>
@@ -920,9 +948,12 @@ export function WonPolicyOperation(props: Props) {
             }
           >
             <section aria-label="WON yeni poliçe oluşturma" className="today-outcome-form">
+              {exit.prompt}
               <WonCreatePolicyForm
+                onEdit={exit.markEdited}
                 task={target}
-                sourcePolicyId={props.autoStart ? (target.policyId ?? undefined) : undefined}
+                sourcePolicyId={target.policyId ?? undefined}
+                useSourceDefaults={!!props.autoStart}
                 preferredPriceRevisionId={props.startWith?.revisionId}
                 suggestedStartDate={target.policyEndDate ?? undefined}
                 masked={masked}
@@ -956,7 +987,11 @@ export function WonPolicyOperation(props: Props) {
                       expectedRenewalVersion: target.renewalVersion,
                       expectedTaskVersion: target.taskVersion,
                       ...(props.completedFollowup ? { completedFollowup: true } : {}),
-                      result: { kind: 'CREATE_POLICY', policy: review.policy },
+                      result: {
+                        kind: 'CREATE_POLICY',
+                        policy: review.policy,
+                        ...(review.sourceVehicle ? { sourceVehicle: review.sourceVehicle } : {}),
+                      },
                       ...(review.quote ? { acceptedQuoteVersionId: review.quote.version.id } : {}),
                       ...(review.price ? { acceptedPriceSource: review.price.source } : {}),
                       ...(review.differenceReasonCode
@@ -967,7 +1002,7 @@ export function WonPolicyOperation(props: Props) {
                 }}
               />
               {masked && <p>Bu kaydı görme izniniz doğrulanamadı; ayrıntılar gizlendi.</p>}
-              {error && <p role="alert">{error}</p>}
+              {error && (!conflict || masked || createComparison) && <p role="alert">{error}</p>}
               {pending && (
                 <Button disabled={busy} onClick={() => void transmit(pending)}>
                   Aynı poliçe oluşturma isteğini yeniden dene
@@ -978,18 +1013,16 @@ export function WonPolicyOperation(props: Props) {
                   Yalnız oluşturulan poliçe okumalarını yeniden dene
                 </Button>
               )}
-              {conflict && !pending && !accepted && (
-                <Button disabled={unresolved} onClick={() => void compareCreate()}>
-                  Poliçe oluşturma bilgilerini karşılaştır
-                </Button>
+              {conflict && !pending && !accepted && !createComparison && (
+                <RenewalConflict target={target} message={error} masked={masked}>
+                  <Button disabled={unresolved} onClick={() => void compareCreate()}>
+                    Takibi ve poliçe numarasını kontrol et
+                  </Button>
+                </RenewalConflict>
               )}
               {createComparison && !masked && (
                 <>
-                  <p>
-                    Aynı Task {createComparison.taskId}; eski/güncel CAS {target.renewalVersion}/
-                    {target.taskVersion} → {createComparison.renewalVersion}/
-                    {createComparison.taskVersion}.
-                  </p>
+                  <FollowupChanges before={target} after={createComparison} />
                   <Button
                     disabled={unresolved}
                     onClick={() => {
@@ -1005,7 +1038,7 @@ export function WonPolicyOperation(props: Props) {
                   </Button>
                 </>
               )}
-              <Button variant="outline" disabled={unresolved} onClick={reset}>
+              <Button variant="outline" disabled={unresolved} onClick={exit.requestExit}>
                 Poliçelendirmeden vazgeç
               </Button>
             </section>
@@ -1037,7 +1070,14 @@ export function WonPolicyOperation(props: Props) {
             <p>
               {masked
                 ? 'Kayıt ayrıntıları gizlendi.'
-                : [target.customerDisplayName, target.policyNumber].filter(Boolean).join(' · ')}
+                : [
+                    target.customerDisplayName,
+                    original?.vehicle && vehicleLabel(original.vehicle.details),
+                    original?.branch?.name,
+                    target.policyNumber,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
             </p>
           }
         >
@@ -1095,7 +1135,9 @@ export function WonPolicyOperation(props: Props) {
                       <option value="">Poliçe seçin</option>
                       {items.map((p) => (
                         <option key={p.id} value={p.id} disabled={p.id === target.policyId}>
-                          {p.policyNumber} — {p.endDate}
+                          {[p.labels?.plate, p.labels?.branchName, p.policyNumber, p.endDate]
+                            .filter(Boolean)
+                            .join(' · ')}
                         </option>
                       ))}
                     </select>
@@ -1121,8 +1163,12 @@ export function WonPolicyOperation(props: Props) {
                   {policy && (
                     <>
                       <p>
-                        Yeni poliçe: {policy.policyNumber} — {policy.insurer.name} /{' '}
-                        {policy.product.name}; {policy.startDate} → {policy.endDate}. Brüt prim:{' '}
+                        Yeni poliçe:{' '}
+                        {policy.vehicle && (
+                          <strong>{vehicleLabel(policy.vehicle.details)} · </strong>
+                        )}
+                        {policy.policyNumber} — {policy.insurer.name} / {policy.product.name};{' '}
+                        {policy.startDate} → {policy.endDate}. Brüt prim:{' '}
                         {completionMoney(policy.grossPremiumMinor, policy.currency)}. Poliçe sürümü:{' '}
                         {policy.version}.
                       </p>
@@ -1294,21 +1340,21 @@ export function WonPolicyOperation(props: Props) {
               </>
             )}
             {masked && <p>Bu kaydı görme izniniz doğrulanamadı; ayrıntılar gizlendi.</p>}
-            {error && <p role="alert">{error}</p>}
+            {error && (!conflict || masked || comparison) && <p role="alert">{error}</p>}
             {busy && <p role="status">Kazanıldı işlemi veya sonuç kontrolü sürüyor…</p>}
-            {conflict && !pending && !accepted && (
-              <Button type="button" disabled={busy} onClick={() => void compare()}>
-                Kazanılacak yenilemenin kayıtlarını karşılaştır
-              </Button>
+            {conflict && !pending && !accepted && !comparison && (
+              <RenewalConflict target={target} message={error} masked={masked}>
+                <Button type="button" disabled={busy} onClick={() => void compare()}>
+                  Takibi ve poliçeyi kontrol et
+                </Button>
+              </RenewalConflict>
             )}
             {comparison && !masked && (
               <>
-                <p>
-                  Task aynı: {comparison.task.taskId}. Eski/güncel yenileme: {target.renewalVersion}
-                  /{comparison.task.renewalVersion}; görev: {target.taskVersion}/
-                  {comparison.task.taskVersion}; poliçe: {policy?.version}/
-                  {comparison.policy.version}.
-                </p>
+                <FollowupChanges before={target} after={comparison.task} />
+                {policy?.version !== comparison.policy.version && (
+                  <p>Poliçe bilgileri de değişti.</p>
+                )}
                 <Button
                   type="button"
                   disabled={busy}
@@ -1324,11 +1370,11 @@ export function WonPolicyOperation(props: Props) {
                     setAllocation(false);
                     setConflict(false);
                     setError(
-                      'Aynı takip açıkça benimsendi. Poliçeyi ve teklifi yeniden seçip tüm onayları verin.',
+                      'Güncel takip açıldı. Poliçeyi ve varsa teklifi yeniden seçip onaylayın.',
                     );
                   }}
                 >
-                  Aynı Task ile poliçeyi yeniden seç
+                  Poliçeyi yeniden seç
                 </Button>
               </>
             )}

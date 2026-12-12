@@ -1,13 +1,17 @@
 import {
   ArrowRight,
   CalendarDays,
+  Clock3,
+  UsersRound,
   ChevronDown,
   ChevronRight,
   SlidersHorizontal,
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useRenewalResume } from './use-renewal-resume';
 import { Link, useLocation, useSearchParams } from 'react-router';
+import { RenewalReturnNotice } from '../policies/PolicyNextSteps';
 import { z } from 'zod';
 import {
   analysisMetricLabels,
@@ -51,10 +55,10 @@ function asSearch(values: RenewalAnalysisQuery) {
   return '?' + new URLSearchParams(entries).toString();
 }
 
-function thisMonth() {
-  const today = istanbulDay();
-  const from = today.slice(0, 7) + '-01';
-  const first = new Date(from + 'T00:00:00Z');
+function calendarMonth(offset = 0) {
+  const first = new Date(istanbulDay().slice(0, 7) + '-01T00:00:00Z');
+  first.setUTCMonth(first.getUTCMonth() + offset);
+  const from = first.toISOString().slice(0, 10);
   first.setUTCMonth(first.getUTCMonth() + 1);
   return { from, to: shiftDeadlineDay(first.toISOString().slice(0, 10), -1) };
 }
@@ -62,7 +66,11 @@ function thisMonth() {
 function showAmount(minor: string, currency: string) {
   const value = BigInt(minor);
   return (
-    number.format(value / 100n) + ',' + (value % 100n).toString().padStart(2, '0') + ' ' + currency
+    number.format(value / 100n) +
+    ',' +
+    (value % 100n).toString().padStart(2, '0') +
+    ' ' +
+    (currency === 'TRY' ? '₺' : currency)
   );
 }
 
@@ -105,12 +113,20 @@ function Filters({
           type="date"
           defaultValue={cohort.from}
           required
+          aria-describedby={error ? 'analysis-date-error' : undefined}
           aria-invalid={error}
         />
       </label>
       <label>
         Bitiş
-        <input name="to" type="date" defaultValue={cohort.to} required aria-invalid={error} />
+        <input
+          name="to"
+          type="date"
+          defaultValue={cohort.to}
+          required
+          aria-describedby={error ? 'analysis-date-error' : undefined}
+          aria-invalid={error}
+        />
       </label>
       <label>
         Branş
@@ -141,7 +157,11 @@ function Filters({
         </select>
       </label>
       <Button type="submit">Uygula</Button>
-      {error && <p role="alert">Başlangıç tarihi bitiş tarihinden önce veya aynı gün olmalı.</p>}
+      {error && (
+        <p id="analysis-date-error" role="alert">
+          Başlangıç tarihi bitiş tarihinden sonra olamaz.
+        </p>
+      )}
     </form>
   );
 }
@@ -275,11 +295,14 @@ function Analysis({
   const { period, from, to, branch, insurer, metric, reason, currency } = query;
   const cohort = { period, from, to, branch, insurer };
   const base = asSearch(cohort);
-  const { data, loading, error, reload } = useCustomerResource(
+  const { data, loading, error, reload, revalidate } = useCustomerResource(
     RENEWAL_ANALYSIS_API + base,
     renewalAnalysisSummarySchema,
   );
+  // A drill-down can contain an unsaved recovery plan. Leave its form intact.
+  useRenewalResume(!metric && !loading, revalidate);
   const counts = data?.counts;
+  const recoverySelected = metric === 'recovered' || metric === 'unrecovered';
   const reasonName = data?.reasons.find(({ id }) => id === reason);
   const recordCount = reason
     ? reasonName?.count
@@ -307,39 +330,53 @@ function Analysis({
   const selectedGroup = comparison?.comparison === 'previous' ? previousBranch : currentBranch;
   return (
     <>
-      <div className="renewal-analysis-period">
-        <nav aria-label="Dönem türü" className="renewal-section-switch">
-          <Link
-            to={asSearch({ ...cohort, period: 'due' })}
-            aria-current={period === 'due' ? 'page' : undefined}
-          >
-            Vade dönemi
-          </Link>
-          <Link
-            to={asSearch({ ...cohort, period: 'closed' })}
-            aria-current={period === 'closed' ? 'page' : undefined}
-          >
-            Kapanış dönemi
-          </Link>
-        </nav>
-      </div>
-      <details className="renewal-analysis-filter-panel" key={base}>
-        <summary>
-          <span>
-            <SlidersHorizontal size={16} aria-hidden="true" /> Filtreler
-          </span>
-          <span>
-            {storedPolicyDate(from)} – {storedPolicyDate(to)}
-            <ChevronDown size={16} aria-hidden="true" />
-          </span>
-        </summary>
-        <div className="renewal-analysis-filter-fields">
-          <Filters cohort={cohort} summary={data} onApply={apply} />
-          <Button variant="outline" onClick={() => apply({ period, ...thisMonth() })}>
-            <CalendarDays size={16} aria-hidden="true" /> Bu ay
-          </Button>
+      <div className="analysis-controls">
+        <div className="renewal-analysis-period">
+          <nav aria-label="Dönem türü" className="renewal-section-switch">
+            <Link
+              to={asSearch({ ...cohort, period: 'due' })}
+              aria-current={period === 'due' ? 'page' : undefined}
+            >
+              Vade dönemi
+            </Link>
+            <Link
+              to={asSearch({ ...cohort, period: 'closed' })}
+              aria-current={period === 'closed' ? 'page' : undefined}
+            >
+              Kapanış dönemi
+            </Link>
+          </nav>
+          <nav className="analysis-months" aria-label="Hızlı ay seçimi">
+            {['Geçen ay', 'Bu ay', 'Gelecek ay'].map((label, index) => {
+              const month = calendarMonth(index - 1);
+              return (
+                <Link
+                  key={label}
+                  to={asSearch({ ...cohort, ...month })}
+                  aria-current={from === month.from && to === month.to ? 'date' : undefined}
+                >
+                  {label}
+                </Link>
+              );
+            })}
+          </nav>
         </div>
-      </details>
+        <details className="renewal-analysis-filter-panel" key={base}>
+          <summary>
+            <span>
+              <SlidersHorizontal size={16} aria-hidden="true" /> Filtreler
+            </span>
+            <span>
+              <CalendarDays size={16} aria-hidden="true" />
+              {storedPolicyDate(from)} – {storedPolicyDate(to)}
+              <ChevronDown size={16} aria-hidden="true" />
+            </span>
+          </summary>
+          <div className="renewal-analysis-filter-fields">
+            <Filters cohort={cohort} summary={data} onApply={apply} />
+          </div>
+        </details>
+      </div>
       {(branch || insurer) && (
         <p className="renewal-analysis-active-filters">
           {branch && (
@@ -367,68 +404,88 @@ function Analysis({
           </Button>
         </div>
       )}
-      {data && counts && (
-        <>
-          <ResultOverview
-            counts={counts}
-            period={period}
-            link={(key) => asSearch({ ...cohort, metric: key })}
-            selected={!reason && !currency && !comparison ? metric : undefined}
-          />
-          {(data.recoveredCustomers !== null || data.unrecoveredCustomers !== null) && (
-            <div className="renewal-analysis-tiles analysis-recovery">
-              {data.recoveredCustomers !== null && (
+      {data && counts && (!metric || recoverySelected) && (
+        <div className={metric ? 'analysis-switch-recovery' : 'analysis-dashboard'}>
+          {!metric && (
+            <ResultOverview
+              counts={counts}
+              period={period}
+              link={(key) => asSearch({ ...cohort, metric: key })}
+            />
+          )}
+          {(!metric || recoverySelected) &&
+            (data.recoveredCustomers !== null || data.unrecoveredCustomers !== null) && (
+              <section className="analysis-retention" aria-label="Müşteri geri kazanımı">
+                {!metric && (
+                  <h2>
+                    <UsersRound aria-hidden="true" size={18} />
+                    Geçen yıl aynı dönemde yenilemeyen müşteriler
+                  </h2>
+                )}
+                <div className="renewal-analysis-tiles analysis-recovery">
+                  {data.recoveredCustomers !== null && (
+                    <Link
+                      to={recoveryLink()}
+                      preventScrollReset
+                      aria-current={metric === 'recovered' ? 'true' : undefined}
+                      className="renewal-analysis-tile renewal-analysis-tile--recovered"
+                    >
+                      <span>Geri kazanılan müşteriler</span>
+                      <strong>{number.format(data.recoveredCustomers)}</strong>
+                      <ArrowRight size={18} aria-hidden="true" />
+                    </Link>
+                  )}
+                  {data.unrecoveredCustomers !== null && (
+                    <Link
+                      to={pendingLink()}
+                      preventScrollReset
+                      aria-current={metric === 'unrecovered' ? 'true' : undefined}
+                      className="renewal-analysis-tile renewal-analysis-tile--unrecovered"
+                    >
+                      <span>Geri kazanılamayan müşteriler</span>
+                      <strong>{number.format(data.unrecoveredCustomers)}</strong>
+                      <ArrowRight size={18} aria-hidden="true" />
+                    </Link>
+                  )}
+                </div>
+              </section>
+            )}
+          {!metric && (
+            <div className="renewal-analysis-signals">
+              {period === 'due' && (
                 <Link
-                  to={recoveryLink()}
+                  data-late={counts.overdue > 0}
+                  to={asSearch({ ...cohort, metric: 'overdue' })}
                   preventScrollReset
-                  aria-current={metric === 'recovered' ? 'true' : undefined}
-                  className="renewal-analysis-tile renewal-analysis-tile--recovered"
                 >
-                  <span>Geri kazanılan müşteriler</span>
-                  <strong>{number.format(data.recoveredCustomers)}</strong>
-                  <ArrowRight size={18} aria-hidden="true" />
+                  <Clock3 size={17} aria-hidden="true" /> Dönemde gecikenler
+                  <strong>{number.format(counts.overdue)}</strong>
+                  <ArrowRight size={16} aria-hidden="true" />
                 </Link>
               )}
-              {data.unrecoveredCustomers !== null && (
-                <Link
-                  to={pendingLink()}
-                  preventScrollReset
-                  aria-current={metric === 'unrecovered' ? 'true' : undefined}
-                  className="renewal-analysis-tile renewal-analysis-tile--unrecovered"
-                >
-                  <span>Geri kazanılamayan müşteriler</span>
-                  <strong>{number.format(data.unrecoveredCustomers)}</strong>
-                  <ArrowRight size={18} aria-hidden="true" />
+              {/* The period count above only covers the selected dates; this opens every late renewal. */}
+              <Link
+                to="/renewals?vade=late"
+                aria-label="Tüm gecikenleri gör, analiz filtreleri uygulanmaz"
+              >
+                Tüm gecikenleri gör
+                <ArrowRight size={16} aria-hidden="true" />
+              </Link>
+              {counts.voided > 0 && (
+                <Link to={asSearch({ ...cohort, metric: 'voided' })} preventScrollReset>
+                  Geçersiz <strong>{number.format(counts.voided)}</strong>
+                  <ArrowRight size={16} aria-hidden="true" />
+                </Link>
+              )}
+              {counts.unverified > 0 && (
+                <Link to={asSearch({ ...cohort, metric: 'unverified' })} preventScrollReset>
+                  Doğrulanmamış sonuçlar <strong>{number.format(counts.unverified)}</strong>
+                  <ArrowRight size={16} aria-hidden="true" />
                 </Link>
               )}
             </div>
           )}
-          <div className="renewal-analysis-signals">
-            {period === 'due' && (
-              <Link to={asSearch({ ...cohort, metric: 'overdue' })} preventScrollReset>
-                Bu dönemde vadesi geçip açık kalan <strong>{number.format(counts.overdue)}</strong>
-                <ArrowRight size={16} aria-hidden="true" />
-              </Link>
-            )}
-            {/* The period count above only covers the selected dates; this opens every late renewal. */}
-            <Link to="/renewals?vade=late">
-              Tüm geciken yenilemeler (tarih seçiminden bağımsız)
-              <ArrowRight size={16} aria-hidden="true" />
-            </Link>
-            {counts.voided > 0 && (
-              <Link to={asSearch({ ...cohort, metric: 'voided' })} preventScrollReset>
-                Geçersiz <strong>{number.format(counts.voided)}</strong>
-                <ArrowRight size={16} aria-hidden="true" />
-              </Link>
-            )}
-            {counts.unverified > 0 && (
-              <Link to={asSearch({ ...cohort, metric: 'unverified' })} preventScrollReset>
-                Doğrulanmamış sonuçlar <strong>{number.format(counts.unverified)}</strong>
-                <ArrowRight size={16} aria-hidden="true" />
-              </Link>
-            )}
-          </div>
-        </>
+        </div>
       )}
       {metric === 'recovered' && !loading && (
         <RecoveredCustomers
@@ -466,8 +523,21 @@ function Analysis({
             <div className="analysis-grid">
               <GroupChart
                 title="Branşlara göre"
-                groups={data.branches}
-                previous={data.previous}
+                groups={
+                  comparison
+                    ? data.branches.filter((group) => group.id === comparison.comparisonBranch)
+                    : data.branches
+                }
+                previous={
+                  comparison && data.previous
+                    ? {
+                        ...data.previous,
+                        branches: data.previous.branches.filter(
+                          (group) => group.id === comparison.comparisonBranch,
+                        ),
+                      }
+                    : data.previous
+                }
                 period={period}
                 from={from}
                 to={to}
@@ -475,11 +545,18 @@ function Analysis({
                 compare={compareLink}
               />
               {!metric && (
-                <ReasonChart
-                  reasons={data.reasons}
-                  link={(id) => asSearch({ ...cohort, metric: 'lost', reason: id })}
-                  showAmount={showAmount}
-                />
+                <div className="analysis-side">
+                  <ReasonChart
+                    reasons={data.reasons}
+                    link={(id) => asSearch({ ...cohort, metric: 'lost', reason: id })}
+                    showAmount={showAmount}
+                  />
+                  <PremiumSummary
+                    premiums={data.premiums}
+                    link={(key, code) => asSearch({ ...cohort, metric: key, currency: code })}
+                    showAmount={showAmount}
+                  />
+                </div>
               )}
             </div>
           )}
@@ -531,12 +608,7 @@ function Analysis({
             </p>
           )}
           {!metric && (
-            <div className="analysis-grid analysis-grid--even">
-              <PremiumSummary
-                premiums={data.premiums}
-                link={(key, code) => asSearch({ ...cohort, metric: key, currency: code })}
-                showAmount={showAmount}
-              />
+            <div className="analysis-grid">
               <GroupChart
                 title="Sigorta şirketlerine göre"
                 groups={data.insurers}
@@ -548,8 +620,8 @@ function Analysis({
             </div>
           )}
           <p className="renewal-analysis-period-note">
-            Görüntüleme yetkinizdeki kayıtlar · Türkiye saati. Branş ve şirket eski poliçeye aittir.
-            Son hesaplama {interactionTime(data.timestamp)}.
+            Branş ve şirket eski poliçeye aittir. Son güncelleme {interactionTime(data.timestamp)}{' '}
+            (Türkiye saati).
           </p>
         </>
       )}
@@ -560,7 +632,7 @@ function Analysis({
 export default function RenewalAnalysisPage({ owner }: { owner: boolean }) {
   const [params] = useSearchParams();
   const { comparison, comparisonBranch, ...filters } = Object.fromEntries(params);
-  const query = renewalAnalysisQuery.safeParse({ period: 'due', ...thisMonth(), ...filters });
+  const query = renewalAnalysisQuery.safeParse({ period: 'due', ...calendarMonth(), ...filters });
   const selected =
     comparison !== undefined || comparisonBranch !== undefined
       ? compareSelection.safeParse({ comparison, comparisonBranch })
@@ -574,8 +646,13 @@ export default function RenewalAnalysisPage({ owner }: { owner: boolean }) {
     <div className="customer-modern renewal-analysis">
       <PageHeader
         title="Yenileme Analizi"
-        description="Yenileme sonuçları, geciken işler ve primler."
+        description={
+          valid && query.success && query.data.period === 'closed'
+            ? 'Sonucun kaydedildiği tarihe göre.'
+            : 'Poliçenin bitiş tarihine göre.'
+        }
       />
+      <RenewalReturnNotice />
       {valid ? (
         <Analysis query={query.data} comparison={selected?.data} owner={owner} />
       ) : (

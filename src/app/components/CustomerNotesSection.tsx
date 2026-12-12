@@ -6,6 +6,7 @@ interface Props {
   onRiskChange?: (risk: { dirty: boolean; unresolved: boolean }) => void;
   onSaved?: () => void;
   composerOnly?: boolean;
+  composerVisible?: boolean;
   presentation?: 'page';
   customerId: string;
   archived: boolean;
@@ -27,6 +28,7 @@ export function CustomerNotesSection({
   onRiskChange,
   onSaved,
   composerOnly = false,
+  composerVisible = false,
   presentation,
   customerId,
   archived,
@@ -37,7 +39,7 @@ export function CustomerNotesSection({
     [items, setItems] = useState<readonly CustomerNoteDto[]>([]);
   const [cursor, setCursor] = useState<string | null>(null),
     [canCreate, setCanCreate] = useState(false);
-  const [loading, setLoading] = useState(false),
+  const [loading, setLoading] = useState(presentation === 'page'),
     [busy, setBusy] = useState(false);
   const [readError, setReadError] = useState(false),
     [failedCursor, setFailedCursor] = useState<string | null>(null);
@@ -50,6 +52,18 @@ export function CustomerNotesSection({
     generation = useRef(0),
     readRequest = useRef(0);
   const riskCallback = useRef(onRiskChange);
+  const noteInput = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (!composerVisible || !canCreate || archived) return;
+    const input = noteInput.current;
+    if (!input || input.disabled) return;
+    input.focus({ preventScroll: true });
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement === input)
+        input.form?.scrollIntoView?.({ block: 'center', behavior: 'instant' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [composerVisible, canCreate, archived]);
   riskCallback.current = onRiskChange;
   useEffect(() => {
     riskCallback.current?.({ dirty: draft.length > 0, unresolved: busy || retry !== null });
@@ -201,10 +215,10 @@ export function CustomerNotesSection({
       aria-label="Müşteri Notları"
       style={{ display: 'grid', gap: '0.75rem' }}
     >
-      <h3>Müşteri Notları</h3>
-      <p>
-        Müşteriye ait ortak notlar; yenileme görüşmelerinden ve özel günlük görevlerden bağımsızdır.
-        Kimlik numarası, sağlık bilgisi veya parola yazmayın.
+      {composerOnly ? <h2>Müşteri Notları</h2> : <h3>Müşteri Notları</h3>}
+      <p id={`customer-note-help-${customerId}`}>
+        Bu notu ekip görebilir. Yenileme görüşmesini ilgili poliçeye kaydedin. Kimlik numarası,
+        sağlık bilgisi veya parola yazmayın.
       </p>
       {!opened ? (
         <button type="button" onClick={() => void load(null)}>
@@ -226,10 +240,19 @@ export function CustomerNotesSection({
       )}
       {saved && <p role="status">Not kaydedildi.</p>}
       {writeError && <p role="alert">{writeError}</p>}
+      {composerOnly &&
+        opened &&
+        !archived &&
+        !loading &&
+        !canCreate &&
+        !readError &&
+        !writeError && <p role="status">Bu müşteriye not ekleme yetkiniz yok.</p>}
       {canCreate && !archived && (
         <form onSubmit={submit} style={{ display: 'grid', gap: '0.5rem' }}>
           <label htmlFor={`customer-note-${customerId}`}>Yeni müşteri notu</label>
           <textarea
+            ref={noteInput}
+            aria-describedby={`customer-note-help-${customerId} customer-note-limit-${customerId}`}
             id={`customer-note-${customerId}`}
             value={draft}
             maxLength={2000}
@@ -244,7 +267,7 @@ export function CustomerNotesSection({
               setWriteError('');
             }}
           />
-          <small>
+          <small id={`customer-note-limit-${customerId}`}>
             {draft.length}/2000 karakter · Kaydedilen not değiştirilemez veya silinemez.
           </small>
           <button

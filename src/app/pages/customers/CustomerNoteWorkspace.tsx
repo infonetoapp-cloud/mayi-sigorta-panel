@@ -5,17 +5,20 @@ import { NavigationDecision } from '../../components/layout/NavigationDecision';
 import { getCsrfToken, invalidateCsrfToken } from '../../csrf';
 import { registerQuotePopGuard } from '../today-work/quote-navigation';
 import { customerListReturnState } from './customer-list-context';
+import { customerHistoryLinkState, customerProfileLinkState } from './customer-history-navigation';
 
 /** Profile-local guard. Same-customer sections may hide, never unmount, this owner. */
 export function CustomerNoteWorkspace({
   customerId,
   archived,
   visible,
+  onProgressChange,
   onSaved,
 }: {
   customerId: string;
   archived: boolean;
   visible: boolean;
+  onProgressChange: (inProgress: boolean) => void;
   onSaved?: () => void;
 }) {
   const navigate = useNavigate();
@@ -54,6 +57,7 @@ export function CustomerNoteWorkspace({
       )
         return;
       const url = new URL(link.href);
+      if (url.protocol === 'tel:') return;
       if (url.origin === location.origin && url.pathname === route.pathname) return;
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -62,8 +66,18 @@ export function CustomerNoteWorkspace({
       setLeave(() => () => {
         if (url.origin === location.origin) {
           const target = url.pathname + url.search + url.hash;
+          const back = route.pathname + route.search;
+          const policyState =
+            new URLSearchParams(route.search).get('section') === 'policies'
+              ? customerProfileLinkState(route.state, back, route.key)
+              : customerHistoryLinkState(route.state, back, route.key);
           void navigate(target, {
-            state: target === '/customers' ? customerListReturnState(listKey) : undefined,
+            state:
+              target === '/customers'
+                ? customerListReturnState(listKey)
+                : target === '/policies/new?customerId=' + encodeURIComponent(customerId)
+                  ? policyState
+                  : undefined,
           });
         } else location.assign(url.href);
       });
@@ -110,7 +124,7 @@ export function CustomerNoteWorkspace({
       removeEventListener('beforeunload', unload);
       remove();
     };
-  }, [navigate, route.key, route.pathname, listKey]);
+  }, [navigate, route.key, route.pathname, route.search, route.state, listKey, customerId]);
   useEffect(() => {
     if (message) notice.current?.focus();
   }, [message]);
@@ -124,10 +138,7 @@ export function CustomerNoteWorkspace({
       {leave && (
         <NavigationDecision onStay={stay}>
           <h3 id="navigation-decision-title">Müşteri notunu bırakmadan önce</h3>
-          <p>
-            Kaydedilmemiş not bu müşteriye aittir. Ayrılırsanız taslak bırakılır; başka müşteriye
-            taşınmaz.
-          </p>
+          <p>Bu müşteriye yazdığınız not henüz kaydedilmedi. Ayrılırsanız taslak silinecek.</p>
           <button type="button" onClick={stay}>
             Bu ekranda kal
           </button>
@@ -154,11 +165,14 @@ export function CustomerNoteWorkspace({
           archived={archived}
           presentation="page"
           composerOnly
+          composerVisible={visible}
           onSaved={onSaved}
           getCsrfToken={getCsrfToken}
           invalidateCsrfToken={invalidateCsrfToken}
           onRiskChange={(value) => {
             risk.current = value;
+            if (!value.unresolved) setMessage('');
+            onProgressChange(value.dirty || value.unresolved);
           }}
         />
       </div>

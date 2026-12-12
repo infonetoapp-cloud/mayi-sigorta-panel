@@ -57,10 +57,20 @@ const acceptedSchemas = {
     triggerCount: 249,
     hash: '378d43c19a81fc575b20e85793c6ef799c3d0090b5d6251809786ec4b48c214b',
   },
+  '0048': {
+    last: '0048_customer_presence.sql',
+    historyCount: 50,
+    tableCount: 70,
+    indexCount: 257,
+    triggerCount: 249,
+    hash: 'a0e60f9e2143c3310602ece96c1a57bb5babe5abddeaa7b7b7c0a668adea5b65',
+  },
 } as const;
 const currentSchema = acceptedSchemas[LOCAL_RESTORE_SCHEMA_VERSION];
 type AuthSchemaVersion = keyof typeof acceptedSchemas;
 export const AUTH_RESTORE_SCHEMA_HASH = currentSchema.hash;
+export const restoreSchemaFingerprint = (version: AuthSchemaVersion) =>
+  acceptedSchemas[version].hash;
 const SOURCE_ID = 'synthetic-local-auth-source';
 const ISO = '2026-09-01T00:00:00.000Z';
 export const SYNTHETIC_AUTH_TIME = Date.parse(ISO);
@@ -118,6 +128,7 @@ const manifestSchema = z.discriminatedUnion('schemaVersion', [
   manifestForSchema('0044'),
   manifestForSchema('0045'),
   manifestForSchema('0046'),
+  manifestForSchema('0047'),
   manifestForSchema(LOCAL_RESTORE_SCHEMA_VERSION),
 ]);
 export type AuthRestoreManifest = z.infer<typeof manifestSchema>;

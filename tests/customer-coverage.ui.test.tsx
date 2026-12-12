@@ -11,6 +11,7 @@ import {
 } from '../src/app/pages/today-work/work-navigation';
 import type { CustomerCoverageSummary } from '../src/shared/customer-coverage';
 import { customerDetailFixture } from './support/customer-detail-fixture';
+import { policyDetailFixture } from './support/policy-detail-fixture';
 const policy = {
   policyId: 'p-1',
   policyNumber: 'SENTETIK-1',
@@ -171,6 +172,48 @@ it.each([false, true])(
       ).toBeTruthy();
       expect(within(summary).queryByText('0 yürürlükte poliçe')).toBeNull();
     }
+  },
+);
+it.each(['p-1', 'p-25'])(
+  'pins the selected policy once even outside the first 20 rows (%s)',
+  async (selectedPolicyId) => {
+    const items = Array.from({ length: 20 }, (_, i) =>
+      policyDetailFixture('p-' + (i + 1), { customerId: 'a' }),
+    );
+    const read = vi.fn(async (url: string) => {
+      if (url === '/api/policies/' + selectedPolicyId)
+        return reply(
+          policyDetailFixture(selectedPolicyId, {
+            customerId: 'a',
+            renewalAvailableOn: '2026-12-02',
+          }),
+        );
+      if (url.startsWith('/api/policies?'))
+        return reply({ items, hasMore: true, nextCursor: 'next' });
+      return reply(url.endsWith('/coverage?types=all') ? coverage : profileFixture(url));
+    });
+    vi.stubGlobal('fetch', read);
+    render(
+      <MemoryRouter
+        initialEntries={[
+          { pathname: '/customers/a', search: '?section=policies', state: { selectedPolicyId } },
+        ]}
+      >
+        <Routes>
+          <Route path="/customers/:customerId" element={<CustomerProfilePage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const label = await screen.findByText('Seçili poliçe');
+    const link = label.closest('a')!;
+    expect(link.getAttribute('href')).toBe('/policies/' + selectedPolicyId);
+    expect(link.closest('li')!.previousElementSibling).toBeNull();
+    expect(await within(link).findByText(/Yenileme açılışı/)).toBeTruthy();
+    expect(link.querySelector('time')?.dateTime).toBe('2026-12-02');
+    expect(document.querySelectorAll('a[href="/policies/' + selectedPolicyId + '"]')).toHaveLength(
+      1,
+    );
+    expect(read.mock.calls.filter(([url]) => url.startsWith('/api/policies/'))).toHaveLength(1);
   },
 );
 it('does not label a failed summary as zero coverage and retries only its read', async () => {

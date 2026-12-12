@@ -199,12 +199,11 @@ it.each(['self', 'stale-policy', 'wrong-customer', 'incomplete', 'overflow'])(
       error: { code: string; message: string };
     };
     expect(envelope.success).toBe(false);
+    // A policy cannot renew itself. The target check precedes premium allocation.
     expect(envelope.error.code).toBe(
-      kind === 'self'
-        ? 'WON_ALLOCATION_INVALID'
-        : kind === 'incomplete' || kind === 'overflow'
-          ? 'WON_ALLOCATION_INCOMPLETE'
-          : 'WON_POLICY_TARGET_INVALID',
+      kind === 'incomplete' || kind === 'overflow'
+        ? 'WON_ALLOCATION_INCOMPLETE'
+        : 'WON_POLICY_TARGET_INVALID',
     );
     expect(envelope.error.message).toBe('Kayıt güncel değil veya işlem çakıştı.');
     expect(await snapshot()).toBe(before);

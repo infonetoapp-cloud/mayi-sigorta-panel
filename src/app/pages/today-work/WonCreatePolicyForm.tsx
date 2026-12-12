@@ -1,9 +1,12 @@
+import { vehicleLabel } from '../../../shared/vehicles';
+import { PolicyCurrency, PolicyPeriodFields } from '../policies/PolicyEntryFields';
 import { policyInstallmentRange } from '../../../shared/policy-payments';
 import { useEffect, useRef, useState } from 'react';
 import type { PolicyDetailDto, SelectableCatalogsDto, TodayTaskDto } from '../../../shared/types';
 import { Button } from '../../components/ui/button';
 import { parseMoneyInput, MONEY_INPUT_HELP, moneyEcho } from '../../lib/monetary';
 import { readCustomerResource } from '../customers/customer-resource';
+import { NavigationDecision } from '../../components/layout/NavigationDecision';
 import {
   automaticPolicyProductHint,
   blankPolicyDraft,
@@ -46,6 +49,7 @@ export interface CreatePolicySnapshot {
   status: 'ACTIVE';
 }
 export interface CreateReview {
+  sourceVehicle?: { vehicleId: string; vehicleVersion: number };
   policy: CreatePolicySnapshot;
   agencyId: string;
   quote?: SelectedWonQuote;
@@ -60,6 +64,40 @@ const reasons = {
   PERIOD_CHANGED: 'Poliçe dönemi değişti',
   FINAL_POLICY_CHANGED: 'Düzenlenen poliçede birden fazla bilgi değişti',
 };
+export function useOfferDraftExit(fromOffer: boolean, locked: boolean, close: () => void) {
+  const edited = useRef(false);
+  const [asking, setAsking] = useState(false);
+  function leave() {
+    if (locked) return;
+    edited.current = false;
+    setAsking(false);
+    close();
+  }
+  return {
+    markEdited: () => {
+      edited.current = fromOffer;
+    },
+    requestExit: () => {
+      if (locked) return;
+      if (fromOffer && edited.current) setAsking(true);
+      else leave();
+    },
+    prompt: asking && (
+      <NavigationDecision onStay={() => setAsking(false)}>
+        <h2 id="navigation-decision-title">Poliçe taslağı açık</h2>
+        <p>Teklif kaydı korunur. Ayrılırsanız poliçeye yazdığınız bilgiler silinir.</p>
+        <div className="customer-form-actions">
+          <Button type="button" onClick={() => setAsking(false)}>
+            Forma dön
+          </Button>
+          <Button type="button" variant="outline" disabled={locked} onClick={leave}>
+            Taslağı bırak ve ayrıl
+          </Button>
+        </div>
+      </NavigationDecision>
+    ),
+  };
+}
 export function WonCreatePolicyForm({
   task,
   disabled,
@@ -69,7 +107,9 @@ export function WonCreatePolicyForm({
   rejectedPrice,
   newBusiness,
   sourcePolicyId,
+  useSourceDefaults = true,
   preferredPriceRevisionId,
+  onEdit,
   suggestedStartDate,
 }: {
   task: Pick<TodayTaskDto, 'customerId' | 'customerDisplayName' | 'assigneeMembershipId'> & {
@@ -82,8 +122,10 @@ export function WonCreatePolicyForm({
   rejectedPrice: number;
   newBusiness?: { caseId: string; branchId: string };
   sourcePolicyId?: string;
+  useSourceDefaults?: boolean;
   /** Chosen on the offer table: skip the choice step when that price is offered. */
   preferredPriceRevisionId?: string;
+  onEdit?: () => void;
   /** The renewed policy's end date; the new policy normally starts that day. */
   suggestedStartDate?: string;
 }) {
@@ -132,6 +174,15 @@ export function WonCreatePolicyForm({
   );
   useEffect(() => onBusy(busy), [busy, onBusy]);
   useEffect(() => {
+    if (step === 1 && price) {
+      const target = document.getElementById(
+        products.length > 1 && !draft.productId ? 'issue-productId' : 'issue-policyNumber',
+      );
+      if (target) {
+        target.focus();
+        return;
+      }
+    }
     heading.current?.focus();
   }, [step]);
   useEffect(() => {
@@ -201,7 +252,12 @@ export function WonCreatePolicyForm({
       `/api/policies/${encodeURIComponent(sourcePolicyId)}`,
       signal,
     );
-    if (source.id !== sourcePolicyId || source.customerId !== task.customerId)
+    if (
+      source.id !== sourcePolicyId ||
+      source.customerId !== task.customerId ||
+      source.status !== 'ACTIVE' ||
+      source.archivedAt
+    )
       throw new Error('INVALID_SOURCE_POLICY');
     setSourcePolicy(source);
   }
@@ -231,6 +287,7 @@ export function WonCreatePolicyForm({
     });
   }, []);
   function change(key: keyof PolicyDraft, value: string) {
+    onEdit?.();
     if (key === 'endDate') endEdited.current = !!value;
     const suggestEnd = key === 'startDate' && !endEdited.current;
     setDraft((d) => {
@@ -263,6 +320,12 @@ export function WonCreatePolicyForm({
     ].filter(Boolean);
   }
   function snapshot(c: SelectableCatalogsDto): CreateReview | null {
+    if (sourcePolicy?.vehicle && draft.branchId !== sourcePolicy.branchId) {
+      setError(
+        'Araç yenilemesinde önceki poliçenin branşını seçin. Farklı branş için ayrı poliçe ekleyin.',
+      );
+      return null;
+    }
     if (draft.installmentCount && Number(draft.installmentCount) > 9) {
       setError('Taksit sayısını seçenekler arasından seçin.');
       return null;
@@ -270,6 +333,10 @@ export function WonCreatePolicyForm({
     const errors = validatePolicy(draft, c, true);
     if (Object.keys(errors).length) {
       setError(Object.values(errors).join(' '));
+      const first = Object.keys(errors)[0];
+      document
+        .getElementById('issue-' + (first === 'installmentCount' ? 'installments' : first))
+        ?.focus();
       return null;
     }
     if (differences().length && !reason) {
@@ -285,13 +352,21 @@ export function WonCreatePolicyForm({
     if (new Set(rows.map((r) => r.agencyId)).size !== 1) throw Error('CATALOG_MISMATCH');
     return {
       agencyId: rows[0]!.agencyId,
+      ...(sourcePolicy?.vehicle
+        ? {
+            sourceVehicle: {
+              vehicleId: sourcePolicy.vehicle.vehicleId,
+              vehicleVersion: sourcePolicy.vehicle.vehicleVersion,
+            },
+          }
+        : {}),
       policy: {
         customerId: task.customerId,
         insurerId: draft.insurerId,
         branchId: draft.branchId,
         productId: draft.productId,
         paymentMethodId: draft.paymentMethodId,
-        ...(!sourcePolicyId && task.assigneeMembershipId
+        ...((!sourcePolicyId || !useSourceDefaults) && task.assigneeMembershipId
           ? { assigneeMembershipId: task.assigneeMembershipId }
           : {}),
         policyNumber: draft.policyNumber.trim(),
@@ -359,19 +434,20 @@ export function WonCreatePolicyForm({
       );
       return;
     }
-    if (
-      (q && q.version.id !== quote?.version.id) ||
-      (chosenPrice && priceOptionKey(chosenPrice) !== (price && priceOptionKey(price)))
-    )
+    const switched =
+      q?.version.id !== quote?.version.id ||
+      chosenPrice?.source.revisionId !== price?.source.revisionId;
+    if (switched && (q || chosenPrice?.endDate || quote || price?.endDate)) {
       endEdited.current = !!(q?.version.end_date ?? chosenPrice?.endDate);
+    }
     setQuote(q);
     setPrice(chosenPrice);
-    setReason('');
+    if (switched) setReason('');
     setError('');
     setDraft((d) => {
       const next = { ...d };
       if (selected === 'NONE' && !next.insurerId) {
-        if (sourcePolicy) {
+        if (sourcePolicy && useSourceDefaults) {
           next.insurerId = catalogs.insurers.some(
             (row) => row.id === sourcePolicy.insurerId && row.status === 'ACTIVE',
           )
@@ -406,10 +482,15 @@ export function WonCreatePolicyForm({
           branchId: chosenPrice.branchId,
           grossPremium: premiumInput(chosenPrice.amountMinor),
           currency: chosenPrice.currency,
-          startDate: chosenPrice.startDate ?? d.startDate,
+          startDate: chosenPrice.startDate ?? (quote || price?.startDate ? '' : d.startDate),
           endDate:
             chosenPrice.endDate ??
-            (chosenPrice.startDate ? defaultPolicyEnd(chosenPrice.startDate) : d.endDate),
+            (chosenPrice.startDate
+              ? defaultPolicyEnd(chosenPrice.startDate)
+              : quote || price?.endDate
+                ? ''
+                : d.endDate),
+          ...(quote ? { paymentMethodId: '', installmentCount: '' } : {}),
         });
       }
       // With a single payment method there is nothing to choose.
@@ -427,34 +508,64 @@ export function WonCreatePolicyForm({
     setStep(1);
   }
   const preferredApplied = useRef(false);
+  const requestedPages = useRef(new Set<string>());
   useEffect(() => {
-    if (!preferredPriceRevisionId || preferredApplied.current || step !== 0 || !catalogs) return;
-    if (prices.loading) return;
+    if (
+      !preferredPriceRevisionId ||
+      preferredApplied.current ||
+      step !== 0 ||
+      !catalogs ||
+      selected ||
+      rejectedPrice ||
+      masked ||
+      blocked
+    )
+      return;
+    if (prices.loading || prices.failed || (sourcePolicyId && !sourcePolicy)) return;
     const match = prices.options.find(
       (option) => option.source.revisionId === preferredPriceRevisionId,
     );
+    if (!match && prices.more && prices.next && !requestedPages.current.has(prices.next)) {
+      requestedPages.current.add(prices.next);
+      prices.more();
+      return;
+    }
     preferredApplied.current = true;
-    if (!match) return;
+    if (
+      !match ||
+      (newBusiness &&
+        (match.source.caseId !== newBusiness.caseId || match.branchId !== newBusiness.branchId))
+    ) {
+      setError('Seçtiğiniz teklif artık kullanılamıyor. Güncel müşteri seçimini kontrol edin.');
+      return;
+    }
     setSelected(priceOptionKey(match));
     next(priceOptionKey(match));
   });
-  const field = (key: keyof PolicyDraft, label: string, type = 'text') => (
+  const field = (key: 'policyNumber' | 'grossPremium', label: string) => (
     <div>
       <label htmlFor={'issue-' + key}>{label} *</label>
       <input
         id={'issue-' + key}
         name={key}
         required
-        type={type}
+        type="text"
         value={draft[key]}
         maxLength={key === 'policyNumber' ? 200 : 100}
         inputMode={key === 'grossPremium' ? 'decimal' : undefined}
         autoCorrect="off"
         autoCapitalize="none"
         spellCheck={false}
-        onInput={type === 'date' ? (e) => change(key, e.currentTarget.value) : undefined}
+        aria-describedby={key === 'grossPremium' ? 'issue-premium-help' : undefined}
         onChange={(e) => change(key, e.target.value)}
       />
+      {key === 'grossPremium' && (
+        <small className="issue-help" id="issue-premium-help" aria-live="polite">
+          {moneyEcho(draft.grossPremium, draft.currency)
+            ? 'Kaydedilecek: ' + moneyEcho(draft.grossPremium, draft.currency)
+            : MONEY_INPUT_HELP}
+        </small>
+      )}
     </div>
   );
   const select = (
@@ -485,7 +596,7 @@ export function WonCreatePolicyForm({
             </option>
           ))}
       </select>
-      {key === 'branchId' && (
+      {key === 'branchId' && !price && (
         <p
           id="issue-product-hint"
           className={noProducts ? 'customer-field-error' : productHint ? 'issue-help' : undefined}
@@ -497,6 +608,24 @@ export function WonCreatePolicyForm({
     </div>
   );
   if (masked) return null;
+  const periodFields = (
+    <PolicyPeriodFields
+      prefix="issue"
+      draft={draft}
+      change={change}
+      restoreYear={() => {
+        change('endDate', defaultPolicyEnd(draft.startDate));
+        endEdited.current = false;
+      }}
+    />
+  );
+  const premiumFields = (
+    <>
+      {field('grossPremium', 'Brüt prim')}
+      <PolicyCurrency prefix="issue" draft={draft} change={change} />
+    </>
+  );
+  const offeredPeriod = !!price?.startDate && !!price.endDate;
   return (
     <form
       className="issue-policy-form"
@@ -563,10 +692,28 @@ export function WonCreatePolicyForm({
       <h4 ref={heading} tabIndex={-1}>
         {['Kullanılacak teklif', 'Düzenlenen poliçenin bilgileri', 'Poliçeyi kontrol edin'][step]}
       </h4>
-      <p className="issue-help">
-        Sigorta şirketinde düzenlenen poliçeyi CRM'e kaydediyorsunuz. Bu işlem ödeme çekmez veya
-        tahsilat kaydetmez.
-      </p>
+      {sourcePolicy?.vehicle ? (
+        <div className="issue-vehicle">
+          <strong>{vehicleLabel(sourcePolicy.vehicle.details)}</strong>
+          <span>
+            {sourcePolicy.branch?.name} · {sourcePolicy.policyNumber} · Bitiş{' '}
+            {policyDate(sourcePolicy.endDate)}
+          </span>
+          <span>Yeni poliçeye bu araç bağlanacak.</span>
+        </div>
+      ) : (
+        sourcePolicy?.branch?.supportsVehicleDetails && (
+          <p className="issue-help">
+            Bu poliçeye araç bağlanmamış. Kaydetmeden önce poliçe numarasını kontrol edin.
+          </p>
+        )
+      )}
+      {step !== 1 && (
+        <p className="issue-help">
+          Sigorta şirketinde düzenlenen poliçeyi CRM'e kaydediyorsunuz. Bu işlem ödeme çekmez veya
+          tahsilat kaydetmez.
+        </p>
+      )}
       <fieldset disabled={blocked}>
         <legend className="sr-only">
           {['Teklif seçimi', 'Poliçe bilgileri', 'Son kontrol'][step]}
@@ -619,6 +766,7 @@ export function WonCreatePolicyForm({
                 <textarea
                   id="issue-no-quote"
                   name="noQuoteReason"
+                  onInput={onEdit}
                   rows={2}
                   required
                   maxLength={500}
@@ -664,7 +812,7 @@ export function WonCreatePolicyForm({
                   })
                 }
               >
-                {newBusiness
+                {newBusiness || error.startsWith(NO_ACTIVE_POLICY_PRODUCT)
                   ? 'Poliçe seçeneklerini yenile'
                   : sourcePolicyId && !sourcePolicy
                     ? 'Poliçe bilgilerini yeniden yükle'
@@ -718,20 +866,36 @@ export function WonCreatePolicyForm({
         )}
         {step === 1 && catalogs && (
           <>
+            {price && (
+              <div className="issue-accepted">
+                <div>
+                  <span>Müşterinin seçtiği teklif</span>
+                  <strong>
+                    {price.insurerName} · {branch?.name}
+                  </strong>
+                  {productHint && (
+                    <small id="issue-product-hint" role="status">
+                      {productHint}
+                    </small>
+                  )}
+                </div>
+                <div>
+                  <strong>{policyMoney(price.amountMinor, price.currency)}</strong>
+                  {offeredPeriod && (
+                    <span>
+                      {policyDate(price.startDate!)} – {policyDate(price.endDate!)}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
             <div className="issue-fields">
-              {select('insurerId', 'Sigorta şirketi', catalogs.insurers)}
-              {select('branchId', 'Branş', catalogs.branches)}
+              {!price && select('insurerId', 'Sigorta şirketi', catalogs.insurers)}
+              {!price && select('branchId', 'Branş', catalogs.branches)}
               {products.length > 1 && select('productId', 'Ürün', products)}
               {field('policyNumber', 'Yeni poliçe numarası')}
-              {field('startDate', 'Başlangıç tarihi', 'date')}
-              {field('endDate', 'Bitiş tarihi', 'date')}
-              {field('grossPremium', 'Brüt prim')}
-              <p className="issue-help" aria-live="polite">
-                {moneyEcho(draft.grossPremium, draft.currency)
-                  ? 'Kaydedilecek: ' + moneyEcho(draft.grossPremium, draft.currency)
-                  : MONEY_INPUT_HELP}
-              </p>
-              {field('currency', 'Para birimi')}
+              {!price && periodFields}
+              {!price && premiumFields}
               {select('paymentMethodId', 'Ödeme yöntemi', payments)}
               {method?.supportsInstallments && range && (
                 <div>
@@ -756,10 +920,20 @@ export function WonCreatePolicyForm({
                 </div>
               )}
             </div>
-            <p className="issue-help">
-              Bitiş tarihi başlangıçtan bir yıl sonrası olarak önerilir. Poliçe dönemine göre
-              değiştirebilirsiniz.
-            </p>
+            {price && !offeredPeriod && (
+              <div className="issue-fields issue-period">{periodFields}</div>
+            )}
+            {price && (
+              <details className="issue-transfer" open={differences().length > 0 || undefined}>
+                <summary>Tekliften aktarılan bilgileri incele veya değiştir</summary>
+                <div className="issue-fields">
+                  {select('insurerId', 'Sigorta şirketi', catalogs.insurers)}
+                  {select('branchId', 'Branş', catalogs.branches)}
+                  {offeredPeriod && periodFields}
+                  {premiumFields}
+                </div>
+              </details>
+            )}
             {(quote || price) && differences().length > 0 && (
               <div className="issue-difference">
                 <p>Seçilen tekliften farklı: {differences().join(', ')}.</p>
@@ -769,6 +943,7 @@ export function WonCreatePolicyForm({
                   name="differenceReason"
                   value={reason}
                   onChange={(e) => {
+                    onEdit?.();
                     setReason(e.target.value);
                     setError('');
                   }}
@@ -868,7 +1043,7 @@ export function WonCreatePolicyForm({
                 setError('');
               }}
             >
-              Geri
+              {step === 1 && price ? 'Teklifi değiştir' : 'Geri'}
             </Button>
           )}
           <Button type="submit" disabled={!!sourcePolicyId && !sourcePolicy}>

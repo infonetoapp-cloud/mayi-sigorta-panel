@@ -3,7 +3,9 @@ import type { AuthenticatedUserContext } from '../auth/identity';
 import { computePayloadHash } from '../mutations/canonical';
 import { buildSafeAuditRecord } from '../mutations/audit';
 import { istanbulToday } from '../../shared/customer-profile';
+import { successorCovered } from './next-cycle-coverage';
 import {
+  beforeCycleDate,
   salesLossCommandSchema,
   salesLossReceiptSchema,
   salesLossResultSchema,
@@ -31,8 +33,16 @@ interface Source {
   branchStatus: string;
   archived: string | null;
   canCreate: number;
+  covered: number;
 }
-async function source(db: D1Database, ctx: Ctx, caseId: string, taskId?: string, write = false) {
+async function source(
+  db: D1Database,
+  ctx: Ctx,
+  caseId: string,
+  taskId?: string,
+  write = false,
+  coverageDate?: string,
+) {
   const m = member(ctx),
     g = salesGate(ctx, write, write ? 'update' : 'read');
   const rows = (
@@ -42,10 +52,17 @@ async function source(db: D1Database, ctx: Ctx, caseId: string, taskId?: string,
           `SELECT s.version caseVersion,s.customer_id customerId,s.branch_id branchId,
  CASE WHEN s.data_classification='HEALTH' OR b.data_classification='HEALTH' THEN 'HEALTH' ELSE 'GENERAL' END classification,
  s.cycle_date cycleDate,s.result,s.active_task_id activeTaskId,t.id taskId,t.version taskVersion,t.status taskStatus,b.status branchStatus,c.archived_at archived,
+ ${coverageDate ? successorCovered('?') : '0'} covered,
  CASE WHEN ${createGate} THEN 1 ELSE 0 END canCreate ${joins}
  WHERE s.agency_id=? AND s.id=? AND ${linked} AND ${g.sql} AND t.id=${taskId ? '?' : 's.active_task_id'} LIMIT 2`,
         )
-        .bind(m.agencyId, caseId, ...g.args, ...(taskId ? [taskId] : [])),
+        .bind(
+          ...(coverageDate ? [coverageDate, coverageDate] : []),
+          m.agencyId,
+          caseId,
+          ...g.args,
+          ...(taskId ? [taskId] : []),
+        ),
     ])
   )[0]!.results;
   if (rows.length !== 1) throw new SalesError('TASK_NOT_ACCESSIBLE', 404);
@@ -230,8 +247,12 @@ export async function closeSalesLost(
       throw new SalesError('FORBIDDEN', 403);
     return { data: saved.saved.result, replayed: true };
   }
-  const { row, g } = await source(db, ctx, caseId, input.expectedTaskId, true),
-    next = input.nextCycle,
+  const next = input.nextCycle,
+    coverageDate =
+      next.mode === 'FOLLOW_UP'
+        ? (next.cycleDate ?? istanbulToday(new Date(next.dueAt)))
+        : undefined,
+    { row, g } = await source(db, ctx, caseId, input.expectedTaskId, true, coverageDate),
     now = new Date().toISOString();
   if (
     row.result !== 'OPEN' ||
@@ -247,10 +268,11 @@ export async function closeSalesLost(
     if (row.branchStatus !== 'ACTIVE') throw new SalesError('PARENT_NOT_ACTIVE');
     if (
       next.dueAt <= now ||
-      (next.cycleDate &&
-        (next.cycleDate < istanbulToday() || (row.cycleDate && next.cycleDate <= row.cycleDate)))
+      !beforeCycleDate(next.dueAt, next.cycleDate) ||
+      (next.cycleDate && row.cycleDate && next.cycleDate <= row.cycleDate)
     )
       throw new SalesError('NEXT_CYCLE_DATE_INVALID', 400);
+    if (row.covered) throw new SalesError('NEXT_CYCLE_ALREADY_COVERED');
   }
   const reason = await db
     .prepare("SELECT code FROM loss_reasons WHERE agency_id=? AND id=? AND status='ACTIVE'")
@@ -457,6 +479,16 @@ export async function closeSalesLost(
         audit.createdAt,
       ),
   );
+  // Keep the coverage guard in the same atomic batch, outside the trigger-heavy UPDATE.
+  if (coverageDate)
+    statements.unshift(
+      db
+        .prepare(
+          `INSERT INTO d1_cas_assertions(id,expected,actual)
+      SELECT ?,0,${successorCovered('?')} FROM sales_cases s WHERE s.agency_id=? AND s.id=?`,
+        )
+        .bind(crypto.randomUUID(), coverageDate, coverageDate, m.agencyId, caseId),
+    );
   try {
     await db.batch(statements);
   } catch (error) {

@@ -152,6 +152,10 @@ it('cancels with evidence, preserves unrelated work and exactly replays without 
   ).toBe(409);
   expect((await write(`/api/policies/${p.id}/cancel`, body)).status).toBe(409);
   const h = await f.request(`/api/policies/${p.id}/cancellations`, 'GET', owner);
+  const detail = await f.request(`/api/policies/${p.id}`, 'GET', owner);
+  expect(await detail.json()).toMatchObject({
+    data: { status: 'CANCELLED', renewalAvailableOn: null },
+  });
   expect(await h.json()).toMatchObject({
     data: [{ reasonCode: 'VEHICLE_SOLD', eventDate: cancellationDate, status: 'CANCELLED' }],
   });

@@ -54,6 +54,7 @@ import {
 } from './service';
 import { IdentityCryptoConfigError, parseIdentityCryptoConfig } from '../security/identity-crypto';
 import type { AppDependencies, Env } from '../index';
+import { customerPresence } from './presence';
 import { createCustomerNote, listCustomerNotes, CustomerNoteError } from './notes';
 import { AuthHttpError, readBoundedJson } from '../auth/routes';
 import { CustomerCoverageError, readCustomerCoverage } from './coverage';
@@ -576,6 +577,33 @@ export function registerCustomerRoutes(
         data: await listCustomerHistory(c.env.DB, auth.context, c.req.param('id'), c.req.query()),
         timestamp: new Date().toISOString(),
       });
+    } catch (error) {
+      return handleError(c, error);
+    }
+  });
+
+  app.post(`${API_PREFIX}/customers/:id/presence`, async (c) => {
+    c.header('Cache-Control', 'private, no-store');
+    const auth = await authenticateAndResolve(c);
+    if (auth.error) return auth.error;
+    const csrfError = await checkCsrf(c, auth.principal.subject);
+    if (csrfError) return csrfError;
+    try {
+      const data = await customerPresence(
+        c.env.DB,
+        auth.context,
+        c.req.param('id'),
+        await readBoundedJson(c.req.raw, 512),
+      );
+      if (!data)
+        return c.json(
+          {
+            success: false,
+            error: { code: 'VALIDATION_ERROR', message: 'Geçersiz görüntüleme bildirimi.' },
+          },
+          400,
+        );
+      return c.json({ success: true, data, timestamp: new Date().toISOString() });
     } catch (error) {
       return handleError(c, error);
     }

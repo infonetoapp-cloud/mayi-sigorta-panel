@@ -112,9 +112,10 @@ function fixture(
   vi.stubGlobal('fetch', fetcher);
   return fetcher;
 }
-function mount(path = '/policies/new?customerId=origin') {
+function mount(path = '/policies/new?customerId=origin', state?: unknown) {
+  const url = new URL(path, 'https://panel.invalid');
   return render(
-    <MemoryRouter initialEntries={[path]}>
+    <MemoryRouter initialEntries={[{ pathname: url.pathname, search: url.search, state }]}>
       <Link to="/policies/b/edit">Diğer poliçe</Link>
       <Routes>
         <Route path="/policies/new" element={<PolicyFormPage />} />
@@ -138,6 +139,63 @@ async function fill() {
     fireEvent.change(screen.getByLabelText(label!), { target: { value } });
 }
 
+it('keeps a custom period until the employee restores annual suggestions', async () => {
+  fixture();
+  mount();
+  const start = await screen.findByLabelText('Başlangıç tarihi');
+  const end = screen.getByLabelText('Bitiş tarihi');
+  fireEvent.change(start, { target: { value: '2028-02-29' } });
+  expect(end).toHaveProperty('value', '2029-02-28');
+  fireEvent.change(end, { target: { value: '2028-09-01' } });
+  fireEvent.change(start, { target: { value: '2028-03-01' } });
+  expect(end).toHaveProperty('value', '2028-09-01');
+  fireEvent.click(screen.getByRole('button', { name: '1 yıl yap' }));
+  expect(end).toHaveProperty('value', '2029-03-01');
+  fireEvent.change(start, { target: { value: '2028-03-10' } });
+  expect(end).toHaveProperty('value', '2029-03-10');
+});
+it('focuses missing information in form order and links the error to the field', async () => {
+  const fetcher = fixture();
+  mount();
+  const insurer = await screen.findByLabelText('Sigorta şirketi');
+  fireEvent.click(screen.getByRole('button', { name: 'Poliçeyi oluştur' }));
+  expect(document.activeElement).toBe(insurer);
+  expect(insurer.getAttribute('aria-invalid')).toBe('true');
+  expect(document.getElementById(insurer.getAttribute('aria-describedby')!)?.textContent).toContain(
+    'sigorta şirketi',
+  );
+  fireEvent.change(insurer, { target: { value: 'i' } });
+  expect(insurer.getAttribute('aria-invalid')).toBe('false');
+  expect(fetcher.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+});
+it.each([
+  ['origin', 'policy', 'other-i', 'other-i'],
+  ['origin', 'policy', 'no-longer-active', ''],
+  ['different', 'policy', 'other-i', 'i'],
+  ['origin', 'offer', 'other-i', 'i'],
+])(
+  'respects the registration insurer only for the intended customer and next step %s %s %s',
+  async (customerId, destination, insurerId, expected) => {
+    fixture((url) => {
+      if (url === '/api/catalogs/selectable')
+        return response({
+          ...catalogs,
+          defaultInsurerId: 'i',
+          insurers: catalogs.insurers.map((insurer) => ({
+            ...insurer,
+            isDefault: insurer.id === 'i',
+          })),
+        });
+    });
+    mount(undefined, { registration: { customerId, destination, insurerId } });
+    const select = await screen.findByLabelText('Sigorta şirketi');
+    expect(select).toHaveProperty('value', expected);
+    expect(Boolean(screen.queryByText(/Müşteri kaydındaki şirket kullanılamıyor/))).toBe(!expected);
+    fireEvent.change(select, { target: { value: 'i' } });
+    expect(select).toHaveProperty('value', 'i');
+    expect(screen.queryByText(/Müşteri kaydındaki şirket kullanılamıyor/)).toBeNull();
+  },
+);
 it('preselects and labels the active agency default on a new policy', async () => {
   fixture((url) => {
     if (url === '/api/catalogs/selectable')
@@ -408,13 +466,13 @@ it.each(['POST', 'PATCH'])(
       }),
     );
     await screen.findByText(
-      'Poliçe kaydedildi. Gelen detay doğrulanamadı. Kaydedilen poliçeyi yeniden okuyun.',
+      'Poliçe kaydedildi. Bilgileri doğrulayamadık. “Kaydı kontrol et” ile tekrar bakın.',
     );
     expect(screen.queryByRole('button', { name: 'Aynı işlemi yeniden dene' })).toBeNull();
     expect(
       (screen.getByLabelText('Poliçe numarası') as HTMLInputElement).matches(':disabled'),
     ).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Kaydedilen poliçeyi yeniden oku' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Kaydı kontrol et' }));
     await screen.findByText('Modern detay');
     expect(fetcher.mock.calls.filter(([, init]) => init?.method === method)).toHaveLength(1);
     expect(reads).toBe(method === 'POST' ? 2 : 3);
@@ -463,7 +521,7 @@ it('requires explicit 409 comparison and sends only originally changed fields at
   });
   fireEvent.click(screen.getByRole('button', { name: 'Değişiklikleri kaydet' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Güncel poliçeyi karşılaştır' }));
-  await screen.findByText(/karşılaştırma kaydı · sürüm 7/);
+  await screen.findByText(/Güncel poliçe · sürüm 7/);
   expect(screen.getByLabelText('Sözleşme özeti').textContent).toContain('€');
   expect((screen.getByLabelText('Poliçe numarası') as HTMLInputElement).value).toBe('MY-DRAFT');
   fireEvent.click(screen.getByRole('button', { name: 'Karşılaştırdım, değişiklikleri kaydet' }));
@@ -562,14 +620,14 @@ it('does not start a new create attempt after a definitive duplicate-contract co
 it('searches a bounded server customer page and requires explicit authorized selection', async () => {
   const fetcher = fixture();
   mount('/policies/new');
-  await screen.findByRole('option', { name: 'Başka Müşteri' });
+  await screen.findByRole('link', { name: /Başka Müşteri/ });
   expect(screen.queryByLabelText('Poliçe numarası')).toBeNull();
   fireEvent.change(screen.getByLabelText('Müşteri ara'), { target: { value: 'Başka' } });
   fireEvent.click(screen.getByRole('button', { name: 'Müşterileri ara' }));
   await waitFor(() =>
     expect(fetcher.mock.calls.some(([url]) => url.includes('limit=20&search=Ba'))).toBe(true),
   );
-  fireEvent.change(screen.getByLabelText('Müşteri'), { target: { value: 'other' } });
+  fireEvent.click(await screen.findByRole('link', { name: /Başka Müşteri/ }));
   await screen.findByLabelText('Poliçe numarası');
   expect(fetcher.mock.calls.some(([url]) => url === '/api/customers/other')).toBe(true);
   expect(fetcher.mock.calls.some(([url]) => url.includes('cursor='))).toBe(false);

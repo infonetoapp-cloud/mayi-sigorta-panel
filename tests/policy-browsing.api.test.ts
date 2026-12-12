@@ -356,6 +356,7 @@ it('preserves archived history independently from cancellation or void status', 
     const detail = await data<PolicyDetailDto>(await f.request(path, 'GET', actor));
     expect(detail.status).toBe('ACTIVE');
     expect(detail.archivedAt).not.toBeNull();
+    expect(detail.renewalAvailableOn).toBeNull();
     expect((await f.request(path + '/amendments', 'GET', actor)).status).toBe(200);
   }
 });

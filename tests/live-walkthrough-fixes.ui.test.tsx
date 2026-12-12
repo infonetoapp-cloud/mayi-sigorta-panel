@@ -8,6 +8,7 @@ import type { RenewalBrowseDetail } from '../src/shared/renewal-browsing';
 import CustomerCreatePage from '../src/app/pages/customers/CustomerCreatePage';
 import PolicyListPage from '../src/app/pages/policies/PolicyListPage';
 import PolicyDetailPage from '../src/app/pages/policies/PolicyDetailPage';
+import { SavedPolicyReceipt } from '../src/app/pages/policies/PolicyNextSteps';
 import RenewalListPage from '../src/app/pages/renewals/RenewalListPage';
 import RenewalDetailPage from '../src/app/pages/renewals/RenewalDetailPage';
 import ClaimsPage from '../src/app/pages/claims/ClaimsPage';
@@ -195,7 +196,8 @@ describe('renewal follow-up and closure', () => {
     );
     mount('/renewals');
     expect(await screen.findByText('Takip planlanmadı')).toBeTruthy();
-    expect(screen.getAllByText('Geciken').length).toBeGreaterThan(0);
+    expect(screen.getByText('Takip gecikti')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Vadesi geçen' })).toBeTruthy();
     expect(screen.getAllByRole('columnheader', { name: 'Sıradaki takip' })).toHaveLength(1);
     expect(screen.queryByText('İletişim bekleniyor')).toBeNull();
   });
@@ -219,6 +221,50 @@ describe('renewal follow-up and closure', () => {
 });
 
 describe('policy detail', () => {
+  it('keeps success but withholds a different customer’s details, retrying only the policy read', async () => {
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce(
+        reply(policyDetailFixture('p1', { customerId: 'c2', policyNumber: 'HIDDEN' })),
+      )
+      .mockResolvedValueOnce(
+        reply(policyDetailFixture('p1', { renewalAvailableOn: '2026-12-02' })),
+      );
+    vi.stubGlobal('fetch', read);
+    render(
+      <MemoryRouter>
+        <SavedPolicyReceipt policyId="p1" customerId="c1" message="Poliçe kaydedildi." />
+      </MemoryRouter>,
+    );
+    const retry = await screen.findByRole('button', { name: 'Poliçe bilgilerini tekrar getir' });
+    expect(screen.getByRole('status').textContent).toContain('Poliçe kaydedildi.');
+    expect(screen.queryByText('HIDDEN')).toBeNull();
+    expect(screen.queryByRole('link')).toBeNull();
+    fireEvent.click(retry);
+    expect((await screen.findByRole('link', { name: 'Müşteri kartı' })).getAttribute('href')).toBe(
+      '/customers/c1?section=policies',
+    );
+    expect(screen.getByText('Yenileme açılışı')).toBeTruthy();
+    expect(read.mock.calls.map(([url, options]) => [url, options.method ?? 'GET'])).toEqual([
+      ['/api/policies/p1', 'GET'],
+      ['/api/policies/p1', 'GET'],
+    ]);
+  });
+  it('does not suggest a renewal window on a cancelled policy', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        reply(policyDetailFixture('p1', { renewalAvailableOn: '2026-12-02', status: 'CANCELLED' })),
+      ),
+    );
+    render(
+      <MemoryRouter>
+        <SavedPolicyReceipt policyId="p1" customerId="c1" />
+      </MemoryRouter>,
+    );
+    await screen.findByRole('link', { name: 'Poliçeyi aç' });
+    expect(screen.queryByText('Yenileme açılışı')).toBeNull();
+  });
   it('links to the policy’s own renewal', async () => {
     vi.stubGlobal(
       'fetch',
@@ -235,6 +281,10 @@ describe('policy detail', () => {
     );
     mount('/policies/p1');
     const link = await screen.findByRole('link', { name: 'Yenilemesi' });
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/renewals?view=ALL&customerId=c1&policyId=p1&limit=1',
+      expect.anything(),
+    );
     expect(link.getAttribute('href')).toBe('/renewals/r1?section=communication');
   });
 });

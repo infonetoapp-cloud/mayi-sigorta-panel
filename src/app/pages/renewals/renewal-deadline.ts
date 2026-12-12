@@ -9,7 +9,7 @@ const deadlineTones = { late: 'danger', near: 'waiting', mid: 'info', later: 'su
 
 export const deadlineViews = [
   { id: 'all', label: 'Tümü', start: undefined, end: undefined, tone: 'neutral' },
-  { id: 'late', label: 'Geciken', start: undefined, end: -1, tone: deadlineTones.late },
+  { id: 'late', label: 'Vadesi geçen', start: undefined, end: -1, tone: deadlineTones.late },
   { id: 'near', label: '0–7 gün', start: 0, end: 7, tone: deadlineTones.near },
   { id: 'mid', label: '8–15 gün', start: 8, end: 15, tone: deadlineTones.mid },
   { id: 'later', label: '16+ gün', start: 16, end: undefined, tone: deadlineTones.later },

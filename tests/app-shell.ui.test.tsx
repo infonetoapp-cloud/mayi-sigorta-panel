@@ -61,6 +61,7 @@ const fetcher = vi.fn(async (path: string) => {
   return reply({});
 });
 beforeEach(() => {
+  memberPermissions = ['customer.read', 'policy.read', 'renewal.read', 'task.read'];
   owner = false;
   state = 'NORMAL';
   window.history.replaceState(null, '', '/');
@@ -304,7 +305,14 @@ it('returns a focused conversation to the same filtered queue row', async () => 
   await waitFor(() => expect(document.activeElement).toBe(returnedRow));
   expect(window.location.pathname + window.location.search).toBe('/renewals?vade=near');
 });
+it('lets a read-only employee browse customers without offering creation', async () => {
+  window.history.replaceState(null, '', '/customers');
+  render(<AuthShell />);
+  await screen.findByRole('heading', { name: 'Müşteriler' });
+  expect(screen.queryByRole('link', { name: 'Yeni Müşteri' })).toBeNull();
+});
 it('navigates the existing customer workflow with browser history and direct-link refresh', async () => {
+  memberPermissions.push('customer.create');
   window.history.replaceState(null, '', '/customers');
   render(<AuthShell />);
   await screen.findByRole('link', { name: 'Yeni Müşteri' });
@@ -348,11 +356,11 @@ it.each([true, false])(
     window.history.replaceState(null, '', '/agency-settings');
     render(<AuthShell />);
     await screen.findByRole('heading', { name: 'Acente Ayarları', level: 1 });
-    const operations = screen.queryByRole('link', { name: 'İşletim Durumu' });
+    const operations = screen.queryByRole('link', { name: 'Sistem Durumu' });
     if (isOwner && operations) {
       expect(operations.getAttribute('href')).toBe('/agency-settings/operations');
       fireEvent.click(operations);
-      await screen.findByRole('heading', { name: 'İşletim Durumu' });
+      await screen.findByRole('heading', { name: 'Sistem Durumu' });
       expect(
         (await screen.findByRole('link', { name: 'Acente Ayarları’na dön' })).getAttribute('href'),
       ).toBe('/agency-settings');
@@ -369,6 +377,7 @@ it.each([true, false])(
   },
 );
 it('has accessible collapse/mobile disclosure, closes on Escape and navigation', async () => {
+  memberPermissions.push('customer.create');
   vi.stubGlobal('matchMedia', () => ({
     matches: true,
     addEventListener: vi.fn(),
@@ -420,6 +429,17 @@ it('keeps logout CSRF protocol and clears the shell', async () => {
   );
   expect(screen.queryByRole('navigation', { name: 'Ana menü' })).toBeNull();
 });
+it('gives a restricted employee a way back from an old claim link without requesting claim data', async () => {
+  owner = false;
+  window.history.replaceState(null, '', '/claims?file=example');
+  render(<AuthShell />);
+  await screen.findByText(/Hasar dosyalarını görmek için/);
+  expect(screen.getByRole('link', { name: 'Yenilemelere dön' }).getAttribute('href')).toBe(
+    '/renewals',
+  );
+  expect(fetcher.mock.calls.some(([path]) => path.startsWith('/api/claims'))).toBe(false);
+});
+
 it('hides menu items the member cannot open', async () => {
   owner = false;
   memberPermissions = ['customer.read', 'renewal.read'];

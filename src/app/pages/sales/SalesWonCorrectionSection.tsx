@@ -35,11 +35,13 @@ async function postSecure(path: string, key: string, body: unknown) {
 
 export function SalesWonCorrectionSection({
   caseId,
+  latestFollowup,
   canOperate,
   onRisk,
   onChanged,
 }: {
   caseId: string;
+  latestFollowup?: string;
   canOperate: () => boolean;
   onRisk: (risk: { dirty: boolean; unresolved: boolean }) => void;
   onChanged: (taskId: string) => void;
@@ -239,6 +241,10 @@ export function SalesWonCorrectionSection({
               event.preventDefault();
               if (!context || refresh || locked || working.current || !canOperate()) return;
               const replacementDueAt = canonicalOccurrence(due);
+              if (latestFollowup && due > latestFollowup) {
+                setError('Takip için vade gününden önce bir tarih seçin.');
+                return;
+              }
               if (!replacementDueAt || replacementDueAt <= new Date().toISOString()) {
                 setError('Yeni takip için ileri bir tarih ve saat seçin.');
                 return;
@@ -267,6 +273,7 @@ export function SalesWonCorrectionSection({
               <input
                 id={id + '-due'}
                 name="replacementDueAt"
+                max={latestFollowup}
                 type="datetime-local"
                 required
                 value={due}

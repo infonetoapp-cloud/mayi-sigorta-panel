@@ -1081,11 +1081,22 @@
   .customer-list-page .customer-table tbody [data-label='Durum']:has(.customer-row-active) {
     display: none;
   }
-  .customer-list-page
-    .customer-table
-    tbody
-    :is([data-label='Referans kişi'], [data-label='İletişim']) {
+  .customer-list-page .customer-table tbody [data-label='Referans kişi'],
+  .customer-list-page .customer-table tbody .customer-row-contact:not(:has(a[href^='tel:'])) {
     display: none;
+  }
+  .customer-list-page .customer-table tbody :is(.customer-row-contact, .customer-row-expiry) {
+    padding-inline-start: 2.5rem;
+  }
+  .customer-list-page .customer-row-contact a {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: 44px;
+  }
+  .customer-list-page .customer-table tbody .customer-row-expiry::before {
+    content: attr(data-label) ' ';
+    color: var(--muted-foreground);
+    font-size: 0.875rem;
   }
   .customer-info-grid {
     grid-template-columns: minmax(0, 1fr);

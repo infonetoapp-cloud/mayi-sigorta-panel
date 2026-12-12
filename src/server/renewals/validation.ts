@@ -26,7 +26,13 @@ export const closeRenewalLostSchema = z
 export type CloseRenewalLostInput = z.infer<typeof closeRenewalLostSchema>;
 
 const renewalWonPolicyResultSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('CREATE_POLICY'), policy: z.unknown() }).strict(),
+  z.strictObject({
+    kind: z.literal('CREATE_POLICY'),
+    policy: z.unknown(),
+    sourceVehicle: z
+      .strictObject({ vehicleId: membershipOrEntityId, vehicleVersion: version })
+      .optional(),
+  }),
   z
     .object({
       kind: z.literal('LINK_POLICY'),

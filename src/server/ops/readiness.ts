@@ -10,7 +10,22 @@ import { readPublishedBackupObservation } from '../backup-monitor/status-reader'
 import { RENEWAL_GENERATION_TOUR_RESERVE } from '../renewals/generation';
 import { readWriteBudget } from '../write-budget';
 
-const expectedMigrations = journal.entries.map(({ tag }) => `${tag}.sql`);
+// D1 applied both 0042 files, while Drizzle recorded only shared_customer_visibility.
+// Existing D1 and a new installation differ solely in the order of this pair.
+const expectedMigrations = journal.entries.flatMap(({ tag }) =>
+  tag === '0042_shared_customer_visibility'
+    ? [tag + '.sql', '0042_renewal_internal_note.sql']
+    : [tag + '.sql'],
+);
+const freshMigrations = [...expectedMigrations].sort();
+function matchesHistory(rows: { name: string }[]) {
+  return (
+    rows.length === expectedMigrations.length &&
+    [expectedMigrations, freshMigrations].some((history) =>
+      rows.every((row, index) => row.name === history[index]),
+    )
+  );
+}
 export const OPS_READINESS_PATH = '/api/ops/readiness';
 
 async function readDocumentWork(db: D1Database, agencyId: string) {
@@ -147,8 +162,7 @@ export function registerOpsReadiness(app: Hono<{ Bindings: Env }>, deps: AppDepe
     const schema =
       schemaRead.status === 'rejected'
         ? 'UNKNOWN'
-        : schemaRead.value.results.length === expectedMigrations.length &&
-            schemaRead.value.results.every((row, index) => row.name === expectedMigrations[index])
+        : matchesHistory(schemaRead.value.results)
           ? 'OK'
           : 'MISMATCH';
     const renewals =

@@ -550,6 +550,116 @@
   border-radius: 10px;
   background: #fff;
 }
+.vehicle-previous {
+  display: block;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  font-weight: 400;
+  line-height: 1.5;
+}
+.vehicle-replace-confirm {
+  display: flex;
+  gap: 0.65rem;
+  align-items: center;
+  line-height: 1.5;
+  font-weight: 600;
+}
+.vehicle-replace-confirm input {
+  flex-shrink: 0;
+}
+.vehicle-review-help {
+  margin-block: 0.85rem;
+  padding: 0.8rem 1rem;
+  background: var(--selected-surface);
+  border-inline-start: 0.22rem solid var(--primary);
+  border-radius: 0.5rem;
+  color: var(--foreground);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.vehicle-review-help p {
+  margin: 0.2rem 0 0;
+}
+.app-shell .vehicle-review-link,
+.vehicle-tools a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 2.75rem;
+  gap: 0.35rem;
+  line-height: 1.4;
+  font-weight: 600;
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.vehicle-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+.policy-vehicle-review {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.policy-vehicle-review :is(fieldset, form, label) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.policy-vehicle-review .vehicle-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.75rem;
+  margin: 0.5rem 0 1rem;
+}
+.policy-vehicle-review .vehicle-summary dd {
+  margin: 0;
+  font-weight: 600;
+}
+.policy-vehicle-review .vehicle-summary dt {
+  color: var(--muted-foreground);
+  font-size: 0.85rem;
+}
+.policy-vehicle-review h3 {
+  font-size: 1rem;
+  margin: 0.6rem 0;
+}
+.policy-vehicle-review input[type='checkbox'] {
+  inline-size: 1.15rem;
+  min-block-size: 1.15rem;
+  vertical-align: middle;
+}
+@media (max-width: 480px) {
+  .policy-vehicle-review.customer-insurer-numbers,
+  .policy-vehicle-review fieldset {
+    padding: 0.75rem;
+  }
+  .policy-vehicle-review .vehicle-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .policy-vehicle-review .customer-form-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.issue-policy-form .issue-vehicle {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.75rem 1rem;
+  background: var(--surface-subtle);
+  border-inline-start: 0.25rem solid var(--primary);
+  border-radius: var(--radius);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.issue-vehicle strong {
+  color: var(--selected-text);
+  font-size: 1.125rem;
+}
+
 .issue-policy-form .issue-progress {
   display: flex;
   flex-wrap: wrap;

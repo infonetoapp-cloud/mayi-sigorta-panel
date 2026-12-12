@@ -81,6 +81,11 @@ export type RenewalTaskRow = {
   renewal_closed_at: string | null;
   renewal_closed_by_membership_id: string | null;
   policy_id: string;
+  source_policy_version?: number;
+  source_branch_id?: string;
+  source_vehicle_id?: string | null;
+  source_vehicle_version?: number | null;
+  current_vehicle_version?: number | null;
   policy_status: string;
   policy_archived_at: string | null;
   policy_assignee_membership_id: string | null;
@@ -225,6 +230,9 @@ export async function loadRenewalTask(
         r.assignee_membership_id AS renewal_assignee_membership_id,r.closed_at AS renewal_closed_at,
         r.closed_by_membership_id AS renewal_closed_by_membership_id,
         p.id AS policy_id,p.status AS policy_status,p.archived_at AS policy_archived_at,
+        p.version AS source_policy_version,p.branch_id AS source_branch_id,
+        sv.vehicle_id AS source_vehicle_id,sv.vehicle_version AS source_vehicle_version,
+        cv.version AS current_vehicle_version,
         p.assignee_membership_id AS policy_assignee_membership_id,
         b.data_classification AS branch_data_classification,
         c.id AS customer_id,c.archived_at AS customer_archived_at,
@@ -238,6 +246,8 @@ export async function loadRenewalTask(
      JOIN customers c ON c.agency_id=p.agency_id AND c.id=p.customer_id
      JOIN tasks t ON t.agency_id=r.agency_id AND t.renewal_id=r.id
        AND t.customer_id=c.id AND t.kind='RENEWAL_FOLLOWUP'
+     LEFT JOIN policy_vehicle_snapshots sv ON sv.agency_id=p.agency_id AND sv.policy_id=p.id AND sv.customer_id=p.customer_id
+     LEFT JOIN customer_vehicles cv ON cv.agency_id=sv.agency_id AND cv.customer_id=sv.customer_id AND cv.id=sv.vehicle_id AND cv.status='ACTIVE'
      WHERE r.agency_id=? AND r.id=? ${taskPredicate}
      ${order}
      LIMIT 1`,
@@ -3350,6 +3360,16 @@ export async function closeRenewalWon(
     if (policyCreateData.customerId !== row.customer_id || policyCreateData.status !== 'ACTIVE') {
       throw new RenewalCommandError('WON_POLICY_TARGET_INVALID', 409);
     }
+    const source = input.result.sourceVehicle;
+    if (
+      (source?.vehicleId ?? null) !== row.source_vehicle_id ||
+      (source &&
+        (source.vehicleVersion !== row.source_vehicle_version ||
+          source.vehicleVersion !== row.current_vehicle_version ||
+          policyCreateData.branchId !== row.source_branch_id))
+    ) {
+      throw new RenewalCommandError('RENEWAL_VEHICLE_CHANGED', 409);
+    }
     insurerId =
       policyCreateData.insurerId ??
       (
@@ -3461,6 +3481,18 @@ export async function closeRenewalWon(
     const authorizedTargets = await authorizeWonPolicyTargets(db, context, active.agencyId, [
       target,
     ]);
+    if (target.id === row.policy_id)
+      throw new RenewalCommandError('WON_POLICY_TARGET_INVALID', 409);
+    if (row.source_vehicle_id) {
+      const vehicle = await db
+        .prepare(
+          'SELECT vehicle_id FROM policy_vehicle_snapshots WHERE agency_id=? AND customer_id=? AND policy_id=?',
+        )
+        .bind(active.agencyId, row.customer_id, target.id)
+        .first<string>('vehicle_id');
+      if (vehicle !== row.source_vehicle_id || target.branch_id !== row.source_branch_id)
+        throw new RenewalCommandError('RENEWAL_VEHICLE_MISMATCH', 409);
+    }
     const total = await db
       .prepare(
         `SELECT COALESCE(sum(allocated_new_premium_minor),0) AS allocated
@@ -3662,6 +3694,24 @@ export async function closeRenewalWon(
       actorAuthorityAssertion(db, context, active, row, scopes, CLOSE_WON_ACTION),
       ...(acceptedPrice ? [acceptedPrice.assertion] : []),
     ];
+    // A concurrent vehicle assignment updates the source policy version, not the renewal.
+    if (input.result.kind !== 'EXISTING_LINKS') {
+      statements.push(
+        db
+          .prepare(
+            `INSERT INTO d1_cas_assertions(id,expected,actual,failure_code)
+        SELECT ?,1,count(*),'OPTIMISTIC_CONCURRENCY_CONFLICT' FROM policies
+        WHERE agency_id=? AND id=? AND customer_id=? AND version=?`,
+          )
+          .bind(
+            crypto.randomUUID(),
+            active.agencyId,
+            row.policy_id,
+            row.customer_id,
+            row.source_policy_version,
+          ),
+      );
+    }
     if (policyCreateData && insurerId && assigneeId && policyClassification) {
       statements.push(
         wonPolicyCreateAuthorityAssertion(db, context, active, {
@@ -3720,6 +3770,33 @@ export async function closeRenewalWon(
           ),
         casAssertion(db, 'OPTIMISTIC_CONCURRENCY_CONFLICT'),
       );
+      if (row.source_vehicle_id) {
+        // Snapshot only the reviewed, still-active vehicle, inside the same atomic batch.
+        statements.push(
+          db
+            .prepare(
+              `INSERT INTO policy_vehicle_snapshots
+          (policy_id,agency_id,customer_id,vehicle_id,vehicle_version,details_json,created_at,updated_at)
+          SELECT ?,v.agency_id,v.customer_id,v.id,v.version,v.details_json,?,?
+          FROM customer_vehicles v JOIN policy_vehicle_snapshots s ON s.agency_id=v.agency_id
+            AND s.customer_id=v.customer_id AND s.vehicle_id=v.id AND s.vehicle_version=v.version
+          JOIN insurance_branches b ON b.agency_id=v.agency_id AND b.id=? AND b.supports_vehicle_details=1
+          WHERE v.agency_id=? AND v.customer_id=? AND s.policy_id=? AND v.id=? AND v.version=? AND v.status='ACTIVE'`,
+            )
+            .bind(
+              createdPolicyId,
+              closedAt,
+              closedAt,
+              policyCreateData.branchId,
+              active.agencyId,
+              row.customer_id,
+              row.policy_id,
+              row.source_vehicle_id,
+              row.source_vehicle_version,
+            ),
+          casAssertion(db, 'OPTIMISTIC_CONCURRENCY_CONFLICT'),
+        );
+      }
     }
     for (const target of targets) {
       statements.push(

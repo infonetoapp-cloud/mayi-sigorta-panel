@@ -197,7 +197,7 @@ export async function quoteSentWalkthrough(page, index, mark, demo, evidence) {
         }
         if (width === 768) {
           await page
-            .getByRole('button', { name: 'Yalnız gönderildi kanıtını yeniden oku', exact: true })
+            .getByRole('button', { name: 'Gönderim kaydını kontrol et', exact: true })
             .waitFor();
           assert.equal(await success(page).count(), 0);
           assert.equal(attempts.length, 1);
@@ -212,7 +212,7 @@ export async function quoteSentWalkthrough(page, index, mark, demo, evidence) {
             alterCurrent = true;
           }
           await page
-            .getByRole('button', { name: 'Yalnız gönderildi kanıtını yeniden oku', exact: true })
+            .getByRole('button', { name: 'Gönderim kaydını kontrol et', exact: true })
             .click();
         }
         if (width === 360) {
@@ -222,7 +222,7 @@ export async function quoteSentWalkthrough(page, index, mark, demo, evidence) {
               exact: true,
             })
             .click();
-          await page.getByText(/Seçili sürüm artık güncel\/gönderilebilir değil/).waitFor();
+          await page.getByText(/Seçili teklif veya işlem yetkiniz değişti/).waitFor();
           assert.equal(
             await page
               .getByRole('button', { name: 'Gönderildi kaydını onayla', exact: true })

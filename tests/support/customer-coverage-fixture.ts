@@ -4,8 +4,9 @@ import { createOnboardingTemplateGrants } from '../../src/shared/permissions';
 import type { PolicyLifecycleContext } from '../../src/shared/policy-cancellation';
 export async function customerCoverageFixture(
   configureRoutes?: Parameters<typeof localAuthFixture>[1],
+  runtime?: Parameters<typeof localAuthFixture>[0],
 ) {
-  const f = await localAuthFixture(undefined, configureRoutes);
+  const f = await localAuthFixture(runtime, configureRoutes);
   await f.seed('coverage-owner', 'OWNER');
   const owner = (await f.session('coverage-owner')).cookie;
   await f.seed('coverage-a');

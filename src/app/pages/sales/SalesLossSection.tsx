@@ -2,12 +2,18 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { z } from 'zod';
 import {
+  beforeCycleDate,
   salesLossCommandSchema,
   salesLossContextSchema,
   salesLossResultSchema,
   type SalesLossResult,
 } from '../../../shared/sales-loss';
 import { validBirthDate } from '../../../shared/customer-profile';
+import {
+  estimateNextRenewalDate,
+  suggestRenewalReminder,
+} from '../today-work/renewal-cycle-context';
+import { shiftDeadlineDay } from '../renewals/renewal-deadline';
 import type { ApiResponse } from '../../../shared/types';
 import { Button } from '../../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
@@ -71,6 +77,10 @@ export function SalesLossSection({
     trigger = useRef<HTMLButtonElement>(null),
     heading = useRef<HTMLHeadingElement>(null);
   const locked = busy || !!pending;
+  const estimate = context?.cycleDate ? estimateNextRenewalDate(context.cycleDate) : '';
+  const deadline = cycle || (known ? '' : estimate);
+  const latest = validBirthDate(deadline) ? shiftDeadlineDay(deadline, -1) : '';
+  const dateError = 'Takip için vade gününden önce bir tarih seçin.';
   function closeEditor() {
     if (locked) return;
     setEditing(false);
@@ -105,6 +115,9 @@ export function SalesLossSection({
       if (c.caseId !== caseId) throw Error('Çalışma bilgisi eşleşmedi.');
       if (live.current) {
         setContext(c);
+        if (!context && c.cycleDate && c.canCreateFollowup) {
+          setDue(suggestRenewalReminder(estimateNextRenewalDate(c.cycleDate), c.renewalWindowDays));
+        }
         setEditing(true);
         setConflict(false);
         setDenied(false);
@@ -151,6 +164,11 @@ export function SalesLossSection({
               setPending(null);
               setConflict(true);
             }
+          }
+          if (!data.success && data.error.code === 'NEXT_CYCLE_ALREADY_COVERED') {
+            throw Error(
+              'Bu dönemi kapsayan bir poliçe var. Müşterinin poliçelerini kontrol edin. Yeni takip açılmadı.',
+            );
           }
           throw Error(!data.success ? data.error.message : 'Kayıt doğrulanamadı.');
         }
@@ -215,6 +233,20 @@ export function SalesLossSection({
       setError('Yeni takip için yetki ve gelecekte bir takip zamanı gerekiyor.');
       return;
     }
+    if (mode === 'FOLLOW_UP') {
+      if (known && !cycle) {
+        setError('Müşterinin poliçe bitiş tarihini girin.');
+        return;
+      }
+      if (deadline && context.cycleDate && deadline <= context.cycleDate) {
+        setError('Sonraki dönem için mevcut vadeden daha ileri bir tarih seçin.');
+        return;
+      }
+      if (when && !beforeCycleDate(when, deadline)) {
+        setError(dateError);
+        return;
+      }
+    }
     const parsed = salesLossCommandSchema.safeParse({
       expectedCaseVersion: context.caseVersion,
       expectedTaskId: context.taskId,
@@ -225,7 +257,7 @@ export function SalesLossSection({
         mode === 'FOLLOW_UP'
           ? {
               mode,
-              cycleDate: cycle || null,
+              cycleDate: deadline || null,
               dateBasis: known ? 'KNOWN_END_DATE' : 'MANUAL',
               dueAt: when,
             }
@@ -242,13 +274,16 @@ export function SalesLossSection({
     void send(a);
   }
   function suggest() {
-    if (!context || !validBirthDate(cycle)) {
+    if (!context || !validBirthDate(deadline)) {
       setError('Önce geçerli bir sonraki dönem tarihi girin.');
       return;
     }
-    const date = new Date(cycle + 'T12:00:00Z');
-    date.setUTCDate(date.getUTCDate() - context.renewalWindowDays);
-    setDue(date.toISOString().slice(0, 10) + 'T09:00');
+    const suggested = suggestRenewalReminder(deadline, context.renewalWindowDays);
+    if (!suggested) {
+      setError('Takip için zaman kalmadı. Sonraki dönem tarihini kontrol edin.');
+      return;
+    }
+    setDue(suggested);
     setConfirmed(false);
     setError('');
   }
@@ -394,8 +429,29 @@ export function SalesLossSection({
                           name="cycleDate"
                           type="date"
                           value={cycle}
-                          onChange={(e) => setCycle(e.target.value)}
+                          required={known}
+                          onChange={(e) => {
+                            const value = e.target.value;
+                            setCycle(value);
+                            if (
+                              !due ||
+                              due === suggestRenewalReminder(deadline, context.renewalWindowDays)
+                            ) {
+                              setDue(
+                                suggestRenewalReminder(
+                                  value || estimate,
+                                  context.renewalWindowDays,
+                                ),
+                              );
+                            }
+                          }}
                         />
+                        {!cycle && !known && estimate && (
+                          <p>
+                            Tahmini vade {estimate.split('-').reverse().join('.')}. Önceki vadeyi
+                            esas aldık.
+                          </p>
+                        )}
                         <div className="sales-loss-choice">
                           <input
                             id={`${id}-known`}
@@ -419,13 +475,22 @@ export function SalesLossSection({
                           name="dueAt"
                           type="datetime-local"
                           required
+                          max={latest ? latest + 'T23:59' : undefined}
+                          aria-invalid={error === dateError || undefined}
+                          onInvalid={(e) => {
+                            if (e.currentTarget.validity.rangeOverflow) setError(dateError);
+                          }}
                           value={due}
                           onChange={(e) => setDue(e.target.value)}
-                          aria-describedby={`${id}-help`}
+                          aria-describedby={
+                            error === dateError ? `${id}-help ${id}-error` : `${id}-help`
+                          }
                         />
                         <p id={`${id}-help`}>
-                          Yeni takip sizin iş listenize eklenir. Eski fiyatlar geçmişte kalır; yeni
-                          döneme kopyalanmaz.
+                          {latest && (
+                            <>En geç {latest.split('-').reverse().join('.')} günü arayın. </>
+                          )}
+                          Yeni takip size atanır. Eski fiyatlar geçmişte kalır.
                         </p>
                       </>
                     ) : (
@@ -492,7 +557,13 @@ export function SalesLossSection({
           </>
         ) : null}
         {error && (
-          <p ref={errorRef} tabIndex={-1} role="alert" className="customer-error">
+          <p
+            id={`${id}-error`}
+            ref={errorRef}
+            tabIndex={-1}
+            role="alert"
+            className="customer-error"
+          >
             {error}
           </p>
         )}

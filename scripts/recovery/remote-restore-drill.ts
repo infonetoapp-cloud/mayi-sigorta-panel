@@ -32,6 +32,7 @@ const childEnv = (() => {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     WRANGLER_SEND_METRICS: 'false',
+    WRANGLER_WRITE_LOGS: 'false',
     CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: 'false',
   };
   // R2 okuma token'ı Wrangler'a geçmez; D1 işlemleri operatörün kendi Wrangler oturumuyla yapılır.
@@ -39,27 +40,34 @@ const childEnv = (() => {
   return env;
 })();
 
-/** Wrangler çıktısı veri parçası içerebilir: SQL değer literalleri (tek tırnak) ve URL'ler maskelenir. */
-function redact(text: string) {
-  return text
-    .replace(/https?:\/\/\S+/gu, '[URL]')
-    .replace(/'(?:[^']|'')*'/gu, "'?'")
-    .replace(/\s+/gu, ' ')
-    .slice(-400);
-}
-
+// SQL değerlerini işletim sisteminin işlem listesine veya hata günlüklerine taşımayın.
+// Wrangler'ın dağıtım girişine son --command değerini yalnızca alt süreç içinde ekleyin.
+const commandReader =
+  'data:text/javascript,' +
+  encodeURIComponent(
+    'import {readFileSync} from "node:fs";process.argv.push(readFileSync(0,"utf8"));',
+  );
 function wrangler(argv: string[], timeout = 120_000): string {
-  const child = spawnSync(process.execPath, [cli, ...argv], {
+  const command = argv.at(-2) === '--command' ? argv.at(-1) : undefined;
+  const params =
+    command === undefined
+      ? [cli, ...argv]
+      : [
+          '--no-warnings',
+          '--import',
+          commandReader,
+          resolve('node_modules/wrangler/wrangler-dist/cli.js'),
+          ...argv.slice(0, -1),
+        ];
+  const child = spawnSync(process.execPath, params, {
+    input: command,
     env: childEnv,
     encoding: 'utf8',
     timeout,
     maxBuffer: 64 * 1024 * 1024,
   });
   if (child.error) fail('WRANGLER_SPAWN_FAILED');
-  if (child.status !== 0) {
-    reportError(JSON.stringify({ wranglerFailure: redact(`${child.stdout}\n${child.stderr}`) }));
-    fail('WRANGLER_OPERATION_FAILED');
-  }
+  if (child.status !== 0) fail('WRANGLER_OPERATION_FAILED');
   return child.stdout;
 }
 
@@ -205,17 +213,30 @@ async function main() {
     t = performance.now();
     const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/gu, '');
     const name = `mayi-b1-drill-${stamp}-${randomUUID().slice(0, 6)}`;
-    if (inventory().some((db) => db.name === name)) fail('DRILL_NAME_TAKEN');
+    const before = inventory();
+    if (
+      !before.some(
+        (db) =>
+          db.uuid === BACKUP_SOURCE.databaseId &&
+          db.name === BACKUP_SOURCE.databaseName &&
+          db.jurisdiction === 'eu',
+      )
+    )
+      fail('DRILL_ACCOUNT_MISMATCH');
+    if (before.some((db) => db.name === name)) fail('DRILL_NAME_TAKEN');
     wrangler(['d1', 'create', name, '--jurisdiction', 'eu']);
     const created = inventory().filter((db) => db.name === name);
     if (created.length !== 1) fail('DRILL_TARGET_NOT_FOUND');
-    target = { name, uuid: created[0]!.uuid };
+    const candidate = created[0]!;
     if (
-      target.uuid === BACKUP_SOURCE.databaseId ||
-      target.name === BACKUP_SOURCE.databaseName ||
-      !/^[a-f0-9-]{36}$/u.test(target.uuid)
+      candidate.uuid === BACKUP_SOURCE.databaseId ||
+      candidate.name === BACKUP_SOURCE.databaseName ||
+      before.some((db) => db.uuid === candidate.uuid) ||
+      !/^[a-f0-9-]{36}$/u.test(candidate.uuid)
     )
       fail('PRODUCTION_TARGET_FORBIDDEN');
+    target = { name, uuid: candidate.uuid };
+    if (candidate.jurisdiction !== 'eu') fail('DRILL_JURISDICTION_INVALID');
     timings.createMs = ms(t);
     receipt.targetJurisdiction = created[0]!.jurisdiction ?? null;
     const config = join(workDir, 'drill.json');
@@ -378,7 +399,10 @@ async function main() {
     if (target) {
       const cleanupStarted = performance.now();
       try {
-        wrangler(['d1', 'delete', target.name, '--skip-confirmation']);
+        const { name, uuid } = target;
+        const current = inventory().filter((db) => db.name === name);
+        if (current.length === 1 && current[0]!.uuid === uuid)
+          wrangler(['d1', 'delete', name, '--skip-confirmation']);
       } catch {
         // Aşağıdaki envanter okuması sonucu belirler.
       }

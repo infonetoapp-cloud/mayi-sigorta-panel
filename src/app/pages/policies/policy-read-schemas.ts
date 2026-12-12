@@ -1,3 +1,4 @@
+import { vehicleIssues } from '../../../shared/vehicle-review';
 import { z } from 'zod';
 import { readCustomerResource } from '../customers/customer-resource';
 
@@ -19,6 +20,7 @@ const row = z.object({
     .object({
       customerDisplayName: nullableText.optional(),
       plate: nullableText.optional(),
+      vehicleIssue: z.enum(vehicleIssues).optional(),
       branchName: id,
       productName: id,
       insurerName: id,
@@ -31,6 +33,8 @@ export const policyListReadSchema = z
   .refine((page) => page.hasMore === (page.nextCursor !== null));
 
 const detail = row.extend({
+  vehicleIssue: z.enum(vehicleIssues).optional(),
+  renewalAvailableOn: z.iso.date().nullable().optional(),
   agencyId: id,
   insurerId: id,
   productId: id,
@@ -91,7 +95,13 @@ export function readPolicyDetail(id: string, signal?: AbortSignal) {
   );
 }
 
-const formCustomer = z.object({ id, displayName: id, archivedAt: nullableText });
+const formCustomer = z.object({
+  id,
+  displayName: id,
+  archivedAt: nullableText,
+  phone: nullableText.optional(),
+  type: z.enum(['INDIVIDUAL', 'COMPANY']).optional(),
+});
 export function policyFormCustomerFor(customerId: string) {
   return formCustomer.refine((customer) => customer.id === customerId);
 }

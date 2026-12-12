@@ -28,8 +28,9 @@ function executeSql(sql: string) {
   ]);
 }
 
-function expectSqlSuccess(sql: string): void {
-  const result = executeSql(sql);
+// Submit related setup statements in one local D1 invocation. Keep assertions and failures separate.
+function expectSqlSuccess(...statements: string[]): void {
+  const result = executeSql(statements.join(';\n'));
   expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
 }
 
@@ -56,19 +57,19 @@ function queryRows<T extends Record<string, unknown>>(sql: string): T[] {
   return payload.flatMap((entry) => entry.results);
 }
 
-function insertProvisioningAgency(id: string): void {
-  expectSqlSuccess(`INSERT INTO agencies (id, status) VALUES ('${id}', 'PROVISIONING')`);
+function insertProvisioningAgency(id: string): string {
+  return `INSERT INTO agencies (id, status) VALUES ('${id}', 'PROVISIONING')`;
 }
 
-function insertUser(id: string, status: 'ACTIVE' | 'INACTIVE' = 'ACTIVE'): void {
-  expectSqlSuccess(`INSERT INTO users (id, status) VALUES ('${id}', '${status}')`);
+function insertUser(id: string, status: 'ACTIVE' | 'INACTIVE' = 'ACTIVE'): string {
+  return `INSERT INTO users (id, status) VALUES ('${id}', '${status}')`;
 }
 
-function insertIdentity(id: string, userId: string, subject = id): void {
-  expectSqlSuccess(`
+function insertIdentity(id: string, userId: string, subject = id): string {
+  return `
     INSERT INTO auth_identities (id, user_id, issuer, subject, verified_email)
     VALUES ('${id}', '${userId}', 'https://synthetic.cloudflareaccess.com', '${subject}', '${id}@example.test')
-  `);
+  `;
 }
 
 function insertMembership(
@@ -77,52 +78,56 @@ function insertMembership(
   userId: string,
   type: 'OWNER' | 'MEMBER',
   status: 'INVITED' | 'ACTIVE' = 'ACTIVE',
-): void {
+): string {
   const activatedColumn = status === 'ACTIVE' ? ', activated_at' : '';
   const activatedValue = status === 'ACTIVE' ? ", '2026-09-17T00:00:00.000Z'" : '';
-  expectSqlSuccess(`
+  return `
     INSERT INTO agency_memberships (
       id, agency_id, user_id, type, status, invitation_email, invitation_expires_at${activatedColumn}
     ) VALUES (
       '${id}', '${agencyId}', '${userId}', '${type}', '${status}', '${id}@example.test',
       '2099-01-01T00:00:00.000Z'${activatedValue}
     )
-  `);
+  `;
 }
 
 function bootstrapActiveAgency(prefix: string): void {
-  insertProvisioningAgency(`${prefix}-agency`);
-  insertUser(`${prefix}-user`, 'INACTIVE');
-  insertMembership(
-    `${prefix}-membership`,
-    `${prefix}-agency`,
-    `${prefix}-user`,
-    'OWNER',
-    'INVITED',
-  );
-  insertIdentity(`${prefix}-identity`, `${prefix}-user`);
-  expectSqlSuccess(`
+  expectSqlSuccess(
+    insertProvisioningAgency(`${prefix}-agency`),
+    insertUser(`${prefix}-user`, 'INACTIVE'),
+    insertMembership(
+      `${prefix}-membership`,
+      `${prefix}-agency`,
+      `${prefix}-user`,
+      'OWNER',
+      'INVITED',
+    ),
+    insertIdentity(`${prefix}-identity`, `${prefix}-user`),
+    `
     UPDATE users SET status = 'ACTIVE', version = version + 1
     WHERE id = '${prefix}-user' AND version = 1
-  `);
-  expectSqlSuccess(`
+  `,
+    `
     UPDATE agency_memberships
     SET status = 'ACTIVE', activated_at = '2026-09-17T00:00:00.000Z',
         version = version + 1, permission_version = permission_version + 1
     WHERE id = '${prefix}-membership' AND version = 1
-  `);
-  expectSqlSuccess(`
+  `,
+    `
     UPDATE agencies
     SET status = 'ACTIVE', bootstrap_completed_at = '2026-09-17T00:00:00.000Z',
         activated_at = '2026-09-17T00:00:00.000Z', version = version + 1
     WHERE id = '${prefix}-agency' AND version = 1
-  `);
+  `,
+  );
 }
 
 function addActiveOwner(prefix: string, agencyId: string): void {
-  insertUser(`${prefix}-user`);
-  insertIdentity(`${prefix}-identity`, `${prefix}-user`);
-  insertMembership(`${prefix}-membership`, agencyId, `${prefix}-user`, 'OWNER', 'ACTIVE');
+  expectSqlSuccess(
+    insertUser(`${prefix}-user`),
+    insertIdentity(`${prefix}-identity`, `${prefix}-user`),
+    insertMembership(`${prefix}-membership`, agencyId, `${prefix}-user`, 'OWNER', 'ACTIVE'),
+  );
 }
 
 describe('M1-T03 gerçek yerel D1 identity/agency sözleşmesi', () => {
@@ -162,9 +167,11 @@ describe('M1-T03 gerçek yerel D1 identity/agency sözleşmesi', () => {
   });
 
   it('issuer ve subject çifti tekrar edemez', () => {
-    insertUser('identity-u1');
-    insertUser('identity-u2');
-    insertIdentity('identity-i1', 'identity-u1', 'same-subject');
+    expectSqlSuccess(
+      insertUser('identity-u1'),
+      insertUser('identity-u2'),
+      insertIdentity('identity-i1', 'identity-u1', 'same-subject'),
+    );
     expectSqlFailure(
       `INSERT INTO auth_identities (id, user_id, issuer, subject, verified_email)
        VALUES ('identity-i2', 'identity-u2', 'https://synthetic.cloudflareaccess.com',
@@ -194,7 +201,7 @@ describe('M1-T03 gerçek yerel D1 identity/agency sözleşmesi', () => {
 
   it('geçersiz membership type metni DB CHECK tarafından reddedilir', () => {
     bootstrapActiveAgency('bad-type-base');
-    insertUser('bad-type-user');
+    expectSqlSuccess(insertUser('bad-type-user'));
     expectSqlFailure(
       `INSERT INTO agency_memberships
        (id, agency_id, user_id, type, status, invitation_email, invitation_expires_at, activated_at)
@@ -207,7 +214,7 @@ describe('M1-T03 gerçek yerel D1 identity/agency sözleşmesi', () => {
 
   it('geçersiz membership status metni DB CHECK tarafından reddedilir', () => {
     bootstrapActiveAgency('bad-status-base');
-    insertUser('bad-status-user');
+    expectSqlSuccess(insertUser('bad-status-user'));
     expectSqlFailure(
       `INSERT INTO agency_memberships
        (id, agency_id, user_id, type, status, invitation_email, invitation_expires_at)
@@ -227,10 +234,18 @@ describe('M1-T03 gerçek yerel D1 identity/agency sözleşmesi', () => {
   });
 
   it('version ve permission_version başlangıç değerleri 1 olur', () => {
-    insertProvisioningAgency('defaults-agency');
-    insertUser('defaults-user', 'INACTIVE');
-    insertMembership('defaults-membership', 'defaults-agency', 'defaults-user', 'OWNER', 'INVITED');
-    insertIdentity('defaults-identity', 'defaults-user');
+    expectSqlSuccess(
+      insertProvisioningAgency('defaults-agency'),
+      insertUser('defaults-user', 'INACTIVE'),
+      insertMembership(
+        'defaults-membership',
+        'defaults-agency',
+        'defaults-user',
+        'OWNER',
+        'INVITED',
+      ),
+      insertIdentity('defaults-identity', 'defaults-user'),
+    );
     expect(
       queryRows<{
         agency_version: number;
@@ -266,15 +281,17 @@ describe('M1-T03 gerçek yerel D1 identity/agency sözleşmesi', () => {
        '2026-09-17T00:00:00.000Z')`,
       'ACTIVE_AGENCY_REQUIRES_EFFECTIVE_OWNER',
     );
-    insertProvisioningAgency('bootstrap-guard-agency');
-    insertUser('bootstrap-guard-user-1', 'INACTIVE');
-    insertUser('bootstrap-guard-user-2', 'INACTIVE');
-    insertMembership(
-      'bootstrap-guard-membership-1',
-      'bootstrap-guard-agency',
-      'bootstrap-guard-user-1',
-      'OWNER',
-      'INVITED',
+    expectSqlSuccess(
+      insertProvisioningAgency('bootstrap-guard-agency'),
+      insertUser('bootstrap-guard-user-1', 'INACTIVE'),
+      insertUser('bootstrap-guard-user-2', 'INACTIVE'),
+      insertMembership(
+        'bootstrap-guard-membership-1',
+        'bootstrap-guard-agency',
+        'bootstrap-guard-user-1',
+        'OWNER',
+        'INVITED',
+      ),
     );
     expectSqlFailure(
       `INSERT INTO agency_memberships

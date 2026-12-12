@@ -144,13 +144,14 @@ it('native LOCAL raw missing-parent RED then same-source ordered full populated 
             inventory.filter((r) => r.type === kind).length,
           ]),
         );
-        expect(counts).toEqual({ table: 69, index: 256, trigger: 249, view: 3 });
+        expect(counts).toEqual({ table: 70, index: 257, trigger: 249, view: 3 });
         const history = (await db.prepare('SELECT id,name FROM d1_migrations ORDER BY id').all())
           .results;
         const reference = (
           await source.db.prepare('SELECT id,name FROM d1_migrations ORDER BY id').all()
         ).results;
-        expect(history).toHaveLength(49);
+        expect(history).toHaveLength(50);
+        expect(history.at(-1)).toMatchObject({ name: '0048_customer_presence.sql' });
         expect(history).toEqual(reference);
         expect((await db.prepare('PRAGMA foreign_key_check').all()).results.length).toBe(0);
         const rowCounts: Record<string, number> = {};

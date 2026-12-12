@@ -142,6 +142,41 @@ it('reads no private Task until opened and sends one real atomic command with Is
     },
   });
 });
+it('suggests an estimated anniversary and a reminder without demanding a known external expiry', async () => {
+  const s = setup();
+  await edit();
+  expect(screen.getByText(/Tahmini vade 31.12.2027/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Poliçelendirilmedi nedeni (zorunlu)'), {
+    target: { value: 'reason1' },
+  });
+  fireEvent.click(screen.getByLabelText('Özeti kontrol ettim, kaydet'));
+  submit();
+  await waitFor(() => expect(s.changed).toHaveBeenCalledOnce());
+  expect(JSON.parse(s.bodies[0]!).nextCycle).toMatchObject({
+    cycleDate: '2027-12-31',
+    dateBasis: 'MANUAL',
+    dueAt: '2027-12-01T06:00:00.000Z',
+  });
+});
+it('explains an invalid Istanbul reminder and keeps the draft editable until corrected', async () => {
+  const s = setup();
+  await edit();
+  fill();
+  const date = screen.getByLabelText('Tekrar aranacak zaman · İstanbul (zorunlu)');
+  expect(date.getAttribute('max')).toBe('2028-02-28T23:59');
+  fireEvent.change(date, { target: { value: '2028-02-29T00:00' } });
+  fireEvent.click(screen.getByLabelText('Özeti kontrol ettim, kaydet'));
+  submit();
+  expect(await screen.findByText(/Takip için vade gününden önce/)).toBe(document.activeElement);
+  expect(date.getAttribute('aria-invalid')).toBe('true');
+  expect(s.posts()).toBe(0);
+  fireEvent.change(date, { target: { value: '2028-02-28T23:59' } });
+  expect(date.hasAttribute('aria-invalid')).toBe(false);
+  fireEvent.click(screen.getByLabelText('Özeti kontrol ettim, kaydet'));
+  submit();
+  await waitFor(() => expect(s.changed).toHaveBeenCalledOnce());
+  expect(s.posts()).toBe(1);
+});
 it('retries an uncertain write with the frozen body/key and locks edits', async () => {
   const s = setup({ unknown: true });
   await edit();

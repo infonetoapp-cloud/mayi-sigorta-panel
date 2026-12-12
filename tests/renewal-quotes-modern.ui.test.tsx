@@ -657,9 +657,7 @@ it.each(['create', 'version'] as const)(
     );
     await open(mode);
     submit(mode);
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'Yalnız teklif geçmişini yeniden oku' }),
-    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Teklif geçmişini kontrol et' }));
     await success();
     expect(view.fetcher.mock.calls.filter(([, i]) => i?.method)).toHaveLength(1);
   },
@@ -703,7 +701,7 @@ it.each([
     await open();
     submit();
     const retry = await screen.findByRole('button', {
-      name: 'Yalnız teklif geçmişini yeniden oku',
+      name: 'Teklif geçmişini kontrol et',
     });
     expect(screen.queryByText('Teklif kaydedildi ve geçmiş güncellendi.')).toBeNull();
     fireEvent.click(retry);
@@ -796,7 +794,7 @@ it('does not retarget a missing or accepted quote after an authorized conflict c
   await screen.findByRole('button', { name: 'Güncel teklif durumunu karşılaştır' });
   view.setHistory({ defaultVersion: defaults, quotes: [{ ...original(), id: 'replacement' }] });
   fireEvent.click(screen.getByRole('button', { name: 'Güncel teklif durumunu karşılaştır' }));
-  await screen.findByText(/Hedef veya yetkili görev artık uygun değil/);
+  await screen.findByText(/Teklif veya işlem yetkiniz değişti/);
   expect(screen.getByRole('button', { name: 'Revizyonu kaydet' }).hasAttribute('disabled')).toBe(
     true,
   );

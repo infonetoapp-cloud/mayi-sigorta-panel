@@ -1,0 +1,300 @@
+.renewal-detail:has(> .renewal-issue-active .issue-policy-form)
+  > :is(.page-heading, .page-back-link, .renewal-record-card, .renewal-section-switch) {
+  display: none;
+}
+.issue-policy-form:has(.issue-accepted) fieldset {
+  margin-block: 0;
+}
+.issue-policy-form:has(.issue-accepted) .issue-progress {
+  margin-block-end: 0.8rem;
+}
+.issue-policy-form:has(.issue-accepted) h4 {
+  margin-top: 0;
+}
+.issue-policy-form .issue-accepted + .issue-fields {
+  align-items: start;
+}
+.issue-policy-form .issue-accepted .issue-help {
+  margin: 0;
+}
+@media (width < 720px) {
+  .issue-policy-form .issue-progress li:not([aria-current]) {
+    display: none;
+  }
+  .issue-policy-form .issue-progress {
+    margin-bottom: 0.6rem;
+  }
+  .issue-policy-form .issue-accepted {
+    gap: 0.25rem;
+    margin-bottom: 0.8rem;
+  }
+}
+.issue-policy-form .issue-fields.issue-period {
+  margin-top: 1rem;
+}
+.issue-accepted {
+  display: flex;
+  gap: 0.65rem 1.5rem;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.9rem 1rem;
+  margin-bottom: 1.15rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--surface-subtle);
+  color: var(--selected-text);
+  overflow-wrap: anywhere;
+}
+.issue-accepted > div {
+  display: grid;
+  gap: 0.2rem;
+}
+.issue-accepted :is(span, small) {
+  color: var(--muted-foreground);
+  font-size: 0.85rem;
+}
+.issue-accepted strong {
+  font-size: 1.04rem;
+  font-variant-numeric: tabular-nums;
+}
+.issue-transfer {
+  margin-top: 1rem;
+  border-block: 1px solid var(--border);
+}
+.issue-transfer summary {
+  cursor: pointer;
+  color: var(--primary);
+  font-weight: 600;
+  font-size: 0.9rem;
+  padding: 0.8rem 0;
+}
+.issue-transfer .issue-fields {
+  padding-block: 0.25rem 1rem;
+}
+.issue-policy-form .issue-fields > * {
+  min-width: 0;
+}
+.issue-policy-form .issue-fields .issue-help {
+  display: block;
+  margin: 0.25rem 0 0;
+}
+.policy-picker-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+}
+.policy-picker .policy-picker-title h2 {
+  margin: 0;
+}
+.policy-origin-note {
+  margin: 0;
+  padding: 0.65rem clamp(1rem, 3cqi, 1.65rem);
+  background: var(--surface-subtle);
+  color: var(--selected-text);
+  font-size: 0.88rem;
+}
+.policy-entry {
+  container: policy-entry / inline-size;
+  min-inline-size: 0;
+}
+.policy-entry .page-back-link {
+  margin: 0;
+}
+.policy-entry .page-heading {
+  margin-bottom: 0;
+}
+@media (max-height: 800px) and (min-width: 1024px) {
+  .policy-entry :is(.policy-party, .policy-review, .policy-entry-fields section) {
+    padding-block: 0.8rem;
+  }
+}
+.policy-entry .policy-contract-form,
+.policy-picker {
+  margin-block-start: 1rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  overflow-wrap: anywhere;
+  box-shadow: 0 2px 6px rgb(15 23 42 / 4%);
+}
+.policy-entry .policy-contract-form,
+.policy-contract-form .policy-entry-fields {
+  gap: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.policy-party,
+.policy-review,
+.policy-entry-fields section,
+.policy-picker {
+  padding: 1.1rem clamp(1rem, 3cqi, 1.65rem);
+}
+.policy-party,
+.policy-review,
+.policy-party > div,
+.policy-picker li :is(a, div) {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  justify-content: space-between;
+}
+.policy-party > div {
+  justify-content: start;
+  color: var(--selected-text);
+  font-size: 1.1rem;
+}
+.policy-party svg,
+.policy-picker svg {
+  flex-shrink: 0;
+}
+.policy-entry-fields section,
+.policy-review {
+  border-block-start: 1px solid var(--border);
+}
+.policy-entry-fields h2,
+.policy-picker h2 {
+  margin: 0 0 0.8rem;
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+.contract-grid {
+  display: grid;
+  gap: 0.85rem 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+.contract-grid + .contract-grid {
+  margin-top: 0.85rem;
+}
+.contract-grid > * {
+  min-inline-size: 0;
+}
+.policy-contract-form .contract-grid label {
+  line-height: 1.5rem;
+  margin: 0 0 0.3rem;
+}
+.period-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.25rem;
+  flex-wrap: wrap;
+}
+.policy-contract-form .period-label button,
+.issue-policy-form .period-label button {
+  border: 0;
+  color: var(--primary);
+  background: transparent;
+  font-size: 0.81rem;
+  font-weight: 600;
+  line-height: 1.5rem;
+  min-height: 1.5rem;
+  padding: 0 0.15rem;
+  cursor: pointer;
+}
+.period-label button:hover {
+  text-decoration: underline;
+}
+.policy-entry .policy-contract-form .contract-grid :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  height: 2.75rem;
+  padding: 0 0.7rem;
+  background: var(--card);
+  color: var(--foreground);
+  border: 1px solid var(--control-border);
+  border-radius: 0.55rem;
+  font-size: 0.95rem;
+}
+.policy-entry .policy-contract-form .contract-grid [aria-invalid='true'] {
+  border-color: #b4233b;
+}
+.policy-period-field small,
+.contract-grid small,
+.policy-picker small,
+.policy-review span {
+  display: block;
+  color: var(--muted-foreground);
+  margin-top: 0.3rem;
+  font-size: 0.81rem;
+}
+#contract-product-hint {
+  margin: 0.3rem 0 0;
+  font-size: 0.81rem;
+}
+#contract-product-hint:empty {
+  display: none;
+}
+.policy-review {
+  background: var(--surface-subtle);
+  border-radius: 0 0 1rem 1rem;
+  flex-wrap: wrap;
+}
+.policy-review strong {
+  font-size: 1.12rem;
+  font-variant-numeric: tabular-nums;
+}
+.policy-review .customer-form-actions {
+  margin: 0;
+  align-items: stretch;
+}
+.policy-review .customer-form-actions a {
+  height: auto;
+  min-height: 2.5rem;
+  background: var(--card);
+}
+.policy-picker {
+  max-width: 46rem;
+  margin-inline: auto;
+}
+.policy-picker form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem;
+}
+.policy-picker form :is(button, input) {
+  height: 2.75rem;
+}
+.policy-picker p,
+.policy-picker li > div {
+  color: var(--muted-foreground);
+  font-size: 0.88rem;
+  margin: 0.7rem 0;
+}
+.policy-picker ul {
+  padding: 0;
+  margin: 0.8rem 0 0;
+  list-style: none;
+}
+.policy-picker li {
+  border-top: 1px solid var(--border);
+}
+.policy-picker li :is(a, div) {
+  padding: 0.7rem 0.35rem;
+  color: inherit;
+  text-decoration: none;
+}
+.policy-picker li a:is(:hover, :focus-visible) {
+  background: var(--surface-subtle);
+  color: var(--primary);
+}
+@container policy-entry (width < 38rem) {
+  .policy-party,
+  .policy-review {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .policy-review .customer-form-actions > * {
+    flex: 1 0 100%;
+  }
+  .policy-entry .policy-contract-form .contract-grid :is(input, select) {
+    font-size: 1rem;
+  }
+  .policy-contract-form .policy-party button {
+    white-space: normal;
+    height: auto;
+    padding: 0.55rem;
+  }
+}

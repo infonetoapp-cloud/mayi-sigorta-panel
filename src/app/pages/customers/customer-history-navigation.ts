@@ -1,3 +1,17 @@
+import { isRecoveryAnalysisLocation } from '../../../shared/renewal-analysis';
+
+function profileSource(state: unknown) {
+  if (!state || typeof state !== 'object') return {};
+  const source = state as Record<string, unknown>;
+  return {
+    renewalList: renewalListReturn(source)?.to,
+    renewalOrigin: source.renewalOrigin,
+    analysisCustomerList: isRecoveryAnalysisLocation(source.analysisCustomerList)
+      ? source.analysisCustomerList
+      : undefined,
+  };
+}
+
 function profileReturn(
   state: unknown,
   customerId: string | undefined,
@@ -18,6 +32,7 @@ function profileReturn(
   return {
     to,
     state: {
+      ...profileSource(state),
       listPositionKey: state.listPositionKey,
       customerProfileListPositionKey:
         'customerProfileListPositionKey' in state &&
@@ -49,12 +64,30 @@ export function customerPoliciesReturn(state: unknown, customerId: string | unde
   return profileReturn(state, customerId, 'policies');
 }
 
+export function customerPolicyFormReturn(state: unknown, customerId: string | undefined) {
+  return customerPoliciesReturn(state, customerId) ?? customerHistoryReturn(state, customerId);
+}
+
 export function customerPoliciesUrl(customerId: string) {
   return `/customers/${encodeURIComponent(customerId)}?section=policies`;
 }
 
 export function customerManagementReturn(state: unknown, customerId: string | undefined) {
   return profileReturn(state, customerId, 'management');
+}
+
+export function renewalListReturn(
+  state: { renewalList?: unknown; listPositionKey?: unknown } | null,
+) {
+  const to = state?.renewalList;
+  if (typeof to !== 'string' || !/^\/renewals(?:\?[^#]*)?$/.test(to)) return;
+  return {
+    to,
+    state: {
+      listPositionKey:
+        typeof state?.listPositionKey === 'string' ? state.listPositionKey : undefined,
+    },
+  };
 }
 
 export function renewalProfileReturn(state: unknown, customerId: string | undefined) {
@@ -79,6 +112,9 @@ export function renewalRecordReturn(
 export function customerProfileLinkState(
   state: {
     customerProfileListPositionKey?: string | null;
+    renewalList?: string;
+    renewalOrigin?: unknown;
+    analysisCustomerList?: string;
     listPositionKey?: string;
     workReturn?: string;
   } | null,
@@ -86,6 +122,7 @@ export function customerProfileLinkState(
   listPositionKey: string,
 ) {
   return {
+    ...profileSource(state),
     customerProfileUrl: listUrl,
     listPositionKey,
     customerProfileListPositionKey:
@@ -94,4 +131,17 @@ export function customerProfileLinkState(
         : state.customerProfileListPositionKey,
     workReturn: state?.workReturn,
   };
+}
+
+export function customerHistoryLinkState(
+  state: Parameters<typeof customerProfileLinkState>[0],
+  listUrl: string,
+  listPositionKey: string,
+) {
+  const { customerProfileUrl, ...origin } = customerProfileLinkState(
+    state,
+    listUrl,
+    listPositionKey,
+  );
+  return { ...origin, customerHistoryUrl: customerProfileUrl };
 }

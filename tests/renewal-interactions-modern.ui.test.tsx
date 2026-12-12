@@ -112,6 +112,52 @@ it('opens the form from bundled history without an extra request and still refre
     expect(fetcher).toHaveBeenCalledWith('/api/renewals/r/interactions', expect.anything()),
   );
 });
+it('refreshes a colleague’s history without submitting the open draft or implying a conflict', async () => {
+  let finish!: (response: Response) => void;
+  const fetcher = vi.fn(
+    () =>
+      new Promise<Response>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  vi.stubGlobal('fetch', fetcher);
+  render(
+    <RenewalInteractionsSection
+      renewalId="r"
+      inlineForm
+      onRiskChange={vi.fn()}
+      initialHistory={empty}
+    />,
+  );
+  const draft = await screen.findByLabelText(/^Not(?: |$)/);
+  fireEvent.change(draft, { target: { value: 'Henüz kaydedilmedi' } });
+  fireEvent.click(screen.getByRole('button', { name: 'İletişim geçmişini yenile' }));
+  expect(screen.getByText('İletişim geçmişi yenileniyor…')).toBeTruthy();
+  expect(screen.queryByText(/Kaydediliyor|Kaydedilirken/)).toBeNull();
+  finish(
+    new Response(
+      JSON.stringify({
+        success: true,
+        data: {
+          ...empty,
+          interactions: [
+            {
+              id: 'fresh-note',
+              outcome: 'NOTE',
+              channel: 'OTHER',
+              note: 'Arama tamamlandı',
+              author_name: 'Ayşe',
+            },
+          ],
+        },
+      }),
+    ),
+  );
+  await screen.findByText('Arama tamamlandı');
+  expect(screen.queryByText(/Bu kayıt az önce değişti/)).toBeNull();
+  expect((draft as HTMLTextAreaElement).value).toBe('Henüz kaydedilmedi');
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
 const outcomeLabel: Record<string, string> = {
   NOTE: 'Yalnız not',
   CONTACT_CONFIRMED: 'Görüşüldü',
@@ -593,6 +639,26 @@ const queue: TodayTasksResponseData = {
   now: '2026-10-18T00:00:00.000Z',
   todayLocalDate: '2026-10-18',
 };
+it('keeps the existing task when the next quick call would fall after expiry', async () => {
+  fixture((url) =>
+    url.startsWith('/api/tasks/today')
+      ? response({ ...queue, items: [{ ...queueTask('a'), policyEndDate: '2020-01-02' }] })
+      : undefined,
+  );
+  render(
+    <MemoryRouter>
+      <TodayWorkPage owner />
+    </MemoryRouter>,
+  );
+  fireEvent.click(await screen.findByRole('button', { name: /Kuyruk a/ }));
+  await draft('ATTEMPT_NO_RESPONSE', 'PHONE');
+  expect(screen.queryByRole('button', { name: /Yarın/ })).toBeNull();
+  expect(
+    screen.getByRole('button', { name: 'Tarih değişmesin' }).getAttribute('aria-pressed'),
+  ).toBe('true');
+  expect((screen.getByLabelText('Tarih ve saat (İstanbul)') as HTMLInputElement).value).toBe('');
+});
+
 it.each([true, false])(
   'saves the result and note with a single request, follow-up selected: %s',
   async (planned) => {

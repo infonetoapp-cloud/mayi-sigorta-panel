@@ -202,9 +202,7 @@ export async function quoteWalkthrough(page, index, mark, evidence) {
         .click();
     }
     if (index === 1)
-      await page
-        .getByRole('button', { name: 'Yalnız teklif geçmişini yeniden oku', exact: true })
-        .click();
+      await page.getByRole('button', { name: 'Teklif geçmişini kontrol et', exact: true }).click();
     await page.getByText('Teklif kaydedildi ve geçmiş güncellendi.', { exact: true }).waitFor();
     const createAttempts = writes.filter((w) => new globalThis.URL(w.url).pathname === endpoint);
     assert.equal(createAttempts.length, index === 0 ? 2 : 1);

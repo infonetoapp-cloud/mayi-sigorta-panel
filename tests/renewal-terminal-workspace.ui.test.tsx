@@ -264,8 +264,8 @@ it('preserves original queue cursor provenance for later-page 409 comparison', a
   await screen.findByText(
     'Siz işlem yaparken takip değişti. Taslağınız duruyor. Güncel takibi kontrol edin.',
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Güncel aynı hedefi karşılaştır' }));
-  await screen.findByText(/Önceki yenileme\/görev: 3\/7; güncel: 4\/8/);
+  fireEvent.click(screen.getByRole('button', { name: 'Güncel takibi kontrol et' }));
+  await screen.findByText(/Takip zamanı değişmedi/);
   expect(
     f.fetcher.mock.calls.filter(
       ([u]) => u === '/api/tasks/today?limit=20&unified=true&cursor=original-cursor',
@@ -320,7 +320,10 @@ it('does not present an old terminal success banner as evidence for a newly sele
   await open();
   submit();
   await screen.findByText(/Yenilenmedi sonucu kaydedildi/);
-  fireEvent.click(await screen.findByRole('button', { name: /Sonraki Müşteri/ }));
+  const next = await screen.findByRole('button', { name: /Sonraki Müşteri/ });
+  await act(async () => {
+    fireEvent.click(next);
+  });
   expect(screen.queryByText(/Yenilenmedi sonucu kaydedildi/)).toBeNull();
 });
 it('keeps WON dirty snapshot through the return guard and disables LOST/VOIDED/task/quote operations', async () => {
@@ -404,21 +407,34 @@ it.each(['communication', 'task', 'LOST', 'VOIDED'])(
 );
 it('keeps CREATE draft exclusive with LINK_POLICY and other terminal branches through the return guard', async () => {
   fixture((u) =>
-    u === '/api/catalogs/selectable'
+    u === '/api/policies/p'
       ? response({
-          insurers: [{ id: 'i', name: 'I', status: 'ACTIVE', agencyId: 'a', version: 1 }],
-          products: [],
-          branches: [],
-          paymentMethods: [],
-          lossReasons: [],
+          id: 'p',
+          customerId: 'c',
+          status: 'ACTIVE',
+          archivedAt: null,
+          policyNumber: 'P-1',
+          branch: { name: 'Kasko' },
+          branchId: 'car',
+          endDate: '2026-11-01',
+          vehicle: { vehicleId: 'car-1', vehicleVersion: 1, details: { plate: '34 AAA 111' } },
         })
-      : /\/quotes(?:\?.*)?$/.test(u)
-        ? response({ quotes: [] })
-        : undefined,
+      : u === '/api/catalogs/selectable'
+        ? response({
+            insurers: [{ id: 'i', name: 'I', status: 'ACTIVE', agencyId: 'a', version: 1 }],
+            products: [],
+            branches: [],
+            paymentMethods: [],
+            lossReasons: [],
+          })
+        : /\/quotes(?:\?.*)?$/.test(u)
+          ? response({ quotes: [] })
+          : undefined,
   );
   await select();
   fireEvent.click(screen.getByRole('button', { name: 'Poliçelendir' }));
   fireEvent.change(await screen.findByLabelText('Kayıtlı teklif *'), { target: { value: 'NONE' } });
+  expect(screen.getByText('34 AAA 111')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Devam et' }));
   await screen.findByRole('option', { name: 'I' });
   await act(async () => {

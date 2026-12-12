@@ -570,7 +570,11 @@ export const CatalogsPanel: React.FC = () => {
                     <th scope="row">
                       {item.name}
                       {activeCatalog === 'insurers' && item.isDefault && (
-                        <small className="catalog-row-detail">Varsayılan</small>
+                        <small className="catalog-row-detail">
+                          Varsayılan
+                          {canManage &&
+                            ' · Pasifleştirmek için önce Acente Ayarları’ndan başka bir şirket seçin.'}
+                        </small>
                       )}
                       {activeCatalog === 'payment-methods' && (
                         <small className="catalog-row-detail">
@@ -610,21 +614,22 @@ export const CatalogsPanel: React.FC = () => {
                           >
                             Düzenle
                           </Button>
-                          {item.status === 'ACTIVE' && (
-                            <Button
-                              variant="outline"
-                              type="button"
-                              disabled={mutationLocked}
-                              data-panel-trigger={`${item.id}:deactivate`}
-                              onClick={(event) => {
-                                panel.remember(event);
-                                setMutationError(null);
-                                setDeactivatingItem(item);
-                              }}
-                            >
-                              Pasifleştir
-                            </Button>
-                          )}
+                          {item.status === 'ACTIVE' &&
+                            !(activeCatalog === 'insurers' && item.isDefault) && (
+                              <Button
+                                variant="outline"
+                                type="button"
+                                disabled={mutationLocked}
+                                data-panel-trigger={`${item.id}:deactivate`}
+                                onClick={(event) => {
+                                  panel.remember(event);
+                                  setMutationError(null);
+                                  setDeactivatingItem(item);
+                                }}
+                              >
+                                Pasifleştir
+                              </Button>
+                            )}
                         </div>
                       </td>
                     )}

@@ -100,6 +100,8 @@ function fixture(
     if (url === '/api/catalogs/selectable') return response(catalogs);
     if (url.endsWith('/won-price-options')) return response({ options: [], nextAfter: null });
     if (url === '/api/policies/created') return response(policy);
+    if (url === '/api/policies/old')
+      return response({ ...policy, id: 'old', policyNumber: 'OLD', endDate: task.policyEndDate });
     if (url.startsWith('/api/customers/c/renewals'))
       return response({ items: [{ id: 'r', state: 'WON', version: 4 }], nextCursor: null });
     if (init?.method === 'POST') return response(result, 201);
@@ -399,11 +401,11 @@ it('keeps duplicate409 definitive, preserves number, compares original target, a
   await waitFor(() =>
     expect(
       screen
-        .getByRole('button', { name: 'Poliçe oluşturma bilgilerini karşılaştır' })
+        .getByRole('button', { name: 'Takibi ve poliçe numarasını kontrol et' })
         .hasAttribute('disabled'),
     ).toBe(false),
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Poliçe oluşturma bilgilerini karşılaştır' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Takibi ve poliçe numarasını kontrol et' }));
   await screen.findByRole('button', { name: 'Poliçe bilgilerini yeniden kontrol et' });
   fireEvent.click(screen.getByRole('button', { name: 'Poliçe bilgilerini yeniden kontrol et' }));
   expect(
@@ -427,11 +429,11 @@ it('never adopts replacement Task B after CREATE409', async () => {
   await waitFor(() =>
     expect(
       screen
-        .getByRole('button', { name: 'Poliçe oluşturma bilgilerini karşılaştır' })
+        .getByRole('button', { name: 'Takibi ve poliçe numarasını kontrol et' })
         .hasAttribute('disabled'),
     ).toBe(false),
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Poliçe oluşturma bilgilerini karşılaştır' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Takibi ve poliçe numarasını kontrol et' }));
   await screen.findByText(/Bu takip artık poliçelendirilemiyor/);
   expect(writes(f)).toHaveLength(1);
 });

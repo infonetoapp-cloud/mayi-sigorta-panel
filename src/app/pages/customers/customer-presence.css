@@ -1,0 +1,20 @@
+.app-shell .customer-viewers {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  margin-block: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius);
+  color: var(--selected-text);
+  background: var(--selected-surface);
+  font-size: 0.875rem;
+  font-weight: 400;
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.app-shell .customer-viewers svg {
+  flex: none;
+}

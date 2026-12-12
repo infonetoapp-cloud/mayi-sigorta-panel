@@ -19,6 +19,8 @@ export interface RenewalBrowseItem {
   readonly policy: {
     id: string;
     number: string;
+    vehicleLabel?: string;
+    vehicleIssue?: import('./vehicle-review').VehicleIssue;
     startDate: string;
     endDate: string;
     insurerName: string;
@@ -30,13 +32,25 @@ export interface RenewalBrowseItem {
   readonly isOpen: boolean;
   readonly parentArchived: boolean;
   readonly renewalAvailableOn?: string;
-  readonly nextFollowup?: { dueAt: string; caseId: string };
+  /** Agency opportunity, independent of the employee's private call schedule. */
+  readonly opportunity?: {
+    caseId: string;
+    cycleDate: string | null;
+    dateBasis: 'KNOWN_END_DATE' | 'MANUAL';
+  };
+  readonly nextFollowup?: {
+    dueAt: string;
+    caseId: string;
+    cycleDate: string | null;
+    dateBasis: 'KNOWN_END_DATE' | 'MANUAL';
+  };
   /** Open renewal follow-up the reader may see. */
   readonly followupDueAt?: string;
   /** True when the reader sees every follow-up, so a missing followupDueAt means none is planned. */
   readonly followupKnown?: boolean;
 }
 export interface RenewalBrowseDetail extends RenewalBrowseItem {
+  readonly issuedPolicyId?: string;
   readonly phone: string | null;
   readonly email: string | null;
   readonly referenceName: string | null;

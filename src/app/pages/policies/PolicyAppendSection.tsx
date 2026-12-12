@@ -1,3 +1,4 @@
+import { usePolicyAccess } from './use-policy-access';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type {
   ApiResponse,
@@ -106,6 +107,7 @@ export function PolicyAppendSection({
   const rows = snapshot?.rows ?? initial.data,
     current = snapshot?.policy ?? policy,
     archived = policy.archivedAt != null || current.archivedAt != null;
+  const { update } = usePolicyAccess(current);
   const hidden = blocked || !!initial.error,
     locked =
       busy ||
@@ -114,6 +116,7 @@ export function PolicyAppendSection({
       needsRead ||
       needsComparison ||
       archived ||
+      !update ||
       !rows ||
       !!initial.error;
   async function scoped<T>(operation: (signal: AbortSignal) => Promise<T>) {
@@ -381,7 +384,7 @@ export function PolicyAppendSection({
         )}
         {needsRead && (
           <Button disabled={busy} variant="outline" onClick={() => void refresh()}>
-            Kaydedilen listeyi yeniden oku
+            Kayıtlı listeyi kontrol et
           </Button>
         )}
         {needsComparison && !blocked && (
@@ -391,7 +394,7 @@ export function PolicyAppendSection({
         )}
         {!hidden && (
           <>
-            {!archived && !open && (
+            {update && !archived && !open && (
               <Button
                 ref={addButton}
                 disabled={locked}

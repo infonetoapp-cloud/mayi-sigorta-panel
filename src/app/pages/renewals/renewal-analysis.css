@@ -1,6 +1,7 @@
 .renewal-analysis {
   display: grid;
   gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
   max-width: 78rem;
   margin: 0 auto;
   color: #142744;
@@ -27,6 +28,45 @@
 .renewal-analysis > .page-heading {
   margin-bottom: 0;
 }
+.analysis-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  align-items: start;
+}
+.analysis-controls:has(details[open]) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.analysis-controls .renewal-section-switch {
+  margin: 0;
+  gap: 0.25rem;
+}
+.analysis-months {
+  display: flex;
+  gap: 0.25rem;
+  align-items: center;
+}
+.analysis-months a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 44px;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.6rem;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.analysis-months a[aria-current],
+.analysis-months a:hover {
+  color: var(--selected-text);
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.analysis-controls .renewal-analysis-period {
+  justify-content: flex-start;
+}
 .renewal-analysis-period,
 .renewal-analysis-section-heading {
   display: flex;
@@ -42,7 +82,11 @@
 }
 .renewal-analysis-period .renewal-section-switch a,
 .renewal-analysis-comparison-nav a {
-  padding: 0.7rem 0.9rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0.5rem 0.8rem;
   border-radius: 0.45rem;
   color: #314b6d;
   text-decoration: none;
@@ -76,7 +120,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  padding: 0.7rem;
+  min-block-size: 3.25rem;
+  padding: 0.625rem 0.875rem;
   color: #164879;
   font-size: 0.875rem;
   font-weight: 650;
@@ -111,8 +156,8 @@
   padding: 0.75rem;
   border-top: 1px solid #e2e9f1;
 }
-.renewal-analysis-filter-fields > button {
-  justify-self: start;
+.renewal-analysis-filters button {
+  min-block-size: 44px;
 }
 .renewal-analysis-filters label {
   display: grid;
@@ -124,7 +169,7 @@
 .renewal-analysis-filters :is(input, select) {
   min-width: 0;
   width: 100%;
-  min-height: 2.65rem;
+  min-height: 2.75rem;
   padding: 0.55rem 0.65rem;
   background: white;
   color: #142744;
@@ -261,8 +306,58 @@
   font-weight: 650;
   background: #edf4fd;
 }
-.renewal-analysis-signals a:first-child strong {
-  color: #9c3326;
+.renewal-analysis .renewal-analysis-signals a {
+  min-block-size: 44px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  font-size: 0.875rem;
+  border-radius: 0.625rem;
+}
+.renewal-analysis .renewal-analysis-signals a[data-late='true'] {
+  background: var(--work-late-surface);
+  color: var(--work-late-text);
+  border-color: color-mix(in srgb, currentColor 25%, transparent);
+}
+.renewal-analysis-signals a svg:last-child {
+  margin-inline-start: auto;
+}
+.renewal-analysis-signals a:hover,
+.analysis-total:hover {
+  text-decoration: underline;
+}
+.renewal-analysis-signals a strong {
+  font-variant-numeric: tabular-nums;
+}
+.analysis-retention {
+  display: grid;
+  gap: 0.6rem;
+}
+.analysis-retention h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9375rem;
+}
+.analysis-retention h2 svg {
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}
+.analysis-retention .analysis-recovery .renewal-analysis-tile {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 0.65rem;
+  border-top: 1px solid var(--border);
+  padding: 0.75rem 1rem;
+}
+.analysis-retention .analysis-recovery .renewal-analysis-tile svg {
+  position: static;
+}
+.analysis-retention .analysis-recovery .renewal-analysis-tile strong {
+  color: var(--foreground);
+}
+.analysis-retention .analysis-recovery .renewal-analysis-tile--recovered strong {
+  color: var(--success);
 }
 .renewal-analysis :is(a, button, input, select):focus-visible {
   outline: 2px solid #065dbd;
@@ -449,9 +544,9 @@
    Colours validated for colour-blind separation; green and red never touch (open sits between),
    and every colour sits beside a written label. */
 .renewal-analysis {
-  --analysis-won: #008a17;
-  --analysis-open: #257de0;
-  --analysis-lost: #dc3c3d;
+  --analysis-won: #08795d;
+  --analysis-open: #2165be;
+  --analysis-lost: #bd4234;
   --analysis-track: #e8eef5;
 }
 .analysis-swatch {
@@ -475,49 +570,91 @@
 .analysis-segment--lost {
   background: var(--analysis-lost);
 }
-.analysis-overview {
-  grid-template-columns: minmax(12rem, 0.7fr) minmax(0, 2fr);
+.analysis-dashboard,
+.analysis-side {
+  display: grid;
+  gap: 1rem;
+  min-inline-size: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.analysis-dashboard {
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 0.75rem 1rem;
+}
+.analysis-dashboard .analysis-overview {
+  grid-row: span 2;
+  grid-template-columns: minmax(8rem, 1fr) minmax(15rem, 1.6fr);
   align-items: center;
-  gap: 1.25rem 2rem;
-  padding: 1.25rem;
+  padding: 1.125rem;
+  gap: 1rem;
+  border-radius: 1rem;
+  box-shadow: 0 3px 10px #122c4c06;
+}
+.analysis-donut {
+  position: relative;
+  inline-size: 100%;
+  max-inline-size: 13.5rem;
+  justify-self: center;
+}
+.analysis-donut svg {
+  inline-size: 100%;
+  display: block;
 }
 .analysis-hero {
-  display: grid;
-  gap: 0.25rem;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column-reverse;
+  text-align: center;
 }
 .analysis-hero h2 {
-  color: #465d78;
-  font-size: 0.9rem;
-  font-weight: 650;
+  color: var(--muted-foreground);
+  font-weight: 550;
+  font-size: 0.8125rem;
+  line-height: 1.2;
+  max-inline-size: 68%;
 }
 .analysis-hero-value {
-  font-size: clamp(2.5rem, 2rem + 1.5vw, 3.25rem);
-  font-weight: 750;
-  line-height: 1.05;
-  letter-spacing: -0.02em;
+  font-size: clamp(1.35rem, 2.25vw, 2.1rem);
+  font-weight: 730;
+  line-height: 1.3;
+  letter-spacing: -0.025em;
   font-variant-numeric: tabular-nums;
 }
 .analysis-hero-empty {
-  font-size: 1.5rem;
+  font-size: 1rem;
 }
-.analysis-hero p {
-  color: #465d78;
-  font-size: 0.875rem;
+.analysis-total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-block-size: 44px;
+  gap: 0.5rem;
+  font-size: 0.9375rem;
+  font-weight: 650;
+  color: var(--selected-text);
+  text-decoration: none;
+}
+.analysis-total svg {
+  flex: none;
 }
 .analysis-overview-chart {
   display: grid;
-  gap: 0.875rem;
   min-width: 0;
+  gap: 0.25rem;
+}
+/* Keep the tooltip inside the chart even for a very short bar or segment. */
+.analysis-bar-area {
+  position: relative;
+  min-inline-size: 0;
 }
 .analysis-bar {
-  position: relative;
   display: flex;
   gap: 2px;
   block-size: 0.75rem;
   max-inline-size: 100%;
-}
-.analysis-bar--tall {
-  block-size: 2.25rem;
 }
 .analysis-bar--empty {
   inline-size: 100%;
@@ -525,7 +662,6 @@
   background: var(--analysis-track);
 }
 .analysis-segment {
-  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -540,25 +676,22 @@
   border-start-end-radius: 4px;
   border-end-end-radius: 4px;
 }
-.analysis-segment-label {
-  color: white;
-  font-size: 0.8125rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
 .analysis-tip {
   position: absolute;
   inset-block-end: calc(100% + 0.375rem);
-  inset-inline-start: 50%;
+  inset-inline: 0;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  margin-inline: auto;
   z-index: 2;
-  transform: translateX(-50%);
   padding: 0.3rem 0.5rem;
   border-radius: 0.375rem;
   background: #14243c;
   color: white;
   font-size: 0.8125rem;
   font-weight: 600;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  text-align: center;
   pointer-events: none;
   opacity: 0;
   transition: opacity var(--motion-fast);
@@ -567,18 +700,46 @@
   opacity: 1;
 }
 .renewal-analysis .analysis-legend {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.25rem;
 }
 .renewal-analysis .analysis-legend .renewal-analysis-tile {
-  border-top-width: 1px;
-  border-top-color: #cedbea;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 3.5rem auto;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0.375rem 0.625rem;
+  border: 1px solid transparent;
+  background: #f4f7fb;
+  color: var(--foreground);
+}
+.renewal-analysis .analysis-legend .renewal-analysis-tile:hover {
+  border-color: var(--control-border);
+  background: var(--tabs-surface);
 }
 .renewal-analysis .analysis-legend .renewal-analysis-tile span {
-  display: flex;
-  align-items: center;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.renewal-analysis .analysis-legend .renewal-analysis-tile strong {
+  font-size: 1.125rem;
+}
+.renewal-analysis .analysis-legend .renewal-analysis-tile svg {
+  position: static;
+  grid-column: 4;
 }
 .renewal-analysis .analysis-legend .renewal-analysis-tile small {
-  font-size: 0.8125rem;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.analysis-overview:has(.renewal-analysis-tile--won:is(:hover, :focus-visible))
+  [data-outcome]:not([data-outcome='won']),
+.analysis-overview:has(.renewal-analysis-tile--lost:is(:hover, :focus-visible))
+  [data-outcome]:not([data-outcome='lost']),
+.analysis-overview:has(.renewal-analysis-tile--open:is(:hover, :focus-visible))
+  [data-outcome]:not([data-outcome='open']) {
+  opacity: 0.35;
 }
 .analysis-recovery .renewal-analysis-tile {
   flex-direction: row;
@@ -595,9 +756,8 @@
   align-items: start;
   gap: 1rem;
 }
-.analysis-grid:has(> :only-child),
-.analysis-grid--even {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+.analysis-grid:has(> :only-child) {
+  grid-template-columns: minmax(0, 1fr);
 }
 .analysis-card-heading {
   display: flex;
@@ -677,16 +837,42 @@
 .analysis-group-head a {
   color: #465d78;
 }
-.analysis-group-rates > span {
-  display: inline-flex;
-  align-items: center;
-  min-block-size: 2rem;
-  padding-inline: 0.45rem;
-  color: #465d78;
-  font-size: 0.8125rem;
+.analysis-group-rates {
+  display: grid;
+  gap: 0.25rem;
+  inline-size: 100%;
+  grid-template-columns: minmax(0, 1fr);
 }
-.analysis-group-rates a {
-  background: #f3f7fc;
+.renewal-analysis .analysis-groups a.analysis-rate {
+  display: grid;
+  grid-template-columns: 5.25rem minmax(0, 1fr) 4.5rem;
+  color: var(--foreground);
+}
+.analysis-rate strong {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.analysis-rate-track {
+  height: 0.625rem;
+  border-radius: 1rem;
+  background: var(--analysis-track);
+}
+.analysis-rate-track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--analysis-open);
+}
+.analysis-rate[data-side='previous'] .analysis-rate-track span {
+  background: #7488a4;
+}
+.analysis-rate-empty {
+  font-size: 0.8125rem;
+  color: var(--muted-foreground);
+  padding-inline: 0.45rem;
+}
+.analysis-change {
+  justify-self: end;
 }
 .renewal-analysis .analysis-groups a.analysis-change--up {
   color: #14633a;
@@ -750,19 +936,152 @@
 .analysis-meter-track > span {
   background: var(--analysis-won);
 }
+.analysis-dashboard .analysis-recovery {
+  grid-template-columns: minmax(0, 1fr);
+}
+.analysis-dashboard .renewal-analysis-signals {
+  align-self: start;
+  font-variant-numeric: tabular-nums;
+  gap: 0.5rem;
+}
+.analysis-dashboard .analysis-retention {
+  align-self: end;
+}
+.analysis-side .renewal-analysis-premiums {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.375rem;
+}
+.analysis-side .renewal-analysis-premiums > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.analysis-side .renewal-analysis-premiums a {
+  min-block-size: 44px;
+  overflow-wrap: anywhere;
+}
+.analysis-meter-track > span {
+  min-inline-size: 0;
+}
+@media (max-width: 1190px) {
+  .analysis-controls {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+  }
+  .analysis-controls .renewal-analysis-period {
+    justify-content: space-between;
+  }
+  .analysis-dashboard {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .analysis-dashboard .analysis-recovery {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .analysis-dashboard .analysis-overview {
+    grid-row: auto;
+  }
+}
 @media (max-width: 900px) {
   .analysis-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (max-width: 640px) {
-  .analysis-overview {
+  .analysis-dashboard .analysis-recovery {
     grid-template-columns: minmax(0, 1fr);
-    gap: 1rem;
-    padding: 0.875rem;
   }
-  .renewal-analysis .analysis-legend {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .analysis-dashboard .analysis-overview {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0.75rem;
+    gap: 0.5rem;
+  }
+  .analysis-donut {
+    max-inline-size: 9.75rem;
+  }
+  .analysis-hero-value {
+    font-size: 1.65rem;
+  }
+  .analysis-hero h2 {
+    font-size: 0.75rem;
+  }
+  .analysis-total {
+    font-size: 0.875rem;
+  }
+  .analysis-overview-chart {
+    display: contents;
+  }
+  .analysis-overview .analysis-total {
+    grid-row: 1;
+    min-height: 44px;
+  }
+  .analysis-controls .renewal-analysis-period {
+    gap: 0.3rem;
+  }
+  .analysis-controls .renewal-analysis-period nav {
+    inline-size: 100%;
+    justify-content: space-between;
+  }
+  .analysis-controls .renewal-analysis-period nav a {
+    flex: 1;
+    font-size: 0.8125rem;
+    padding-inline: 0.25rem;
+    text-align: center;
+  }
+  .analysis-controls summary {
+    min-block-size: 44px;
+    padding: 0.5rem;
+  }
+  .analysis-controls summary span + span svg:first-child {
+    display: none;
+  }
+  .renewal-analysis .renewal-analysis-signals {
+    display: grid;
+    gap: 0.375rem;
+  }
+  .analysis-retention .analysis-recovery .renewal-analysis-tile {
+    padding: 0.5rem 0.625rem;
+    min-block-size: 48px;
+  }
+  .analysis-retention h2 {
+    font-size: 0.875rem;
+  }
+  .renewal-analysis .analysis-groups a,
+  .renewal-analysis .renewal-analysis-active-filters a {
+    min-block-size: 44px;
+  }
+  .renewal-analysis-filters :is(input, select) {
+    font-size: 1rem;
+  }
+  .renewal-analysis-filter-panel summary {
+    flex-wrap: wrap;
+  }
+  .renewal-analysis .renewal-analysis-filters button {
+    justify-self: stretch;
+    grid-column: 1/-1;
+  }
+  .renewal-analysis .renewal-analysis-premiums {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .renewal-analysis-premiums > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 380px) {
+  .renewal-analysis-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .analysis-controls summary {
+    gap: 0.25rem;
+  }
+  .analysis-controls summary span + span {
+    font-size: 0.75rem;
+  }
+  .analysis-controls summary span:first-child svg {
+    display: none;
   }
 }
 @media (forced-colors: active) {

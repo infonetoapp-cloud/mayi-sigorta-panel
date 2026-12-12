@@ -583,18 +583,26 @@ it('compares dual CAS after 409, adopts only the explicit same target and reconf
   await screen.findByText(/Siz işlem yaparken takip değişti/);
 
   f.read.mockResolvedValue({
-    current: { ...task, renewalVersion: 4, taskVersion: 8 },
+    current: {
+      ...task,
+      renewalVersion: 4,
+      taskVersion: 8,
+      assigneeMembershipId: 'other-employee',
+      dueAt: '2026-10-20T09:30:00.000Z',
+    },
 
     apply: vi.fn(),
   });
 
-  fireEvent.click(screen.getByRole('button', { name: 'Güncel aynı hedefi karşılaştır' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Güncel takibi kontrol et' }));
 
-  await screen.findByText(/Önceki yenileme\/görev: 3\/7; güncel: 4\/8/);
+  const change = await screen.findByText(/Takip zamanı .*11:00 yerine .*12:30 oldu/);
+  expect(change.textContent).toContain('Takibin sorumlusu değişti.');
+  expect(change.textContent).not.toContain('other-employee');
 
   expect(writes(f)).toHaveLength(1);
 
-  fireEvent.click(screen.getByRole('button', { name: 'Güncel aynı hedefi benimse' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Güncel takiple devam et' }));
 
   expect(
     (screen.getByLabelText('Yenilenmedi sonucunu ve seçili nedeni onaylıyorum') as HTMLInputElement)
@@ -633,11 +641,11 @@ it('never silently switches to a replacement primary task on 409 comparison', as
 
   f.read.mockResolvedValue({ current: { ...task, taskId: 'replacement' }, apply: vi.fn() });
 
-  fireEvent.click(screen.getByRole('button', { name: 'Güncel aynı hedefi karşılaştır' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Güncel takibi kontrol et' }));
 
   await screen.findByText(/Bu takip artık sonuçlandırılamıyor/);
 
-  expect(screen.queryByRole('button', { name: 'Güncel aynı hedefi benimse' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Güncel takiple devam et' })).toBeNull();
 
   expect(writes(f)).toHaveLength(1);
 });
@@ -678,11 +686,11 @@ it.each(['LOST', 'VOIDED'])(
 
     f.read.mockResolvedValue({ current: { ...task, taskId: 'replacement' }, apply: vi.fn() });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Güncel aynı hedefi karşılaştır' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Güncel takibi kontrol et' }));
 
     await screen.findByText(/Bu takip artık sonuçlandırılamıyor/);
 
-    expect(screen.queryByRole('button', { name: 'Güncel aynı hedefi benimse' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Güncel takiple devam et' })).toBeNull();
 
     expect(writes(f)).toHaveLength(1);
 

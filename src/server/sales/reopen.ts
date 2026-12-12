@@ -8,6 +8,7 @@ import {
   type SalesReopenResult,
 } from '../../shared/sales-reopen';
 import { readSalesLossOperation } from './loss';
+import { beforeCycleDate, remainingCycleDeadline } from '../../shared/sales-loss';
 import { newBusinessTaskQuery } from './new-business-task';
 import { member, SalesError } from './service';
 
@@ -24,6 +25,8 @@ const untouched = `s.result='OPEN' AND s.current_result_id IS NULL AND s.version
   AND NOT EXISTS(SELECT 1 FROM sales_case_history h WHERE h.agency_id=s.agency_id AND h.case_id=s.id AND h.case_version>1)`;
 
 interface Root {
+  cycleDate: string | null;
+  predecessorCaseId: string | null;
   caseVersion: number;
   resultRevisionId: string;
   taskId: string;
@@ -56,7 +59,7 @@ function readReceipt(db: D1Database, ctx: Context, key: string) {
 async function readEligibleReopen(db: D1Database, ctx: Context, caseId: string) {
   const r = await db
     .prepare(
-      `SELECT s.version caseVersion, v.id resultRevisionId,v.task_id taskId,
+      `SELECT s.cycle_date cycleDate,s.predecessor_case_id predecessorCaseId,s.version caseVersion, v.id resultRevisionId,v.task_id taskId,
     t.version taskVersion,v.receipt_id receiptId,s.customer_id customerId
     FROM sales_cases s JOIN sales_case_result_revisions v ON v.id=s.current_result_id AND v.agency_id=s.agency_id AND v.case_id=s.id
     JOIN tasks t ON t.agency_id=v.agency_id AND t.id=v.task_id
@@ -99,8 +102,15 @@ async function readEligibleReopen(db: D1Database, ctx: Context, caseId: string) 
 
 export async function readSalesReopenContext(db: D1Database, ctx: Context, caseId: string) {
   const { r, successor } = await readEligibleReopen(db, ctx, caseId);
-  const { receiptId: _receipt, customerId: _customer, ...context } = r;
-  return salesReopenContextSchema.parse({ caseId, ...context, successor });
+  const { caseVersion, resultRevisionId, taskId, taskVersion } = r;
+  return salesReopenContextSchema.parse({
+    caseId,
+    caseVersion,
+    resultRevisionId,
+    taskId,
+    taskVersion,
+    successor,
+  });
 }
 
 async function verifyReopen(
@@ -244,6 +254,13 @@ export async function reopenSalesCase(
     throw new SalesError('CONFLICT');
   const now = new Date().toISOString();
   if (input.replacementDueAt <= now) throw new SalesError('REOPEN_DATE_INVALID', 400);
+  if (
+    !beforeCycleDate(
+      input.replacementDueAt,
+      remainingCycleDeadline(r.cycleDate, r.predecessorCaseId),
+    )
+  )
+    throw new SalesError('NEXT_CYCLE_DATE_INVALID', 400);
   const data: SalesReopenResult = {
     operationId: crypto.randomUUID(),
     caseId,

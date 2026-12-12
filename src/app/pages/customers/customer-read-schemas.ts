@@ -130,7 +130,14 @@ const relatedPoliciesSchema = z.object({
       endDate: z.string(),
       status: z.enum(['ACTIVE', 'CANCELLED', 'VOIDED']),
       archivedAt: nullableText,
-      labels: z.object({ branchName: id, productName: id, insurerName: id }).optional(),
+      labels: z
+        .object({
+          branchName: id,
+          productName: id,
+          insurerName: id,
+          plate: nullableText.optional(),
+        })
+        .optional(),
     }),
   ),
   hasMore: z.boolean(),
@@ -151,6 +158,8 @@ export const relatedRenewalsSchema = z.object({
       id,
       policyNumber: id,
       policyEndDate: z.string(),
+      branchName: id.optional(),
+      vehicleLabel: nullableText.optional(),
       state: z.enum([
         'CONTACT_PENDING',
         'CONTACTED',

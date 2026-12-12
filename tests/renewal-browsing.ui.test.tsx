@@ -2,6 +2,7 @@
 import { afterEach, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useNavigate } from 'react-router';
+import { AccessProvider } from '../src/app/access';
 import RenewalListPage from '../src/app/pages/renewals/RenewalListPage';
 import RenewalDetailPage from '../src/app/pages/renewals/RenewalDetailPage';
 import { istanbulDay, shiftDeadlineDay } from '../src/app/pages/renewals/renewal-deadline';
@@ -84,25 +85,62 @@ it('loads the directly opened conversation with just one read for detail, branch
   expect(screen.getByText('Açık takip yok')).toBeTruthy();
   expect(children.interactions.mock.calls.at(-1)?.[0]).toMatchObject({
     initialHistory: conversation().history,
+    followupLatest: item.policy.endDate,
   });
   expect(fetcher.mock.calls).toEqual([['/api/renewals/r1/conversation', expect.anything()]]);
 });
+it.each([
+  { grants: [], canRenew: false, canLose: false, canNote: false },
+  { grants: ['renewal.close_lost'], canRenew: false, canLose: true, canNote: false },
+  {
+    grants: ['renewal.close_won', 'interaction.create'],
+    canRenew: true,
+    canLose: false,
+    canNote: true,
+  },
+])(
+  'keeps history available and limits renewal actions to $grants',
+  async ({ grants, canRenew, canLose, canNote }) => {
+    const fetcher = vi.fn(async () => response(conversation()));
+    vi.stubGlobal('fetch', fetcher);
+    mount('/renewals/r1?section=note', [
+      'renewal.read',
+      'customer.read',
+      'policy.read',
+      'interaction.read',
+      ...grants,
+    ]);
+    await screen.findByText('Görüşmeler alanı');
+    expect(children.interactions.mock.calls.at(-1)?.[0]).toMatchObject({
+      readOnly: !canNote,
+      initialHistory: conversation().history,
+    });
+    expect(!!screen.queryByRole('button', { name: 'Poliçeyi yenile' })).toBe(canRenew);
+    expect(!!screen.queryByRole('button', { name: 'Yenilenmedi olarak kaydet' })).toBe(canLose);
+    expect(screen.queryByRole('button', { name: 'Takip' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Teklifler' }));
+    expect(screen.getByText('Teklifleri görüntüleme yetkiniz yok.')).toBeTruthy();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  },
+);
 function HistoryBack() {
   const navigate = useNavigate();
   return <button onClick={() => void navigate(-1)}>Tarayıcı geri</button>;
 }
-function mount(url = '/renewals') {
+function mount(url = '/renewals', permissions: string[] | null = null) {
   return render(
     <MemoryRouter initialEntries={[url]}>
-      <WorkNavigationProvider>
-        <HistoryBack />
-        <Routes>
-          <Route path="/renewals" element={<RenewalListPage />} />
-          <Route path="/renewals/:renewalId" element={<RenewalDetailPage />} />
-          <Route path="/customers/:customerId" element={<CustomerProfilePage />} />
-          <Route path="/policies/:policyId" element={<PolicyDetailPage />} />
-        </Routes>
-      </WorkNavigationProvider>
+      <AccessProvider owner={false} permissions={permissions}>
+        <WorkNavigationProvider>
+          <HistoryBack />
+          <Routes>
+            <Route path="/renewals" element={<RenewalListPage />} />
+            <Route path="/renewals/:renewalId" element={<RenewalDetailPage />} />
+            <Route path="/customers/:customerId" element={<CustomerProfilePage />} />
+            <Route path="/policies/:policyId" element={<PolicyDetailPage />} />
+          </Routes>
+        </WorkNavigationProvider>
+      </AccessProvider>
     </MemoryRouter>,
   );
 }
@@ -112,6 +150,73 @@ afterEach(() => {
   children.quotes.mockClear();
   children.interactions.mockClear();
 });
+it('shows the active reminder and estimated renewal date separately from the original lost policy', async () => {
+  const tomorrow = shiftDeadlineDay(istanbulDay(), 1);
+  const next = {
+    ...item,
+    isOpen: false,
+    state: 'LOST',
+    nextFollowup: {
+      caseId: 'latest',
+      dueAt: tomorrow + 'T06:00:00.000Z',
+      dateBasis: 'MANUAL',
+      cycleDate: shiftDeadlineDay(tomorrow, 30),
+    },
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => response({ items: [next], nextCursor: null })),
+  );
+  mount('/renewals?view=NEXT');
+  expect((await screen.findByRole('link', { name: 'Takibi aç' })).getAttribute('href')).toBe(
+    '/sales-cases/latest',
+  );
+  expect(screen.getByText('1 gün kaldı')).toBeTruthy();
+  expect(screen.getByText('Tahmini')).toBeTruthy();
+  expect(screen.queryByText('Yenilenmedi')).toBeNull();
+});
+
+it('opens the agency portfolio by expiry and requests contact only when the reader selects it', async () => {
+  const opportunity = {
+    caseId: 'latest',
+    cycleDate: shiftDeadlineDay(istanbulDay(), 5),
+    dateBasis: 'MANUAL',
+  };
+  const fetcher = vi.fn(async (url: string) => {
+    if (url === '/api/customers/c1')
+      return response(customerDetailFixture('c1', { phone: '+905550000000' }));
+    if (url.includes('view=PORTFOLIO'))
+      return response({
+        items: [{ ...item, state: 'LOST', isOpen: false, opportunity }],
+        nextCursor: null,
+      });
+    return response({ items: [], nextCursor: null });
+  });
+  vi.stubGlobal('fetch', fetcher);
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: 'Sonraki dönem' }));
+  const open = await screen.findByRole('link', { name: 'Çalışmayı aç' });
+  expect(open.getAttribute('href')).toBe('/sales-cases/latest');
+  expect(screen.getByText('5 gün kaldı')).toBeTruthy();
+  expect(screen.getByText('Tahmini')).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Örnek Müşteri' }).getAttribute('href')).toBe(
+    '/customers/c1',
+  );
+  expect(fetcher.mock.calls.some(([url]) => url.startsWith('/api/customers/'))).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Örnek Müşteri telefonunu göster' }));
+  await waitFor(() => expect(document.querySelector('a[href="tel:+905550000000"]')).toBeTruthy());
+  fireEvent.click(screen.getByRole('button', { name: 'Örnek Müşteri telefonunu gizle' }));
+  expect(document.querySelector('a[href^="tel:"]')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '0–7 gün' }));
+  await waitFor(() => expect(fetcher.mock.calls.at(-1)?.[0]).toContain('from=' + istanbulDay()));
+  fireEvent.click(screen.getByRole('button', { name: 'Arama takvimim' }));
+  await screen.findByText('Size atanmış açık sonraki dönem takibi yok.');
+  expect(fetcher.mock.calls.at(-1)?.[0]).toContain('view=NEXT');
+  expect(fetcher.mock.calls.at(-1)?.[0]).not.toContain('from=');
+  fireEvent.click(screen.getByRole('button', { name: 'Acente fırsatlarına dön' }));
+  await screen.findByRole('link', { name: 'Çalışmayı aç' });
+});
+
 it('waits for the renewal window while keeping independent policy entry available', async () => {
   const later = { ...item, renewalAvailableOn: shiftDeadlineDay(istanbulDay(), 1) };
   vi.stubGlobal(
@@ -164,7 +269,7 @@ it('uses red only for overdue policies and distinguishes the upcoming date range
     expect(status.querySelector('svg[aria-hidden="true"]')?.getAttribute('data-tone')).toBe(tone);
   }
   for (const [label, tone] of [
-    ['Geciken', 'danger'],
+    ['Vadesi geçen', 'danger'],
     ['0–7 gün', 'waiting'],
     ['8–15 gün', 'info'],
     ['16+ gün', 'success'],
@@ -196,11 +301,16 @@ it('requests the server-filtered page, keeps cursor context and opens a Task-ind
     ).toBe(true),
   );
   const customerName = await screen.findByRole('link', { name: 'Örnek Müşteri' });
-  fireEvent.click(screen.getByRole('button', { name: /^İşlem$/ }));
+  expect(screen.getByRole('columnheader', { name: 'Takip / durum' })).toBeTruthy();
+  expect(screen.getByText('Takip bilgisi görünmüyor')).toBeTruthy();
+  expect(screen.queryByText('Takip planlanmadı')).toBeNull();
   const nextAction = screen.getByRole('link', { name: 'Görüşmeyi aç' });
-  expect(customerName.getAttribute('href')).toBe('/renewals/r1?section=communication');
-  expect(customerName.getAttribute('href')).toBe(nextAction.getAttribute('href'));
-  fireEvent.click(customerName);
+  expect(customerName.getAttribute('href')).toBe('/customers/c1');
+  expect(nextAction.getAttribute('href')).toBe('/renewals/r1?section=communication');
+  expect(screen.getByRole('link', { name: 'Teklifler' }).getAttribute('href')).toBe(
+    '/renewals/r1?section=quotes',
+  );
+  fireEvent.click(nextAction);
   await screen.findByRole('heading', { name: 'Örnek Müşteri' });
   expect(screen.getByRole('button', { name: 'Görüşmeler' }).getAttribute('aria-pressed')).toBe(
     'true',
@@ -230,6 +340,8 @@ it('requests the server-filtered page, keeps cursor context and opens a Task-ind
 });
 it('restores the exact renewal link after browser Back and after confirming draft departure', async () => {
   const fetcher = vi.fn(async (url: string) => {
+    if (url === '/api/customers/c1')
+      return response(customerDetailFixture('c1', { displayName: item.customer.displayName }));
     if (url.startsWith('/api/renewals?')) return response({ items: [item], nextCursor: null });
     if (url === '/api/renewals/r1') return response(item);
     if (url === '/api/renewals/r1/conversation') return response(conversation());
@@ -243,12 +355,12 @@ it('restores the exact renewal link after browser Back and after confirming draf
   mount(listUrl);
   fireEvent.click(await screen.findByRole('link', { name: /^Örnek Müşteri$/ }));
   await screen.findByRole('heading', { name: 'Örnek Müşteri' });
+  expect(screen.getByRole('link', { name: 'Yenilemelere dön' }).getAttribute('href')).toBe(listUrl);
   fireEvent.click(screen.getByRole('button', { name: 'Tarayıcı geri' }));
   const customer = await screen.findByRole('link', { name: /^Örnek Müşteri$/ });
   await waitFor(() => expect(document.activeElement).toBe(customer));
   screen.getByRole('region', { name: 'Yenileme kayıtları' }).scrollTop = 96;
   vi.stubGlobal('scrollY', 180);
-  fireEvent.click(screen.getByRole('button', { name: /^İşlem$/ }));
   fireEvent.click(screen.getByRole('link', { name: 'Görüşmeyi aç' }));
   await screen.findByRole('heading', { name: 'Örnek Müşteri' });
   const { onRiskChange } = children.interactions.mock.calls.at(-1)![0] as {
@@ -262,7 +374,7 @@ it('restores the exact renewal link after browser Back and after confirming draf
   fireEvent.click(back);
   vi.stubGlobal('scrollY', 0);
   fireEvent.click(await screen.findByRole('button', { name: 'Taslağı bırak ve ayrıl' }));
-  const returnedRow = await screen.findByRole('link', { name: 'Örnek Müşteri' });
+  const returnedRow = await screen.findByRole('link', { name: 'Görüşmeyi aç' });
   await waitFor(() => expect(document.activeElement).toBe(returnedRow));
   expect(scroll).toHaveBeenCalledWith(0, 180);
   expect(screen.getByRole('region', { name: 'Yenileme kayıtları' }).scrollTop).toBe(96);
@@ -271,6 +383,31 @@ it('restores the exact renewal link after browser Back and after confirming draf
   ).toEqual(Array(3).fill('/api' + listUrl + '&limit=20'));
 });
 
+it('rechecks the filtered portfolio only once on resume and preserves unsubmitted input', async () => {
+  let finished = false;
+  const fetcher = vi.fn(async (url: string) =>
+    response(
+      url.startsWith('/api/renewals?') ? { items: finished ? [] : [item], nextCursor: null } : null,
+    ),
+  );
+  vi.stubGlobal('fetch', fetcher);
+  mount('/renewals?q=Örnek');
+  await screen.findByRole('link', { name: 'Görüşmeyi aç' });
+  const search = screen.getByRole('searchbox', { name: 'Müşteri, telefon, plaka veya poliçe no' });
+  fireEvent.change(search, { target: { value: '34 AAA 111' } });
+  finished = true;
+  fireEvent(window, new Event('focus'));
+  fireEvent(document, new Event('visibilitychange'));
+  fireEvent(window, new Event('online'));
+  await waitFor(() => expect(screen.queryByRole('link', { name: 'Görüşmeyi aç' })).toBeNull());
+  const reads = fetcher.mock.calls
+    .map(([url]) => url)
+    .filter((url) => url.startsWith('/api/renewals?'));
+  expect(reads).toHaveLength(2);
+  expect(reads[1]).toBe(reads[0]);
+  expect((search as HTMLInputElement).value).toBe('34 AAA 111');
+  expect(document.contains(search)).toBe(true);
+});
 it('returns from the profile and policy to the same renewal section, disclosure and row', async () => {
   vi.stubGlobal(
     'fetch',
@@ -285,7 +422,7 @@ it('returns from the profile and policy to the same renewal section, disclosure 
     }),
   );
   mount('/renewals?q=Örnek');
-  fireEvent.click(await screen.findByRole('link', { name: /^Örnek Müşteri$/ }));
+  fireEvent.click(await screen.findByRole('link', { name: 'Görüşmeyi aç' }));
   await screen.findByRole('heading', { name: item.customer.displayName });
   const details = screen.getByText('Poliçe ve müşteri bilgileri').closest('details')!;
   details.open = true;
@@ -309,7 +446,7 @@ it('returns from the profile and policy to the same renewal section, disclosure 
     'true',
   );
   fireEvent.click(screen.getByRole('link', { name: 'Yenilemelere dön' }));
-  const open = await screen.findByRole('link', { name: /^Örnek Müşteri$/ });
+  const open = await screen.findByRole('link', { name: 'Görüşmeyi aç' });
   await waitFor(() => expect(document.activeElement).toBe(open));
   expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('Örnek');
 });
@@ -346,7 +483,7 @@ it('retries malformed list and detail responses without dropping filters, cursor
   expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('Ornek');
   fireEvent.click(retryList);
   await screen.findByText('Tarih kontrolü gerekiyor');
-  fireEvent.click(screen.getByRole('link', { name: /^Örnek Müşteri$/ }));
+  fireEvent.click(screen.getByRole('link', { name: 'Görüşmeyi aç' }));
   const retryDetail = await screen.findByRole('button', { name: 'Yenilemeyi yeniden yükle' });
   expect(screen.queryByText('Başka müşteri')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Yenileme sonucu' })).toBeNull();
@@ -367,14 +504,66 @@ it('retries malformed list and detail responses without dropping filters, cursor
   expect(fetcher.mock.calls.every(([, request]) => !request?.method)).toBe(true);
 });
 
+it.each([
+  ['OPEN', 'ALL', 'Tüm yenilemelerde ara'],
+  ['LOST', 'ALL', 'Tüm yenilemelerde ara'],
+  ['ALL', 'ALL', 'Tarih sınırını kaldır'],
+  ['NEXT', 'NEXT', 'Tarih sınırını kaldır'],
+  ['PORTFOLIO', 'PORTFOLIO', 'Tarih sınırını kaldır'],
+])(
+  'keeps the original customer and search while widening an empty %s list',
+  async (view, next, action) => {
+    const fetcher = vi.fn(async (_url: string) => response({ items: [], nextCursor: null }));
+    vi.stubGlobal('fetch', fetcher);
+    mount('/renewals?customerId=c1&view=' + view + '&q=Ornek&from=2026-12-01&to=2026-12-31');
+    fireEvent.click(await screen.findByRole('button', { name: action }));
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+    const params = new URL(fetcher.mock.calls[1]![0], 'https://panel.invalid').searchParams;
+    expect(params.get('view')).toBe(next);
+    expect(params.get('customerId')).toBe('c1');
+    expect(params.get('q')).toBe('Ornek');
+    expect(params.has('from') || params.has('to')).toBe(false);
+    expect(screen.getByRole('searchbox')).toHaveProperty('value', 'Ornek');
+    expect(screen.queryByRole('button', { name: action })).toBeNull();
+  },
+);
+it('drops only a conflicting quick deadline and stale cursor, keeping the customer, dates and search', async () => {
+  const fetcher = vi.fn(async (_url: string) => response({ items: [], nextCursor: null }));
+  vi.stubGlobal('fetch', fetcher);
+  const start = shiftDeadlineDay(istanbulDay(), 45)!;
+  const end = shiftDeadlineDay(istanbulDay(), 60)!;
+  mount(
+    '/renewals?view=PORTFOLIO&customerId=c1&q=Ornek&vade=near&cursor=old&from=' +
+      start +
+      '&to=' +
+      end,
+  );
+  const useDates = await screen.findByRole('button', { name: 'Girdiğim tarihleri kullan' });
+  expect(fetcher).not.toHaveBeenCalled();
+  fireEvent.click(useDates);
+  await screen.findByText(/Bu sayfada 0 yenileme/);
+  const params = new URL(fetcher.mock.calls[0]![0], 'https://panel.invalid').searchParams;
+  expect(Object.fromEntries(params)).toEqual({
+    view: 'PORTFOLIO',
+    customerId: 'c1',
+    q: 'Ornek',
+    from: start,
+    to: end,
+    limit: '20',
+  });
+  expect(screen.queryByRole('button', { name: 'Girdiğim tarihleri kullan' })).toBeNull();
+});
 it('applies filters only on submit and resets the old cursor', async () => {
   const fetcher = vi.fn(async (_url: string) => response({ items: [], nextCursor: null }));
   vi.stubGlobal('fetch', fetcher);
   mount('/renewals?cursor=old');
   await screen.findByText(/Bu sayfada 0 yenileme/);
-  fireEvent.change(screen.getByRole('searchbox', { name: 'Müşteri veya poliçe no' }), {
-    target: { value: 'Yeni müşteri' },
-  });
+  fireEvent.change(
+    screen.getByRole('searchbox', { name: 'Müşteri, telefon, plaka veya poliçe no' }),
+    {
+      target: { value: 'Yeni müşteri' },
+    },
+  );
   expect(fetcher).toHaveBeenCalledTimes(1);
   fireEvent.change(screen.getByRole('combobox', { name: 'Yenileme durumu' }), {
     target: { value: 'CLOSED' },

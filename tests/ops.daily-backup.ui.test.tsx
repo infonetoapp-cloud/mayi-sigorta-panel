@@ -58,7 +58,7 @@ it.each([
 });
 
 it.each([
-  ['OK', 'Yeterli', /Bütçe her gün 03:00'te yenilenir/u],
+  ['OK', 'Yeterli', /Sınır her gün 03:00'te yenilenir/u],
   ['EXHAUSTED', 'Bugünlük doldu', /Kalan yenileme ve içe aktarma işleri 03:00'te devam eder/u],
 ] as const)(
   'Y4: arka plan yazma bütçesini %s durumuyla gösterir',
@@ -99,15 +99,15 @@ it.each([
         <OperationsReadinessPage />
       </MemoryRouter>,
     );
-    const card = (await screen.findByRole('heading', { name: 'Arka plan yazma bütçesi' })).closest(
+    const card = (await screen.findByRole('heading', { name: 'Otomatik işlem sınırı' })).closest(
       'li',
     )!;
     expect(within(card).getByText(label)).toBeTruthy();
     expect(card.textContent).toMatch(detail);
     expect(card.textContent).toMatch(
-      status === 'OK' ? /Bugün 12\.345 \/ 50\.000 yazım kullanıldı/u : /49\.800 \/ 50\.000/u,
+      status === 'OK' ? /Bugün 12\.345 \/ 50\.000 kayıt işlemi kullanıldı/u : /49\.800 \/ 50\.000/u,
     );
-    expect(card.textContent).toMatch(/Çalışanların işlemleri bu bütçeden etkilenmez/u);
+    expect(card.textContent).toMatch(/Bu sınır çalışanların işlemlerini etkilemez/u);
     // Bütçe dolması işletim uyarısı sayılmaz.
     expect(screen.getByRole('status').getAttribute('data-attention')).toBe('false');
   },

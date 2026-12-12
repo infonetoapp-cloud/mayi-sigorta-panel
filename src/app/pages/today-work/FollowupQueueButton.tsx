@@ -105,8 +105,8 @@ function FollowupQueue({ owner }: { owner: boolean }) {
       <form role="search" aria-label="Takip araması" onSubmit={searchQueue}>
         <Input
           type="search"
-          aria-label="Müşteri, poliçe veya iş adı"
-          placeholder="Müşteri, poliçe veya iş adı"
+          aria-label="Müşteri, plaka, poliçe veya iş adı"
+          placeholder="Ad, plaka, poliçe veya iş"
           value={search}
           maxLength={80}
           onChange={(event) => setSearch(event.target.value)}
@@ -170,6 +170,12 @@ function FollowupQueue({ owner }: { owner: boolean }) {
       {!!items?.length && (
         <ul className="followup-queue-rows" role="list">
           {items.map((task) => {
+            const topic =
+              task.kind === 'GENERAL'
+                ? task.title
+                : [task.title, task.policyVehicleLabel, task.policyBranchName, task.policyNumber]
+                    .filter(Boolean)
+                    .join(' · ');
             const assignment = task.isUnassigned
               ? 'Sorumlu ata'
               : task.needsReassignment
@@ -209,10 +215,7 @@ function FollowupQueue({ owner }: { owner: boolean }) {
                     (assignRenewal ? assignment : workActionLabel(task)) +
                       ': ' +
                       task.customerDisplayName,
-                    task.title +
-                      (task.kind !== 'GENERAL' && task.policyBranchName
-                        ? ' · ' + task.policyBranchName
-                        : ''),
+                    topic,
                     workStatuses[task.bucket].label,
                     formatter?.format(new Date(task.dueAt)),
                   ]
@@ -222,12 +225,7 @@ function FollowupQueue({ owner }: { owner: boolean }) {
                 >
                   <span className="followup-queue-row-name">
                     <strong>{task.customerDisplayName}</strong>
-                    <span>
-                      {task.title}
-                      {task.kind !== 'GENERAL' && task.policyBranchName
-                        ? ' · ' + task.policyBranchName
-                        : ''}
-                    </span>
+                    <span>{topic}</span>
                   </span>
                   <span className="followup-queue-row-time">
                     <WorkStatus bucket={task.bucket} />
@@ -271,6 +269,7 @@ export function FollowupQueueButton({
         variant="outline"
         aria-haspopup="dialog"
         aria-expanded={open}
+        aria-label="Takip listesi"
         data-list-return-target="followup-queue"
         onClick={(event) => {
           onOpen?.(event);
@@ -285,7 +284,10 @@ export function FollowupQueueButton({
           });
         }}
       >
-        <PanelRightOpen aria-hidden="true" /> Takip listesi
+        <PanelRightOpen aria-hidden="true" />{' '}
+        <span>
+          Takip<span className="followup-label-end"> listesi</span>
+        </span>
       </Button>
       {open && (
         <CustomerEditDialog

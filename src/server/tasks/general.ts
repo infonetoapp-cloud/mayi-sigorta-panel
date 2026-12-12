@@ -1,5 +1,5 @@
 import type { AuthenticatedUserContext } from '../auth/identity';
-import { nextCycleCovered } from '../sales/next-cycle-coverage';
+import { successorCovered } from '../sales/next-cycle-coverage';
 /** Same bounded due/id ordering as renewal rows. Actual GENERAL Tasks, no synthetic renewal. */
 export function generalTaskSelect(
   ctx: AuthenticatedUserContext,
@@ -40,13 +40,7 @@ export function generalTaskSelect(
   ];
   if (!exactId && !customerId && m.type !== 'OWNER') where.push('t.assignee_membership_id=m.id');
   if (!exactId)
-    where.push(`NOT EXISTS (
-    SELECT 1 FROM sales_cases parent
-    JOIN renewal_opportunities renewal ON renewal.agency_id=parent.agency_id AND renewal.id=parent.renewal_id
-    JOIN policies source ON source.agency_id=renewal.agency_id AND source.id=renewal.expiring_policy_id
-    WHERE l.purpose='NEXT_CYCLE' AND parent.agency_id=s.agency_id AND parent.id=s.predecessor_case_id
-      AND ${nextCycleCovered('source', 'renewal', 'coalesce(s.cycle_date,substr(t.due_at,1,10))')}
-  )`);
+    where.push(`NOT ${successorCovered("coalesce(s.cycle_date,date(t.due_at,'+3 hours'))")}`);
   if (queue === 'UNASSIGNED') where.push('t.assignee_membership_id IS NULL');
   if (queue === 'WORK' && m.type === 'OWNER') where.push('t.assignee_membership_id IS NOT NULL');
   const reassignment = `EXISTS(SELECT 1 FROM agency_memberships old JOIN users ou ON ou.id=old.user_id WHERE old.id=t.assignee_membership_id AND (old.status<>'ACTIVE' OR ou.status<>'ACTIVE'))`;
@@ -64,7 +58,7 @@ export function generalTaskSelect(
     args.push(customerId);
   }
   return {
-    sql: `SELECT t.id task_id,t.agency_id,t.customer_id,NULL renewal_id,t.title task_title,t.due_at,t.assignee_membership_id task_assignee_membership_id,t.version task_version,NULL renewal_assignee_membership_id,NULL renewal_state,NULL renewal_version,NULL policy_id,NULL policy_number,NULL policy_end_date,b.name policy_branch_name,NULL policy_insurer_name,NULL policy_insurer_customer_number,CASE WHEN ${reassignment} THEN 1 ELSE 0 END needs_reassignment,0 can_read_policy,c.display_name customer_display_name,NULL customer_email,NULL customer_phone,'GENERAL' task_kind,s.id case_id,NULL primary_contact_name,NULL primary_contact_role,NULL primary_contact_phone
+    sql: `SELECT t.id task_id,t.agency_id,t.customer_id,NULL renewal_id,t.title task_title,t.due_at,t.assignee_membership_id task_assignee_membership_id,t.version task_version,NULL renewal_assignee_membership_id,NULL renewal_state,NULL renewal_version,NULL policy_id,NULL policy_number,NULL policy_end_date,NULL policy_vehicle_label,b.name policy_branch_name,NULL policy_insurer_name,NULL policy_insurer_customer_number,CASE WHEN ${reassignment} THEN 1 ELSE 0 END needs_reassignment,0 can_read_policy,c.display_name customer_display_name,NULL customer_email,NULL customer_phone,'GENERAL' task_kind,s.id case_id,NULL primary_contact_name,NULL primary_contact_role,NULL primary_contact_phone
  FROM tasks t JOIN customers c ON c.agency_id=t.agency_id AND c.id=t.customer_id JOIN agency_memberships m ON m.agency_id=t.agency_id JOIN users u ON u.id=m.user_id JOIN agencies a ON a.id=m.agency_id
  LEFT JOIN sales_case_tasks l ON l.agency_id=t.agency_id AND l.task_id=t.id LEFT JOIN sales_cases s ON s.agency_id=l.agency_id AND s.id=l.case_id LEFT JOIN insurance_branches b ON b.agency_id=s.agency_id AND b.id=s.branch_id
  LEFT JOIN policies gp ON gp.agency_id=t.agency_id AND gp.id=t.policy_id LEFT JOIN insurance_branches pb ON pb.agency_id=gp.agency_id AND pb.id=gp.branch_id WHERE ${where.join(' AND ')}`,

@@ -1,6 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Link, MemoryRouter, Route, Routes, useNavigate, type InitialEntry } from 'react-router';
+import { AccessProvider } from '../src/app/access';
+import PolicyFormPage from '../src/app/pages/policies/PolicyFormPage';
 import PolicyListPage from '../src/app/pages/policies/PolicyListPage';
 import PolicyDetailPage from '../src/app/pages/policies/PolicyDetailPage';
 import PolicyLegacyPage from '../src/app/pages/policies/PolicyLegacyPage';
@@ -51,22 +53,66 @@ function HistoryBack() {
   const navigate = useNavigate();
   return <button onClick={() => void navigate(-1)}>Tarayıcı geri</button>;
 }
-function mount(path: InitialEntry = '/policies') {
+function mount(path: InitialEntry = '/policies', permissions: string[] | null = null) {
   return render(
     <MemoryRouter initialEntries={[path]}>
-      <WorkNavigationProvider>
-        <Link to="/policies/b">Diğer poliçe</Link>
-        <HistoryBack />
-        <Routes>
-          <Route path="/policies" element={<PolicyListPage />} />
-          <Route path="/policies/:policyId" element={<PolicyDetailPage />} />
-          <Route path="/policies/legacy" element={<PolicyLegacyPage />} />
-          <Route path="/customers/:customerId" element={<CustomerProfilePage />} />
-        </Routes>
-      </WorkNavigationProvider>
+      <AccessProvider permissions={permissions} owner={false}>
+        <WorkNavigationProvider>
+          <Link to="/policies/b">Diğer poliçe</Link>
+          <HistoryBack />
+          <Routes>
+            <Route path="/policies" element={<PolicyListPage />} />
+            <Route path="/policies/new" element={<PolicyFormPage />} />
+            <Route path="/policies/:policyId/edit" element={<PolicyFormPage />} />
+            <Route path="/policies/:policyId" element={<PolicyDetailPage />} />
+            <Route path="/policies/legacy" element={<PolicyLegacyPage />} />
+            <Route path="/customers/:customerId" element={<CustomerProfilePage />} />
+          </Routes>
+        </WorkNavigationProvider>
+      </AccessProvider>
     </MemoryRouter>,
   );
 }
+it('shows only the available policy actions without fetching the staff directory', async () => {
+  const fetcher = vi.fn(async (url: string) => response(url === '/api/policies/a' ? policy() : []));
+  vi.stubGlobal('fetch', fetcher);
+  mount('/policies/a?section=management', ['policy.read', 'policy.update', 'customer.read']);
+  await screen.findByRole('link', { name: 'İptal ve kayıt düzeltme' });
+  expect(screen.getByRole('button', { name: 'Poliçeyi iptal et' })).toBeTruthy();
+  expect(screen.queryByText('Poliçe sorumlusu')).toBeNull();
+  expect(fetcher.mock.calls.some(([url]) => url.includes('assignment-options'))).toBe(false);
+});
+it('keeps policy creation and changes out of a read-only session including direct routes', async () => {
+  const read = ['customer.read', 'policy.read'];
+  const fetcher = vi.fn(async (url: string) =>
+    response(
+      url.startsWith('/api/policies?')
+        ? { items: [policy()], nextCursor: null, hasMore: false }
+        : policy(),
+    ),
+  );
+  vi.stubGlobal('fetch', fetcher);
+  const list = mount('/policies', read);
+  const link = await screen.findByRole('link', { name: /POL-a/ });
+  expect(screen.queryByRole('link', { name: 'Yeni poliçe' })).toBeNull();
+  fireEvent.click(link);
+  await screen.findByRole('heading', { name: 'POL-a' });
+  expect(screen.queryByRole('link', { name: 'Poliçeyi düzenle' })).toBeNull();
+  list.unmount();
+  const management = mount('/policies/a?section=management', read);
+  await screen.findByText('Bu poliçede yönetim işlemi yapma yetkiniz yok.');
+  expect(screen.queryByRole('button', { name: 'Poliçeyi iptal et' })).toBeNull();
+  expect(fetcher.mock.calls.some(([url]) => url.includes('assignment-options'))).toBe(false);
+  management.unmount();
+  fetcher.mockClear();
+  for (const path of ['/policies/new', '/policies/a/edit']) {
+    const form = mount(path, read);
+    expect((await screen.findByRole('alert')).textContent).toContain('yetkiniz yok');
+    expect(screen.queryByRole('form')).toBeNull();
+    form.unmount();
+  }
+  expect(fetcher).not.toHaveBeenCalled();
+});
 it('retries an exact number in cancelled policies without dropping filters or carrying an old cursor', async () => {
   const fetcher = vi.fn(async (url: string) => {
     const params = new URL(url, 'https://synthetic.invalid').searchParams;

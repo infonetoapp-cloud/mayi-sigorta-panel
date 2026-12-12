@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { SalesWriteError, verifySalesCommand, type SalesAttempt } from '../sales/sales-write';
-import { readCustomerResource } from '../customers/customer-resource';
+import { CustomerReadError, readCustomerResource } from '../customers/customer-resource';
 import { istanbulToday, validBirthDate } from '../../../shared/customer-profile';
 import { shiftDeadlineDay } from '../renewals/renewal-deadline';
 import { canonicalOccurrence, localOccurrence } from './interaction-model';
@@ -111,7 +111,11 @@ export async function prepareCloseCycle(
     admission.current = null;
     // Another employee may have opened the same renewal case while this form was open.
     if (error.status !== 409) throw error;
-    const latest = await readCloseCycle(current.renewalId, signal);
+    const latest = await readCloseCycle(current.renewalId, signal).catch((cause: unknown) => {
+      // A closed renewal no longer has an open cycle. Preserve the definitive conflict.
+      if (cause instanceof CustomerReadError && [404, 409].includes(cause.status)) throw error;
+      throw cause;
+    });
     if (
       latest.salesCycle &&
       latest.taskId === current.taskId &&

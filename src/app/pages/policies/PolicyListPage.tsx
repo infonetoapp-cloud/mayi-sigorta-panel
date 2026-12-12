@@ -1,5 +1,7 @@
+import { usePolicyAccess } from './use-policy-access';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ArrowRight, Plus, Search, SlidersHorizontal } from 'lucide-react';
+import { vehicleIssueLabels } from '../../../shared/vehicle-review';
 import { istanbulToday } from '../../../shared/customer-profile';
 import { Link, useSearchParams } from 'react-router';
 import { PageHeader } from '../../components/layout/PageContainer';
@@ -28,6 +30,7 @@ const defaultFilters = {
 const views = [
   ['ACTIVE', 'Yürürlükte', 'Yürürlükteki poliçeler'],
   ['EXPIRED', 'Süresi dolan', 'Süresi dolmuş poliçeler'],
+  ['VEHICLE_REVIEW', 'Araç kontrolü', 'Araç kontrolü'],
   ['CANCELLED', 'İptal', 'İptal edilenler'],
   ['VOIDED', 'Geçersiz', 'Geçersiz kayıtlar'],
   ['ALL', 'Tümü', 'Tümü'],
@@ -60,7 +63,8 @@ function requestUrl(applied: ReturnType<typeof filters>, cursor: string | null) 
   let { endFrom, endTo } = applied.advanced;
   if (applied.status === 'ACTIVE' && (!endFrom || endFrom < today)) endFrom = today;
   if (applied.status === 'EXPIRED' && (!endTo || endTo > yesterday)) endTo = yesterday;
-  if (applied.status !== 'ALL')
+  if (applied.status === 'VEHICLE_REVIEW') query.set('vehicleReview', 'required');
+  else if (applied.status !== 'ALL')
     query.set('status', applied.status === 'EXPIRED' ? 'ACTIVE' : applied.status);
   if (endFrom) query.set('endFrom', endFrom);
   if (endTo) query.set('endTo', endTo);
@@ -81,6 +85,7 @@ function filterParams({ search, status, advanced }: ReturnType<typeof filters>) 
 }
 
 export default function PolicyListPage() {
+  const access = usePolicyAccess();
   const [params, setParams] = useSearchParams();
   const applied = useMemo(() => filters(params), [params]);
   const { search: appliedSearch, status, advanced: appliedFilters } = applied;
@@ -113,6 +118,10 @@ export default function PolicyListPage() {
   );
   const { page, tableRegion, advanced, rememberPosition, listUrl, listPositionKey } = useListReturn(
     !!resource.data,
+    undefined,
+    undefined,
+    undefined,
+    status === 'VEHICLE_REVIEW',
   );
   const filterKeys = Object.keys(defaultFilters) as (keyof typeof defaultFilters)[];
   const activeFilterCount = filterKeys.filter(
@@ -153,11 +162,13 @@ export default function PolicyListPage() {
       <PageHeader
         title="Poliçeler"
         action={
-          <Button asChild>
-            <Link to="/policies/new">
-              <Plus aria-hidden="true" /> Yeni poliçe
-            </Link>
-          </Button>
+          access.create && (
+            <Button asChild>
+              <Link to="/policies/new">
+                <Plus aria-hidden="true" /> Yeni poliçe
+              </Link>
+            </Button>
+          )
         }
       />
 
@@ -288,6 +299,12 @@ export default function PolicyListPage() {
           Poliçeler aranıyor…
         </p>
       )}
+      {status === 'VEHICLE_REVIEW' && (
+        <p className="vehicle-review-help">
+          Bağlantısı eksik, araç bilgisi değişmiş veya aracı pasif olan poliçeler. Süresi dolanlar
+          da dahildir. Dönem bilgilerini poliçeyle karşılaştırın.
+        </p>
+      )}
       <PolicyReadNotice {...resource} />
       {resource.error?.status === 400 && cursor && (
         <Button variant="outline" onClick={() => goToPage()}>
@@ -296,7 +313,13 @@ export default function PolicyListPage() {
       )}
       {resource.data && !resource.data.items.length && (
         <div className="customer-state policy-list-empty">
-          <h2>Poliçe bulunamadı</h2>
+          <h2>
+            {status === 'VEHICLE_REVIEW'
+              ? cursor
+                ? 'Bu sayfada kontrol edilecek poliçe kalmadı'
+                : 'Bu görünümde kontrol edilecek araç bağlantısı yok'
+              : 'Poliçe bulunamadı'}
+          </h2>
           <p>
             Aranan görünüm{' '}
             <strong>{views.find(([value]) => value === status)?.[2] ?? 'Seçili filtreler'}</strong>.
@@ -330,7 +353,7 @@ export default function PolicyListPage() {
                 <th scope="col" className="policy-list-premium">
                   Brüt prim
                 </th>
-                <th scope="col">Durum</th>
+                <th scope="col">{status === 'VEHICLE_REVIEW' ? 'Araç bağlantısı' : 'Durum'}</th>
               </tr>
             </thead>
             <tbody role="rowgroup">
@@ -339,7 +362,10 @@ export default function PolicyListPage() {
                   <th scope="row" role="rowheader" className="policy-row-number">
                     <Link
                       className="policy-number-link"
-                      to={`/policies/${encodeURIComponent(policy.id)}`}
+                      to={
+                        `/policies/${encodeURIComponent(policy.id)}` +
+                        (status === 'VEHICLE_REVIEW' ? '?section=vehicle' : '')
+                      }
                       state={{ policyList: listUrl, listPositionKey }}
                       data-list-return-target={policy.id}
                       onClick={rememberPosition}
@@ -374,7 +400,19 @@ export default function PolicyListPage() {
                     {policyMoney(policy.grossPremiumMinor, policy.currency)}
                   </td>
                   <td role="cell" className="policy-row-status">
-                    <PolicyPeriodBadge policy={policy} />
+                    {status !== 'VEHICLE_REVIEW' && <PolicyPeriodBadge policy={policy} />}
+                    {policy.labels?.vehicleIssue && (
+                      <Link
+                        className="vehicle-review-link"
+                        to={`/policies/${encodeURIComponent(policy.id)}?section=vehicle`}
+                        state={{ policyList: listUrl, listPositionKey }}
+                        data-list-return-target={policy.id + ':vehicle'}
+                        onClick={rememberPosition}
+                      >
+                        {vehicleIssueLabels[policy.labels.vehicleIssue]}{' '}
+                        <ArrowRight size={14} aria-hidden="true" />
+                      </Link>
+                    )}
                     {policy.archivedAt && policy.status !== 'ACTIVE' && (
                       <small>{policyStatusLabel[policy.status]}</small>
                     )}

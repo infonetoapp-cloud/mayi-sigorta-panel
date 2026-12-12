@@ -293,7 +293,7 @@ it('retries only authorized policy/list GETs when the write committed but readba
   render(<PolicyPartiesSection policy={policy} onUpdated={updated} />);
   await add();
   fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Kaydedilen tarafları yeniden oku' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Kayıtlı tarafları kontrol et' }));
   await screen.findByText('Poliçe tarafı eklendi.');
   expect(fetcher.mock.calls.filter(([, i]) => i?.method)).toHaveLength(1);
 });

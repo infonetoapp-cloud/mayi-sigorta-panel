@@ -34,12 +34,21 @@ export function useListReturn(
       const records = Array.from(
         (page.current ?? region)?.querySelectorAll<HTMLElement>('[data-list-return-target]') ?? [],
       );
+      // A corrected last row can be replaced by the first record from the next page.
+      // Prefer that new record to jumping backwards or leaving it below the viewport.
+      const replacement =
+        saved?.lastRowIndex === undefined
+          ? undefined
+          : region?.querySelectorAll<HTMLElement>('tbody tr th [data-list-return-target]')[
+              saved.lastRowIndex
+            ];
       const record =
         records.find(
           (element) =>
             element.dataset.listReturnTarget === target &&
             (!keepRowOnChange || !element.closest('details:not([open])')),
         ) ??
+        replacement ??
         saved?.alternatives
           ?.map((candidate) =>
             records.find((element) => element.dataset.listReturnTarget === candidate),
@@ -99,6 +108,7 @@ export function useListReturn(
       url: identity,
       target,
       alternatives,
+      lastRowIndex: row && !row.nextElementSibling ? row.sectionRowIndex : undefined,
       pageScroll: workspaceScrollTop(),
       rowTop: anchor.getBoundingClientRect().top,
       tableScroll: tableRegion.current?.scrollLeft ?? 0,

@@ -41,7 +41,7 @@ import {
 import {
   SalesError,
   listSales,
-  salesDetail,
+  salesRecord,
   salesTask,
   writeSales,
   salesOperation,
@@ -554,7 +554,7 @@ export function registerSalesRoutes(app: Hono<{ Bindings: Env }>, deps: AppDepen
           success: true,
           data: suffix
             ? await salesTask(c.env.DB, a.context, c.req.param('id'))
-            : await salesDetail(c.env.DB, a.context, c.req.param('id')),
+            : await salesRecord(c.env.DB, a.context, c.req.param('id')),
         });
       } catch (e) {
         return error(c, e);

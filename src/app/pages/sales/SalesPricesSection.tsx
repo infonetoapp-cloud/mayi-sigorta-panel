@@ -1,4 +1,5 @@
 import { SalesPriceEventsPanel } from './SalesPriceEventsPanel';
+import { recordCustomerChoice } from './offer-writes';
 import { salesPriceEventLabels } from '../../../shared/sales-price-events';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
@@ -144,6 +145,7 @@ export function SalesPricesSection({
   onRisk,
   onChanged,
   onAvailability,
+  onIssue,
   renewalHistory = false,
   quickEntry = false,
   customerId,
@@ -157,6 +159,7 @@ export function SalesPricesSection({
   onRisk?: (r: PriceRisk) => void;
   onChanged?: () => void;
   onAvailability?: (caseId: string, writable: boolean) => void;
+  onIssue?: (revisionId: string) => void;
   renewalHistory?: boolean;
   quickEntry?: boolean;
   customerId?: string;
@@ -173,6 +176,7 @@ export function SalesPricesSection({
   const [eventRisk, setEventRisk] = useState<PriceRisk>({ dirty: false, unresolved: false });
   const eventBlocked = eventRisk.dirty || eventRisk.unresolved;
   const [quickRisk, setQuickRisk] = useState<PriceRisk>({ dirty: false, unresolved: false });
+  const [choosing, setChoosing] = useState(false);
   const [insurerChoice, setInsurerChoice] = useState<string | null>(null),
     [amount, setAmount] = useState(''),
     [currency, setCurrency] = useState('TRY'),
@@ -231,19 +235,15 @@ export function SalesPricesSection({
   const priceTitle = useRef<HTMLSpanElement>(null);
   const origin = useRef<{ action: string; top: number } | null>(null);
   const panelOpen = !!(draft || history || eventPrice);
-  const locked = busy || !!pending;
+  const locked = busy || !!pending || choosing;
   const writable = caseVersion !== null && page.success && page.data.canManage;
   const quickBlocked = quickRisk.dirty || quickRisk.unresolved;
   const dirty = !!draft || eventRisk.dirty || quickRisk.dirty;
   const unresolved = locked || eventRisk.unresolved || quickRisk.unresolved;
   const recordedOffers = renewalHistory || quickEntry;
-  const latest =
-    quickEntry && !cursor && page.success && !page.data.hasMore
-      ? page.data.items.reduce<(typeof page.data.items)[number] | undefined>(
-          (current, row) => (!current || row.createdAt > current.createdAt ? row : current),
-          undefined,
-        )
-      : undefined;
+  const [addingOffer, setAddingOffer] = useState(false);
+  const hasOffers = page.success && page.data.items.length > 0;
+  const showAmountForm = addingOffer || quickBlocked || (!hasOffers && writable);
   function closePriceEditor() {
     if (locked || eventBlocked) return;
     setDraft(null);
@@ -298,6 +298,30 @@ export function SalesPricesSection({
         action: button.dataset.priceAction,
         top: button.getBoundingClientRect().top,
       };
+  }
+  async function chooseOffer(row: SalesPriceRevision) {
+    if (!writable || !onIssue || saving.current || dirty || unresolved || !canOperate()) return;
+    saving.current = true;
+    setChoosing(true);
+    setError('');
+    setMessage('');
+    try {
+      await recordCustomerChoice(caseId, row.revisionId, 'CHOSEN');
+      if (!live.current) return;
+      setMessage(row.insurerName + ' seçildi. Poliçe bilgilerine geçebilirsiniz.');
+      read.reload();
+      onChanged?.();
+    } catch (cause) {
+      if (live.current)
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : 'Müşteri seçimi doğrulanamadı. Teklifleri yenileyin.',
+        );
+    } finally {
+      saving.current = false;
+      if (live.current) setChoosing(false);
+    }
   }
   function open(price: SalesPriceRevision | null) {
     if (
@@ -424,36 +448,40 @@ export function SalesPricesSection({
     <>
       {quickEntry && (
         <div hidden={panelOpen} className="sales-price-entry">
-          {latest && (
-            <dl className="sales-price-summary">
-              <div>
-                <dt>Son teklifin şirketi</dt>
-                <dd>{latest.insurerName}</dd>
-              </div>
-              <div>
-                <dt>Son teklif</dt>
-                <dd>{formatMoneyMinor(latest.amountMinor, latest.currency)}</dd>
-              </div>
-              <div>
-                <dt>Kayıt zamanı</dt>
-                <dd>
-                  <time dateTime={latest.createdAt}>{when(latest.createdAt)}</time>
-                </dd>
-              </div>
-            </dl>
+          {hasOffers && writable && (
+            <Button
+              type="button"
+              variant="outline"
+              aria-expanded={addingOffer}
+              aria-controls={formId + '-amount'}
+              disabled={locked || quickBlocked || eventBlocked || !canOperate()}
+              onClick={() => {
+                setMessage('');
+                setAddingOffer(!addingOffer);
+              }}
+            >
+              {addingOffer ? 'Tutar girişini kapat' : 'Yeni teklif tutarı gir'}
+            </Button>
           )}
-          <OfferAmountForm
-            enabled={writable}
-            customerId={customerId}
-            canOperate={() => !draft && !locked && !eventBlocked && canOperate()}
-            resolveCase={resolveCase}
-            onRisk={setQuickRisk}
-            onSaved={() => {
-              setCursor(null);
-              read.reload();
-              onChanged?.();
-            }}
-          />
+          <div id={formId + '-amount'} hidden={!showAmountForm}>
+            {showAmountForm && (
+              <OfferAmountForm
+                enabled={writable}
+                customerId={customerId}
+                canOperate={() => !draft && !locked && !eventBlocked && canOperate()}
+                resolveCase={resolveCase}
+                onRisk={setQuickRisk}
+                onSaved={() => {
+                  setQuickRisk({ dirty: false, unresolved: false });
+                  setAddingOffer(false);
+                  setMessage('Teklif tutarı kaydedildi.');
+                  setCursor(null);
+                  read.reload();
+                  onChanged?.();
+                }}
+              />
+            )}
+          </div>
         </div>
       )}
       <Card className="sales-prices">
@@ -521,6 +549,7 @@ export function SalesPricesSection({
             </div>
           )}
           {busy && <p role="status">Fiyat kaydı kontrol ediliyor…</p>}
+          {choosing && <p role="status">Müşteri seçimi kaydediliyor…</p>}
           {page.success && (
             <div ref={listRegion} hidden={panelOpen}>
               {!recordedOffers && (
@@ -726,6 +755,32 @@ export function SalesPricesSection({
                               <div className="sales-price-actions">
                                 {row.source === 'PRICE_REVISION' ? (
                                   <>
+                                    {onIssue &&
+                                      (row.eventState === 'CUSTOMER_ACCEPTED' ? (
+                                        <Button
+                                          type="button"
+                                          data-price-action={row.priceId + ':choose'}
+                                          disabled={dirty || unresolved || !canOperate()}
+                                          onClick={() => onIssue(row.revisionId)}
+                                        >
+                                          Poliçeleştir
+                                        </Button>
+                                      ) : (
+                                        writable && (
+                                          <Button
+                                            type="button"
+                                            variant="outline"
+                                            data-price-action={row.priceId + ':choose'}
+                                            disabled={dirty || unresolved || !canOperate()}
+                                            onClick={(event) => {
+                                              rememberAction(event.currentTarget);
+                                              void chooseOffer(row);
+                                            }}
+                                          >
+                                            Müşteri bunu seçti
+                                          </Button>
+                                        )
+                                      ))}
                                     {page.data.canManage && (
                                       <Button
                                         variant="outline"
