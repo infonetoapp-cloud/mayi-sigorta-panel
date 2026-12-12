@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useCan } from '../../access';
 import type { CustomerDetailDto, ApiResponse } from '../../../shared/types';
 import type { InsurerNumberOptions } from '../../../shared/insurer-customer-number';
 import { Button } from '../../components/ui/button';
@@ -23,6 +24,7 @@ export function CustomerInsurerNumbers({
   onCustomerReload: () => Promise<void>;
   visible: boolean;
 }) {
+  const canWrite = useCan('customer.update') && !customer.archivedAt;
   const root = `/api/customers/${encodeURIComponent(customer.id)}`,
     id = useId();
   const records = useCustomerResource(root + '/insurer-numbers', insurerNumbersSchema);
@@ -196,16 +198,7 @@ export function CustomerInsurerNumbers({
   }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (
-      busy ||
-      pending ||
-      saved ||
-      conflict ||
-      customer.archivedAt ||
-      !insurer ||
-      !number.trim() ||
-      !rows
-    )
+    if (busy || pending || saved || conflict || !canWrite || !insurer || !number.trim() || !rows)
       return;
     void send({
       url: root + '/insurer-numbers/' + encodeURIComponent(insurer),
@@ -246,7 +239,7 @@ export function CustomerInsurerNumbers({
       >
         <div className="customer-number-heading">
           <h2>Şirket müşteri numaraları</h2>
-          {!customer.archivedAt && (
+          {canWrite && (
             <Button
               variant="outline"
               onClick={() => {
@@ -299,7 +292,7 @@ export function CustomerInsurerNumbers({
               method="post"
               onSubmit={submit}
             >
-              <fieldset disabled={busy || !!pending || saved || conflict || !!customer.archivedAt}>
+              <fieldset disabled={busy || !!pending || saved || conflict || !canWrite}>
                 <legend id={id + '-title'}>Şirket ve numara</legend>
                 <label htmlFor={id + '-insurer'}>Sigorta şirketi (zorunlu)</label>
                 <select

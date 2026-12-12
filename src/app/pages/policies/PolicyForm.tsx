@@ -1,10 +1,13 @@
+import { registrationInsurer } from '../customers/customer-creation';
 import { policyInstallmentRange } from '../../../shared/policy-payments';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import {
-  customerPoliciesReturn,
+  customerPolicyFormReturn,
+  renewalProfileReturn,
   customerPoliciesUrl,
 } from '../customers/customer-history-navigation';
+import { CustomerActivity } from '../customers/CustomerPresence';
 import { CustomerFormContext } from '../customers/CustomerFormContext';
 import type { ApiResponse, PolicyDetailDto } from '../../../shared/types';
 import { getCsrfToken, invalidateCsrfToken } from '../../csrf';
@@ -18,9 +21,11 @@ import {
 } from './policy-read-schemas';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
-import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
-import { policyMoney, policyStatusLabel } from './policy-display';
-import { MONEY_INPUT_HELP } from '../../lib/monetary';
+import { UserRound } from 'lucide-react';
+import { CustomerNumberGuard } from '../customers/CustomerNumberGuard';
+import { PolicyCurrency, PolicyPeriodFields } from './PolicyEntryFields';
+import { policyMoney, storedPolicyDate } from './policy-display';
+
 import {
   automaticPolicyProductHint,
   blankPolicyDraft,
@@ -46,20 +51,24 @@ export function PolicyForm({
   customer,
   policy,
   catalogs: initialCatalogs,
-  onLockChange,
 }: {
   customer: { id: string; displayName: string };
   policy?: PolicyDetailDto;
   catalogs: PolicyFormCatalogs;
-  onLockChange?: (locked: boolean) => void;
 }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const profileReturn = customerPoliciesReturn(location.state, customer.id);
+  const profileReturn = customerPolicyFormReturn(location.state, customer.id);
+  const renewalReturn = profileReturn
+    ? undefined
+    : renewalProfileReturn(location.state, customer.id);
   const openedForCustomer =
     !policy && new URLSearchParams(location.search).get('customerId') === customer.id;
   const profileUrl =
     profileReturn?.to ?? (openedForCustomer ? customerPoliciesUrl(customer.id) : undefined);
+  const registrationCompany = openedForCustomer
+    ? registrationInsurer(location.state, customer.id, 'policy')
+    : undefined;
   const [draft, setDraft] = useState<PolicyDraft>(() => {
     if (policy) return policyDraft(policy);
     const next: PolicyDraft = {
@@ -67,10 +76,14 @@ export function PolicyForm({
       insurerId:
         initialCatalogs.insurers.find(
           (insurer) =>
-            insurer.id === initialCatalogs.defaultInsurerId && insurer.status === 'ACTIVE',
+            insurer.id === (registrationCompany ?? initialCatalogs.defaultInsurerId) &&
+            insurer.status === 'ACTIVE',
         )?.id ?? '',
     };
     // A list with a single choice is no choice: fill it so nobody has to pick the only option.
+    const insurers = initialCatalogs.insurers.filter((item) => item.status === 'ACTIVE');
+    if (!registrationCompany && !next.insurerId && insurers.length === 1)
+      next.insurerId = insurers[0]!.id;
     const branches = initialCatalogs.branches.filter((item) => item.status === 'ACTIVE');
     if (branches.length === 1) next.branchId = branches[0]!.id;
     if (next.insurerId && next.branchId)
@@ -79,6 +92,10 @@ export function PolicyForm({
     if (methods.length === 1) next.paymentMethodId = methods[0]!.id;
     return next;
   });
+  const initialDraft = useRef(draft);
+  const dirty = Object.keys(draft).some(
+    (key) => draft[key as keyof PolicyDraft] !== initialDraft.current[key as keyof PolicyDraft],
+  );
   const [catalogs, setCatalogs] = useState(initialCatalogs);
   const [errors, setErrors] = useState<Partial<Record<keyof PolicyDraft, string>>>({});
   const [error, setError] = useState(''),
@@ -93,9 +110,6 @@ export function PolicyForm({
     confirmed = useRef<{ id: string; version: number; renewalPending: boolean } | null>(null);
   const readers = useRef(new Set<AbortController>());
   const locked = busy || blocked || !!pending || needsRead || needsComparison;
-  useEffect(() => {
-    onLockChange?.(locked);
-  }, [locked, onLockChange]);
   useEffect(
     () => () => {
       generation.current++;
@@ -104,6 +118,9 @@ export function PolicyForm({
     },
     [],
   );
+  useEffect(() => {
+    if (error) document.getElementById('policy-form-error')?.focus();
+  }, [error]);
   const endEdited = useRef(false);
   const payments = policyPaymentChoices(catalogs.paymentMethods, policy?.paymentMethodId);
   const method = payments.find((item) => item.id === draft.paymentMethodId);
@@ -164,8 +181,8 @@ export function PolicyForm({
       setNeedsRead(true);
       setError(
         cause instanceof CustomerReadError && cause.code === 'INVALID_RESPONSE'
-          ? 'Poliçe kaydedildi. Gelen detay doğrulanamadı. Kaydedilen poliçeyi yeniden okuyun.'
-          : 'Poliçe kaydedildi. Yetkili detay okunamadı. Kaydedilen poliçeyi yeniden okuyun.',
+          ? 'Poliçe kaydedildi. Bilgileri doğrulayamadık. “Kaydı kontrol et” ile tekrar bakın.'
+          : 'Poliçe kaydedildi. Ayrıntılar yüklenemedi. “Kaydı kontrol et” ile tekrar bakın.',
       );
     } finally {
       if (epoch === generation.current) setBusy(false);
@@ -284,7 +301,7 @@ export function PolicyForm({
       setError('');
     } catch (cause) {
       if (epoch === generation.current) {
-        setError('Güncel sözleşme okunamadı veya erişim izniniz değişti. Yeni yazım yapılmadı.');
+        setError('Güncel poliçe yüklenemedi veya erişiminiz değişti. Değişiklikler kaydedilmedi.');
         const status =
           cause && typeof cause === 'object' && 'status' in cause ? cause.status : undefined;
         if ([401, 403, 404].includes(Number(status))) setBlocked(true);
@@ -311,7 +328,16 @@ export function PolicyForm({
     const invalid = validatePolicy(effective, catalogs, !policy || catalogChanged);
     setErrors(invalid);
     setError('');
-    if (Object.keys(invalid).length) return;
+    if (Object.keys(invalid).length) {
+      const fields = event.currentTarget.querySelectorAll<HTMLElement>('input, select');
+      const first = Array.from(fields).find(
+        (element) => invalid[element.id.slice('contract-'.length) as keyof PolicyDraft],
+      );
+      const target =
+        first ?? (invalid.productId ? document.getElementById('contract-branchId') : null);
+      target?.focus();
+      return;
+    }
     if (policy && !Object.keys(changed).length) {
       setError('En az bir sözleşme bilgisini değiştirin.');
       return;
@@ -351,8 +377,13 @@ export function PolicyForm({
         next.installmentCount = '';
       return next;
     });
-    if (key === 'insurerId' || key === 'branchId' || key === 'productId')
-      setErrors((previous) => ({ ...previous, [key]: undefined, productId: undefined }));
+    setErrors((previous) => {
+      const next = { ...previous, [key]: undefined };
+      if (key === 'insurerId' || key === 'branchId') next.productId = undefined;
+      if (key === 'paymentMethodId') next.installmentCount = undefined;
+      if (key === 'startDate') next.endDate = undefined;
+      return next;
+    });
   }
   const field = (key: keyof PolicyDraft, label: string, type = 'text', maxLength?: number) => (
     <div>
@@ -362,6 +393,9 @@ export function PolicyForm({
         type={type}
         inputMode={key === 'grossPremium' ? 'decimal' : undefined}
         value={draft[key]}
+        required
+        placeholder={key === 'grossPremium' ? 'Örn. 12.500,50' : undefined}
+        autoComplete="off"
         maxLength={maxLength}
         aria-invalid={!!errors[key]}
         aria-describedby={
@@ -372,7 +406,6 @@ export function PolicyForm({
               : undefined
         }
         onChange={(event) => change(key, event.target.value)}
-        onInput={type === 'date' ? (event) => change(key, event.currentTarget.value) : undefined}
       />
       {errors[key] && (
         <p id={`contract-error-${key}`} className="customer-field-error">
@@ -416,6 +449,7 @@ export function PolicyForm({
         <select
           id={`contract-${key}`}
           value={draft[key]}
+          required
           aria-invalid={!!errors[key]}
           aria-describedby={description || undefined}
           onChange={(event) => change(key, event.target.value)}
@@ -463,8 +497,17 @@ export function PolicyForm({
   const minor = premiumMinor(effective.grossPremium.trim());
   return (
     <>
+      {!policy && (
+        <CustomerNumberGuard
+          dirty={!blocked && dirty}
+          unresolved={!blocked && (busy || !!pending || needsRead)}
+          protectSearch
+          label="Poliçe"
+          returnTarget={profileReturn ?? renewalReturn}
+        />
+      )}
       {error && (
-        <p id="policy-form-error" role="alert">
+        <p id="policy-form-error" tabIndex={-1} role="alert">
           {error}
         </p>
       )}
@@ -481,7 +524,7 @@ export function PolicyForm({
           aria-describedby={error ? 'policy-form-error' : undefined}
           onClick={() => void readback()}
         >
-          Kaydedilen poliçeyi yeniden oku
+          Kaydı kontrol et
         </Button>
       )}
       {needsComparison && !blocked && (
@@ -496,109 +539,115 @@ export function PolicyForm({
           noValidate
           onSubmit={submit}
         >
-          <p>
-            <strong>{customer.displayName}</strong> ·{' '}
-            {policy
-              ? 'Müşteri bağlantısı değiştirilemez.'
-              : 'Seçili müşteri için yeni sözleşme dönemi.'}
-          </p>
-          <CustomerFormContext customerId={customer.id} />
-          <fieldset disabled={locked}>
-            <Card>
-              <CardHeader>
-                <CardTitle>Sigorta ve ödeme</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="customer-form-grid">
-                  {select(
-                    'insurerId',
-                    'Sigorta şirketi',
-                    catalogs.insurers.filter((x) => x.status === 'ACTIVE'),
-                  )}
-                  {select(
-                    'branchId',
-                    'Branş',
-                    catalogs.branches.filter((x) => x.status === 'ACTIVE'),
-                  )}
-                  {showProductSelect && select('productId', 'Ürün', products)}
-                  {select('paymentMethodId', 'Ödeme yöntemi', payments)}
-                  {method?.supportsInstallments ? (
-                    range?.min === 1 ? (
-                      <div>
-                        <label htmlFor="contract-installmentCount">Taksit sayısı</label>
-                        <select
-                          id="contract-installmentCount"
-                          value={draft.installmentCount}
-                          onChange={(e) => change('installmentCount', e.target.value)}
-                          aria-invalid={!!errors.installmentCount}
-                        >
-                          <option value="">Seçin</option>
-                          {Array.from({ length: range.max }, (_, i) => i + 1).map((n) => (
-                            <option key={n} value={n}>
-                              {n} taksit
-                            </option>
-                          ))}
-                        </select>
-                        {errors.installmentCount && (
-                          <p className="customer-field-error">{errors.installmentCount}</p>
-                        )}
-                      </div>
-                    ) : (
-                      field('installmentCount', 'Taksit sayısı', 'number')
-                    )
-                  ) : !method && policy?.installmentCount != null ? (
-                    <p>
-                      Mevcut taksit sayısı: {policy.installmentCount}. Yöntem katalogda seçilebilir
-                      olmadığı için taksit bilgisi korunur.
-                    </p>
-                  ) : null}
-                </div>
-                {policy && (
-                  <p className="customer-legacy-hint">
-                    Seçilemeyen mevcut katalog değerleri kendiliğinden değiştirilmez. Katalog/taksit
-                    seçimi değişirse bütün yeni kombinasyon seçilebilir olmalıdır.
-                  </p>
+          <header className="policy-party">
+            <div>
+              <UserRound size={19} aria-hidden="true" />
+              <strong>{customer.displayName}</strong>
+            </div>
+            <CustomerFormContext customerId={customer.id} />
+          </header>
+          <CustomerActivity customerId={customer.id} />
+          {registrationCompany && !draft.insurerId && (
+            <p role="status" className="policy-origin-note">
+              Müşteri kaydındaki şirket kullanılamıyor. Poliçe için sigorta şirketi seçin.
+            </p>
+          )}
+          {!policy && renewalReturn && (
+            <p className="policy-origin-note">
+              Bu poliçe ayrı kaydedilir. Mevcut yenileme kaydının durumu değişmez.
+            </p>
+          )}
+          <fieldset disabled={locked} className="policy-entry-fields">
+            <legend className="sr-only">Poliçe bilgileri</legend>
+            <section>
+              <h2>Poliçe ve dönem</h2>
+              <div className="contract-grid">
+                {select(
+                  'insurerId',
+                  'Sigorta şirketi',
+                  catalogs.insurers.filter((x) => x.status === 'ACTIVE'),
                 )}
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle>Sözleşme dönemi ve prim</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p>
-                  Her poliçe tek bir sözleşme dönemidir. Yenileme için eski dönemin üzerine
-                  yazmayın; yeni poliçe oluşturun.
-                </p>
-                <div className="customer-form-grid">
-                  {field('policyNumber', 'Poliçe numarası', 'text', 200)}
-                  {field('startDate', 'Başlangıç tarihi', 'date')}
-                  {field('endDate', 'Bitiş tarihi', 'date')}
-                  {!policy && (
-                    <p className="customer-legacy-hint">
-                      Bitiş tarihi bir yıl sonrası olarak önerilir. Gerekirse değiştirebilirsiniz.
-                    </p>
-                  )}
-                  {field('grossPremium', 'Brüt prim')}
-                  {field('currency', 'Para birimi', 'text', 3)}
-                  <div>
-                    <span>Poliçe durumu</span>
-                    <p>{policyStatusLabel[draft.status as keyof typeof policyStatusLabel]}</p>
-                    <p className="customer-legacy-hint">
-                      İptal ve hatalı kayıt işlemleri poliçe detayından yapılır.
-                    </p>
-                  </div>
+                {select(
+                  'branchId',
+                  'Branş',
+                  catalogs.branches.filter((x) => x.status === 'ACTIVE'),
+                )}
+                {showProductSelect && select('productId', 'Ürün', products)}
+              </div>
+              <div className="contract-grid">
+                {field('policyNumber', 'Poliçe numarası', 'text', 200)}
+                <PolicyPeriodFields
+                  prefix="contract"
+                  draft={draft}
+                  change={change}
+                  errors={errors}
+                  restoreYear={
+                    policy
+                      ? undefined
+                      : () => {
+                          change('endDate', defaultPolicyEnd(draft.startDate));
+                          endEdited.current = false;
+                        }
+                  }
+                />
+              </div>
+            </section>
+            <section>
+              <h2>Prim ve ödeme</h2>
+              <div className="contract-grid">
+                <div>
+                  {field('grossPremium', 'Brüt prim', 'text', 64)}
+                  <small id="contract-premium-help">12500 veya 12.500,50 yazabilirsiniz.</small>
                 </div>
-                <p id="contract-premium-help" className="customer-legacy-hint">
-                  {MONEY_INPUT_HELP} Para birimi: TRY (Türk lirası); döviz poliçede USD veya EUR
-                  yazın.
+                <PolicyCurrency prefix="contract" draft={draft} errors={errors} change={change} />
+                {select('paymentMethodId', 'Ödeme yöntemi', payments)}
+                {method?.supportsInstallments ? (
+                  range?.min === 1 ? (
+                    <div>
+                      <label htmlFor="contract-installmentCount">Taksit sayısı</label>
+                      <select
+                        id="contract-installmentCount"
+                        value={draft.installmentCount}
+                        onChange={(e) => change('installmentCount', e.target.value)}
+                        aria-invalid={!!errors.installmentCount}
+                        aria-describedby={
+                          errors.installmentCount ? 'contract-error-installmentCount' : undefined
+                        }
+                        required
+                      >
+                        <option value="">Seçin</option>
+                        {Array.from({ length: range.max }, (_, i) => i + 1).map((n) => (
+                          <option key={n} value={n}>
+                            {n} taksit
+                          </option>
+                        ))}
+                      </select>
+                      {errors.installmentCount && (
+                        <p id="contract-error-installmentCount" className="customer-field-error">
+                          {errors.installmentCount}
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    field('installmentCount', 'Taksit sayısı', 'number')
+                  )
+                ) : !method && policy?.installmentCount != null ? (
+                  <p>
+                    Mevcut taksit sayısı: {policy.installmentCount}. Yöntem katalogda seçilebilir
+                    olmadığı için taksit bilgisi korunur.
+                  </p>
+                ) : null}
+              </div>
+              {policy && (
+                <p className="customer-legacy-hint">
+                  Eski katalog değerleri siz değiştirene kadar korunur.
                 </p>
-              </CardContent>
-            </Card>
+              )}
+            </section>
           </fieldset>
           {comparison && (
             <aside className="company-contact-comparison" role="status">
-              <strong>Sunucudan alınan karşılaştırma kaydı · sürüm {comparison.version}</strong>
+              <strong>Güncel poliçe · sürüm {comparison.version}</strong>
               <dl className="customer-info-grid">
                 {Object.entries(contractValues(policyDraft(comparison))).map(([key, value]) => (
                   <div key={key}>
@@ -636,43 +685,48 @@ export function PolicyForm({
                 ))}
               </dl>
               <p>
-                Taslağınız korundu. Yalnız orijinal taslakta değiştirdiğiniz alanlar, bu
-                karşılaştırma sürümüyle gönderilecek. Farkları inceleyerek yeniden onaylayın.
+                Taslağınız duruyor. Güncel bilgileri kontrol edip tekrar onaylayın. Yalnızca sizin
+                değiştirdiğiniz alanlar kaydedilecek.
               </p>
             </aside>
           )}
-          <aside className="company-contact-comparison" aria-label="Sözleşme özeti">
-            <strong>Sözleşme özeti</strong>
-            <p>
-              {effective.policyNumber || 'Numara girilmedi'} ·{' '}
-              {effective.startDate || 'Başlangıç girilmedi'} –{' '}
-              {effective.endDate || 'Bitiş girilmedi'} ·{' '}
-              {minor === null
-                ? 'Prim girilmedi/geçersiz'
-                : policyMoney(Number(minor), effective.currency)}
-            </p>
-          </aside>
-          <div className="customer-form-actions">
-            <Button type="submit" disabled={locked}>
-              {policy
-                ? comparison
-                  ? 'Karşılaştırdım, değişiklikleri kaydet'
-                  : 'Değişiklikleri kaydet'
-                : 'Poliçeyi oluştur'}
-            </Button>
-            <Button asChild variant="outline">
-              <Link
-                to={
-                  policy
-                    ? `/policies/${encodeURIComponent(policy.id)}`
-                    : (profileUrl ?? '/policies')
-                }
-                state={policy ? location.state : profileReturn?.state}
-              >
-                {profileUrl ? 'Vazgeç' : 'Poliçelere dön'}
-              </Link>
-            </Button>
-          </div>
+          <footer className="policy-review">
+            <aside aria-label="Sözleşme özeti">
+              <strong>
+                {minor === null ? 'Brüt prim' : policyMoney(Number(minor), effective.currency)}
+              </strong>
+              <span>
+                {[
+                  effective.policyNumber.trim(),
+                  effective.startDate && storedPolicyDate(effective.startDate),
+                  effective.endDate && storedPolicyDate(effective.endDate),
+                ]
+                  .filter(Boolean)
+                  .join(' · ') || 'Poliçe bilgilerini girin'}
+              </span>
+            </aside>
+            <div className="customer-form-actions">
+              <Button type="submit" disabled={locked}>
+                {policy
+                  ? comparison
+                    ? 'Karşılaştırdım, değişiklikleri kaydet'
+                    : 'Değişiklikleri kaydet'
+                  : 'Poliçeyi oluştur'}
+              </Button>
+              <Button asChild variant="outline">
+                <Link
+                  to={
+                    policy
+                      ? `/policies/${encodeURIComponent(policy.id)}`
+                      : (renewalReturn?.to ?? profileUrl ?? '/policies')
+                  }
+                  state={policy ? location.state : (renewalReturn?.state ?? profileReturn?.state)}
+                >
+                  {profileUrl ? 'Vazgeç' : 'Poliçelere dön'}
+                </Link>
+              </Button>
+            </div>
+          </footer>
         </form>
       )}
     </>

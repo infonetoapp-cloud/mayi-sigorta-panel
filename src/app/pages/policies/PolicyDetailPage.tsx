@@ -1,3 +1,5 @@
+import { RecordDocuments } from '../../components/RecordDocuments';
+import { usePolicyAccess } from './use-policy-access';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import { useEffect, useMemo, useState } from 'react';
 import { PolicyVehicleSection } from './PolicyVehicleSection';
@@ -7,6 +9,7 @@ import { PolicyManagementSection } from './PolicyManagementSection';
 import { PolicyLifecycleSection } from './PolicyLifecycleSection';
 import type { PolicyDetailDto } from '../../../shared/types';
 import { BackLink } from '../../components/layout/BackLink';
+import { CustomerActivity } from '../customers/CustomerPresence';
 import { PageHeader } from '../../components/layout/PageContainer';
 import { Button } from '../../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
@@ -15,9 +18,11 @@ import {
   customerHistoryReturn,
   customerPoliciesReturn,
   customerPoliciesUrl,
+  renewalProfileReturn,
   renewalRecordReturn,
 } from '../customers/customer-history-navigation';
 import { policyDetailFor } from './policy-read-schemas';
+import { PolicyNextSteps } from './PolicyNextSteps';
 import { ReturnToWork, useWorkReturnBookmark } from '../today-work/work-navigation';
 import {
   storedPolicyDate,
@@ -45,6 +50,7 @@ function PolicyPage({ id }: { id: string }) {
   const location = useLocation();
   const workOrigin = useWorkReturnBookmark();
   const [params] = useSearchParams();
+  const vehicleReview = params.get('section') === 'vehicle';
   const section = sections.some(([key]) => key === params.get('section'))
     ? params.get('section')!
     : 'general';
@@ -60,6 +66,7 @@ function PolicyPage({ id }: { id: string }) {
       ? refreshed
       : state.data
     : undefined;
+  const access = usePolicyAccess(policy);
   function acceptUpdated(fresh: PolicyDetailDto) {
     if (fresh.id !== id) return;
     setRefreshed((previous) => (previous && previous.version > fresh.version ? previous : fresh));
@@ -74,6 +81,9 @@ function PolicyPage({ id }: { id: string }) {
     returnTo === back && typeof listKey === 'string' ? { listPositionKey: listKey } : undefined;
   const profileReturn = customerPoliciesReturn(location.state, policy?.customer.id);
   const createdForCustomer = !!policy && location.state?.policyCreated === id;
+  const createdFromRenewal = createdForCustomer
+    ? renewalProfileReturn(location.state, policy.customer.id)
+    : undefined;
   let profileUrl =
     profileReturn?.to ?? (createdForCustomer ? customerPoliciesUrl(policy.customer.id) : undefined);
   if (profileUrl && createdForCustomer) {
@@ -85,7 +95,14 @@ function PolicyPage({ id }: { id: string }) {
   const historyReturn = customerHistoryReturn(location.state, policy?.customer.id);
   const renewalReturn = renewalRecordReturn(location.state, id, 'policyId');
   const otherSection = otherSections.some(([key]) => section === key);
+  const showLifecycle = (access.update && access.customer) || policy?.status !== 'ACTIVE';
+  function managementLabel(defaultLabel: string) {
+    if (!access.assign)
+      return policy?.status === 'ACTIVE' ? 'İptal ve kayıt düzeltme' : 'İşlem geçmişi';
+    return showLifecycle ? defaultLabel : 'Poliçe sorumlusu';
+  }
   function sectionLink([key, label]: (typeof sections)[number]) {
+    if (key === 'management' && !access.assign && !showLifecycle) return null;
     return (
       <Link
         key={key}
@@ -93,18 +110,26 @@ function PolicyPage({ id }: { id: string }) {
         state={location.state}
         aria-current={section === key ? 'page' : undefined}
       >
-        {label}
+        {key === 'management' ? managementLabel(label) : label}
       </Link>
     );
   }
   return (
     <div className="customer-modern policy-modern policy-detail">
-      {profileUrl ? (
+      {createdFromRenewal ? (
+        <BackLink to={createdFromRenewal.to} state={createdFromRenewal.state}>
+          Yenilemeye dön
+        </BackLink>
+      ) : profileUrl ? (
         <BackLink
           to={profileUrl}
           state={
             createdForCustomer
-              ? { ...profileReturn?.state, listPositionKey: undefined, savedPolicyId: id }
+              ? {
+                  ...(profileReturn ?? historyReturn)?.state,
+                  listPositionKey: undefined,
+                  savedPolicyId: id,
+                }
               : profileReturn?.state
           }
         >
@@ -134,146 +159,190 @@ function PolicyPage({ id }: { id: string }) {
               description={`${policy.customer.displayName} · ${policy.branch.name}`}
               action={<PolicyPeriodBadge policy={policy} />}
             />
-            {section === 'general' && (
-              <div className="policy-detail-actions">
-                {!policy.archivedAt && policy.status === 'ACTIVE' && (
-                  <Button asChild>
-                    <Link
-                      to={`/policies/${encodeURIComponent(policy.id)}/edit`}
-                      state={location.state}
-                    >
-                      Poliçeyi düzenle
-                    </Link>
-                  </Button>
-                )}
-                {canReadRenewals && (
-                  <PolicyRenewalLink policyId={policy.id} customerId={policy.customerId} />
-                )}
-                {canReadClaims && (
-                  <Button asChild variant="outline">
-                    <Link to={`/claims?policyId=${encodeURIComponent(policy.id)}`}>
-                      Hasar dosyaları
-                    </Link>
-                  </Button>
-                )}
-              </div>
-            )}
-          </div>
-          {location.state?.policySaved === policy.id && (
-            <p role="status">
-              {location.state.renewalPending === true
-                ? 'Poliçe kaydedildi. Yenileme kaydı henüz doğrulanamadı.'
-                : 'Poliçe kaydedildi ve güncel detay doğrulandı.'}
-            </p>
-          )}
-          {policy.archivedAt && (
-            <p className="customer-legacy-hint">
-              {policy.status !== 'ACTIVE' ? `${policyStatusLabel[policy.status]} · ` : ''}
-              Bu poliçe yalnız görüntülenebilir.
-            </p>
-          )}
-          <nav className="policy-detail-nav" aria-label="Poliçe bölümleri">
-            <div className="policy-detail-main-nav">{mainSections.map(sectionLink)}</div>
-            <details className="policy-detail-more" open={otherSection}>
-              <summary>Diğer işlemler</summary>
-              <div className="policy-detail-other-nav">{otherSections.map(sectionLink)}</div>
-            </details>
-          </nav>
-          {section === 'general' ? (
-            <Card>
-              <CardHeader>
-                <CardTitle>Sözleşme bilgileri</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <dl className="customer-info-grid">
-                  <div>
-                    <dt>Müşteri</dt>
-                    <dd>
+            {vehicleReview ? (
+              <Button asChild variant="outline">
+                <Link to={'/policies/' + encodeURIComponent(id)} state={location.state}>
+                  Poliçe detayını aç
+                </Link>
+              </Button>
+            ) : (
+              section === 'general' && (
+                <div className="policy-detail-actions">
+                  {access.update && !policy.archivedAt && policy.status === 'ACTIVE' && (
+                    <Button asChild>
                       <Link
-                        className="customer-name"
-                        to={`/customers/${encodeURIComponent(policy.customer.id)}`}
+                        to={`/policies/${encodeURIComponent(policy.id)}/edit`}
                         state={location.state}
                       >
-                        {policy.customer.displayName}
+                        Poliçeyi düzenle
                       </Link>
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Sigortacı</dt>
-                    <dd>
-                      {policy.insurer.name}
-                      {policy.insurer.status === 'INACTIVE' ? ' (Pasif katalog kaydı)' : ''}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Ürün</dt>
-                    <dd>
-                      {policy.product.name}
-                      {policy.product.status === 'INACTIVE' ? ' (Pasif katalog kaydı)' : ''}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Branş</dt>
-                    <dd>
-                      {policy.branch.name}
-                      {policy.branch.status === 'INACTIVE' ? ' (Pasif katalog kaydı)' : ''}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Ödeme yöntemi</dt>
-                    <dd>
-                      {policy.paymentMethod.name}
-                      {policy.paymentMethod.status === 'INACTIVE' ? ' (Pasif katalog kaydı)' : ''}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Başlangıç tarihi</dt>
-                    <dd>{storedPolicyDate(policy.startDate)}</dd>
-                  </div>
-                  <div>
-                    <dt>Bitiş tarihi</dt>
-                    <dd>{storedPolicyDate(policy.endDate)}</dd>
-                  </div>
-                  <div>
-                    <dt>Brüt prim</dt>
-                    <dd>{policyMoney(policy.grossPremiumMinor, policy.currency)}</dd>
-                  </div>
-                  <div>
-                    <dt>Para birimi</dt>
-                    <dd>{policy.currency}</dd>
-                  </div>
-                  <div>
-                    <dt>Taksit sayısı</dt>
-                    <dd>{policy.installmentCount ?? 'Belirtilmedi'}</dd>
-                  </div>
-                </dl>
-              </CardContent>
-            </Card>
-          ) : section === 'parties' ? (
-            <PolicyPartiesSection key={`parties:${id}`} policy={policy} onUpdated={acceptUpdated} />
-          ) : section === 'management' ? (
-            <PolicyManagementSection
-              key={`management:${id}`}
+                    </Button>
+                  )}
+                  {canReadRenewals && (
+                    <PolicyRenewalLink policyId={policy.id} customerId={policy.customerId} />
+                  )}
+                  {!policy.archivedAt && (
+                    <RecordDocuments
+                      ownerType="POLICY"
+                      ownerId={policy.id}
+                      label={policy.policyNumber}
+                      readOnly={policy.status !== 'ACTIVE'}
+                    />
+                  )}
+                  {canReadClaims && (
+                    <Button asChild variant="outline">
+                      <Link to={`/claims?policyId=${encodeURIComponent(policy.id)}`}>
+                        Hasar dosyaları
+                      </Link>
+                    </Button>
+                  )}
+                </div>
+              )
+            )}
+          </div>
+          {!policy.archivedAt && <CustomerActivity customerId={policy.customerId} />}
+          {vehicleReview ? (
+            <PolicyVehicleSection
+              key={'review:' + id}
               policy={policy}
+              visible
+              review
               onUpdated={acceptUpdated}
             />
           ) : (
-            <PolicyAppendSection
-              key={`${id}:${section}`}
-              kind={section as 'amendments' | 'external-references'}
-              policy={policy}
-              onUpdated={acceptUpdated}
-            />
+            <>
+              {section === 'general' && (
+                <PolicyNextSteps
+                  policy={policy}
+                  message={
+                    location.state?.policySaved !== policy.id
+                      ? undefined
+                      : location.state.renewalPending === true
+                        ? 'Poliçe kaydedildi. Yenileme kaydı henüz doğrulanamadı.'
+                        : 'Poliçe kaydedildi ve güncel detay doğrulandı.'
+                  }
+                />
+              )}
+              {policy.archivedAt && (
+                <p className="customer-legacy-hint">
+                  {policy.status !== 'ACTIVE' ? `${policyStatusLabel[policy.status]} · ` : ''}
+                  Bu poliçe yalnız görüntülenebilir.
+                </p>
+              )}
+              <nav className="policy-detail-nav" aria-label="Poliçe bölümleri">
+                <div className="policy-detail-main-nav">{mainSections.map(sectionLink)}</div>
+                <details className="policy-detail-more" open={otherSection}>
+                  <summary>Diğer işlemler</summary>
+                  <div className="policy-detail-other-nav">{otherSections.map(sectionLink)}</div>
+                </details>
+              </nav>
+              {section === 'general' ? (
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Sözleşme bilgileri</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <dl className="customer-info-grid">
+                      <div>
+                        <dt>Müşteri</dt>
+                        <dd>
+                          <Link
+                            className="customer-name"
+                            to={`/customers/${encodeURIComponent(policy.customer.id)}`}
+                            state={location.state}
+                          >
+                            {policy.customer.displayName}
+                          </Link>
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Sigortacı</dt>
+                        <dd>
+                          {policy.insurer.name}
+                          {policy.insurer.status === 'INACTIVE' ? ' (Pasif katalog kaydı)' : ''}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Ürün</dt>
+                        <dd>
+                          {policy.product.name}
+                          {policy.product.status === 'INACTIVE' ? ' (Pasif katalog kaydı)' : ''}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Branş</dt>
+                        <dd>
+                          {policy.branch.name}
+                          {policy.branch.status === 'INACTIVE' ? ' (Pasif katalog kaydı)' : ''}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Ödeme yöntemi</dt>
+                        <dd>
+                          {policy.paymentMethod.name}
+                          {policy.paymentMethod.status === 'INACTIVE'
+                            ? ' (Pasif katalog kaydı)'
+                            : ''}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Başlangıç tarihi</dt>
+                        <dd>{storedPolicyDate(policy.startDate)}</dd>
+                      </div>
+                      <div>
+                        <dt>Bitiş tarihi</dt>
+                        <dd>{storedPolicyDate(policy.endDate)}</dd>
+                      </div>
+                      <div>
+                        <dt>Brüt prim</dt>
+                        <dd>{policyMoney(policy.grossPremiumMinor, policy.currency)}</dd>
+                      </div>
+                      <div>
+                        <dt>Para birimi</dt>
+                        <dd>{policy.currency}</dd>
+                      </div>
+                      <div>
+                        <dt>Taksit sayısı</dt>
+                        <dd>{policy.installmentCount ?? 'Belirtilmedi'}</dd>
+                      </div>
+                    </dl>
+                  </CardContent>
+                </Card>
+              ) : section === 'parties' ? (
+                <PolicyPartiesSection
+                  key={`parties:${id}`}
+                  policy={policy}
+                  onUpdated={acceptUpdated}
+                />
+              ) : section === 'management' ? (
+                access.assign ? (
+                  <PolicyManagementSection
+                    key={`management:${id}`}
+                    policy={policy}
+                    onUpdated={acceptUpdated}
+                  />
+                ) : !showLifecycle ? (
+                  <p>Bu poliçede yönetim işlemi yapma yetkiniz yok.</p>
+                ) : null
+              ) : (
+                <PolicyAppendSection
+                  key={`${id}:${section}`}
+                  kind={section as 'amendments' | 'external-references'}
+                  policy={policy}
+                  onUpdated={acceptUpdated}
+                />
+              )}
+              {vehicleVisited && (
+                <PolicyVehicleSection
+                  key={`vehicle:${id}`}
+                  policy={policy}
+                  onUpdated={acceptUpdated}
+                  visible={section === 'general'}
+                />
+              )}
+            </>
           )}
-          {vehicleVisited && (
-            <PolicyVehicleSection
-              key={`vehicle:${id}`}
-              policy={policy}
-              onUpdated={acceptUpdated}
-              visible={section === 'general'}
-            />
-          )}
-          {section === 'management' && (
+          {section === 'management' && showLifecycle && (
             <PolicyLifecycleSection
               key={`lifecycle:${id}`}
               policy={policy}
@@ -293,10 +362,12 @@ export default function PolicyDetailPage() {
 /** Opens the renewal that belongs to this policy, when there is one the reader may see. */
 function PolicyRenewalLink({ policyId, customerId }: { policyId: string; customerId: string }) {
   const { data } = useCustomerResource(
-    '/api/renewals?' + new URLSearchParams({ view: 'ALL', customerId, limit: '50' }),
+    '/api/renewals?' + new URLSearchParams({ view: 'ALL', customerId, policyId, limit: '1' }),
     renewalBrowsePageSchema,
   );
-  const renewal = data?.items.find((item) => item.policy.id === policyId);
+  const renewal = data?.items.find(
+    (item) => item.policy.id === policyId && item.customer.id === customerId,
+  );
   if (!renewal) return null;
   return (
     <Button asChild variant="outline">

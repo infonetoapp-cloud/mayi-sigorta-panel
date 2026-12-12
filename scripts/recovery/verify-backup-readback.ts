@@ -8,12 +8,17 @@ import { readLatestBackup, safeErrorCode } from './backup-source';
 
 const args = new Set(process.argv.slice(2));
 const restoration = args.has('--restore-in-memory');
+const rehearsal = args.has('--rehearse-presence');
 
 async function main() {
   if (
+    (rehearsal && (!restoration || !args.has('--daily'))) ||
     [...args].some(
       (arg) =>
-        arg !== '--restore-in-memory' && arg !== '--existing-read-profile' && arg !== '--daily',
+        arg !== '--restore-in-memory' &&
+        arg !== '--existing-read-profile' &&
+        arg !== '--daily' &&
+        arg !== '--rehearse-presence',
     )
   )
     throw new Error('CLI_ARGUMENTS_INVALID');
@@ -28,10 +33,11 @@ async function main() {
     process.exitCode = 1;
     return;
   }
-  if (!restoration || !original) {
+  if (!restoration) {
     info(JSON.stringify(summary));
     return;
   }
+  if (!original?.byteLength) throw new Error('BACKUP_RESTORE_EVIDENCE_MISSING');
   let local: DatabaseSync | undefined;
   try {
     const prepared = prepareNativeD1Restore(original, sourceAcceptance);
@@ -46,9 +52,13 @@ async function main() {
     )
       throw new Error('LOCAL_RESTORE_INTEGRITY_FAILED');
     await verifyOperationalRecovery((query) => database.prepare(query).all());
+    const presence = rehearsal
+      ? await (await import('./rehearse-presence')).rehearsePresence(database)
+      : undefined;
     info(
       JSON.stringify({
         ...summary,
+        presence,
         localProof: 'SQLITE_SEALED',
         bytes: original.byteLength,
         elapsedMs: Math.round(performance.now() - started),

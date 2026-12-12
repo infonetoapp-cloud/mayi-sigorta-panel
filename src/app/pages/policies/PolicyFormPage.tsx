@@ -1,5 +1,9 @@
-import { useMemo, useState } from 'react';
-import { useLocation, useParams, useSearchParams } from 'react-router';
+import { usePolicyAccess } from './use-policy-access';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router';
+import { ChevronRight, Search } from 'lucide-react';
+import { useCan } from '../../access';
+import { formatPhone } from '../../../shared/phone';
 import type { PolicyDetailDto } from '../../../shared/types';
 import { PageHeader } from '../../components/layout/PageContainer';
 import { BackLink } from '../../components/layout/BackLink';
@@ -7,7 +11,7 @@ import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { useCustomerResource } from '../customers/customer-resource';
 import {
-  customerPoliciesReturn,
+  customerPolicyFormReturn,
   customerPoliciesUrl,
   renewalProfileReturn,
 } from '../customers/customer-history-navigation';
@@ -22,34 +26,19 @@ import {
 function ReadyForm({
   customer,
   policy,
-  onLockChange,
 }: {
   customer: { id: string; displayName: string };
   policy?: PolicyDetailDto;
-  onLockChange?: (locked: boolean) => void;
 }) {
   const state = useCustomerResource('/api/catalogs/selectable', policyFormCatalogsSchema);
   return (
     <>
       <PolicyReadNotice {...state} />
-      {state.data && (
-        <PolicyForm
-          customer={customer}
-          policy={policy}
-          catalogs={state.data}
-          onLockChange={onLockChange}
-        />
-      )}
+      {state.data && <PolicyForm customer={customer} policy={policy} catalogs={state.data} />}
     </>
   );
 }
-function CustomerOrigin({
-  id,
-  onLockChange,
-}: {
-  id: string;
-  onLockChange: (locked: boolean) => void;
-}) {
+function CustomerOrigin({ id }: { id: string }) {
   const decoder = useMemo(() => policyFormCustomerFor(id), [id]);
   const state = useCustomerResource(`/api/customers/${encodeURIComponent(id)}`, decoder);
   return (
@@ -59,97 +48,134 @@ function CustomerOrigin({
         (state.data.archivedAt ? (
           <p role="alert">Kaynak müşteri kullanılamıyor; yeni poliçe oluşturulamaz.</p>
         ) : (
-          <ReadyForm customer={state.data} onLockChange={onLockChange} />
+          <ReadyForm customer={state.data} />
         ))}
     </>
   );
 }
 function NewPolicy({ origin }: { origin: string | null }) {
-  const [, setLocked] = useState(false);
-  return origin !== null ? (
-    <CustomerOrigin id={origin} onLockChange={setLocked} />
-  ) : (
-    <CustomerPicker />
-  );
+  return origin !== null ? <CustomerOrigin id={origin} /> : <CustomerPicker />;
 }
 function CustomerPicker() {
-  const [selected, setSelected] = useState<string | null>(null),
-    [search, setSearch] = useState(''),
-    [query, setQuery] = useState(''),
-    [locked, setLocked] = useState(false);
+  const canCreate = useCan('customer.create');
+  const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
+  const term = search.trim();
+  const short = term.length > 0 && !/[\p{L}\p{N}]{2}/u.test(term);
+  useEffect(() => {
+    if (short || term === query) return;
+    const timer = setTimeout(() => setQuery(term), 300);
+    return () => clearTimeout(timer);
+  }, [term, query, short]);
   const params = new URLSearchParams({ limit: '20' });
   if (query) params.set('search', query);
-  const choices = useCustomerResource(`/api/customers?${params}`, policyFormCustomersSchema);
+  const waiting = term !== query;
+  const choices = useCustomerResource(
+    short || waiting ? null : '/api/customers?' + params,
+    policyFormCustomersSchema,
+  );
   return (
-    <>
+    <section className="policy-picker" aria-label="Poliçe müşterisi">
+      <div className="policy-picker-title">
+        <h2>Müşteri seçin</h2>
+        {canCreate && (
+          <Button variant="outline" asChild>
+            <Link to="/customers/new">Yeni müşteri ekle</Link>
+          </Button>
+        )}
+      </div>
       <form
-        className="policy-filters customer-form-grid"
+        role="search"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!locked) {
-            const next = search.trim();
-            if (next === query) choices.reload();
-            else setQuery(next);
+          if (!short) {
+            if (waiting) setQuery(term);
+            else choices.reload();
           }
         }}
       >
-        <div>
-          <label htmlFor="policy-customer-search">Müşteri ara</label>
-          <Input
-            id="policy-customer-search"
-            value={search}
-            maxLength={200}
-            disabled={locked}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-        </div>
-        <Button type="submit" disabled={locked}>
-          Müşterileri ara
+        <label className="sr-only" htmlFor="policy-customer-search">
+          Müşteri ara
+        </label>
+        <Input
+          id="policy-customer-search"
+          type="search"
+          autoComplete="off"
+          value={search}
+          maxLength={200}
+          placeholder="Ad, unvan veya telefon"
+          onChange={(event) => setSearch(event.target.value)}
+        />
+        <Button type="submit" aria-label="Müşterileri ara" disabled={short}>
+          <Search aria-hidden="true" />
+          Ara
         </Button>
-        <div>
-          <label htmlFor="policy-customer">Müşteri</label>
-          <select
-            id="policy-customer"
-            value={selected ?? ''}
-            disabled={locked}
-            onChange={(event) => {
-              setSelected(event.target.value || null);
-              setLocked(false);
-            }}
-          >
-            <option value="">Müşteri seçin</option>
-            {selected && !choices.data?.items.some((x) => x.id === selected) && (
-              <option value={selected}>Seçili kaynak müşteri</option>
-            )}
-            {choices.data?.items.map((item) => (
-              <option key={item.id} value={item.id} disabled={!!item.archivedAt}>
-                {item.displayName}
-                {item.archivedAt ? ' (İşleme kapalı)' : ''}
-              </option>
-            ))}
-          </select>
-        </div>
-        <p className="customer-legacy-hint">Poliçenin düzenleneceği müşteriyi seçin.</p>
       </form>
-      <PolicyReadNotice {...choices} />
-      {selected === '' ? (
-        <p role="alert">Kaynak müşteri kullanılamıyor.</p>
-      ) : selected ? (
-        <CustomerOrigin key={selected} id={selected} onLockChange={setLocked} />
+      {short ? (
+        <p role="status">En az iki harf veya rakam girin.</p>
+      ) : waiting ? (
+        <p role="status">Müşteriler aranıyor…</p>
       ) : (
-        <p>Devam etmek için müşteriyi seçin.</p>
+        <>
+          <PolicyReadNotice {...choices} />
+          {choices.data &&
+            (choices.data.items.length ? (
+              <>
+                {choices.data.hasMore && (
+                  <p>İlk 20 kayıt gösteriliyor. Aramayı daraltabilirsiniz.</p>
+                )}
+                <ul>
+                  {choices.data.items.map((item) => {
+                    const detail = (
+                      <span>
+                        <strong>{item.displayName}</strong>
+                        <small>
+                          {item.type === 'COMPANY'
+                            ? 'Kurumsal'
+                            : item.type === 'INDIVIDUAL'
+                              ? 'Bireysel'
+                              : ''}
+                          {item.phone ? ' · ' + formatPhone(item.phone) : ''}
+                        </small>
+                      </span>
+                    );
+                    return (
+                      <li key={item.id}>
+                        {item.archivedAt ? (
+                          <div>{detail}İşleme kapalı</div>
+                        ) : (
+                          <Link
+                            to={'/policies/new?customerId=' + encodeURIComponent(item.id)}
+                            state={{ pickedForPolicy: true }}
+                          >
+                            {detail}
+                            <ChevronRight aria-hidden="true" size={18} />
+                          </Link>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
+            ) : (
+              <p role="status">Müşteri bulunamadı. Adı veya telefonu kontrol edin.</p>
+            ))}
+        </>
       )}
-    </>
+    </section>
   );
 }
 function EditPolicy({ id }: { id: string }) {
   const decoder = useMemo(() => policyDetailFor(id), [id]);
   const state = useCustomerResource(`/api/policies/${encodeURIComponent(id)}`, decoder);
+  const access = usePolicyAccess(state.data);
   return (
     <>
       <PolicyReadNotice {...state} />
       {state.data &&
-        (state.data.archivedAt || state.data.status !== 'ACTIVE' ? (
+        (!access.update ? (
+          <p role="alert">Bu poliçeyi düzenleme yetkiniz yok.</p>
+        ) : state.data.archivedAt || state.data.status !== 'ACTIVE' ? (
           <p role="alert">İşleme kapalı, iptal edilmiş veya geçersiz poliçeler düzenlenemez.</p>
         ) : (
           <ReadyForm policy={state.data} customer={state.data.customer} />
@@ -159,35 +185,49 @@ function EditPolicy({ id }: { id: string }) {
 }
 export default function PolicyFormPage() {
   const { policyId } = useParams();
+  const access = usePolicyAccess();
   const [params] = useSearchParams();
   const origin = params.get('customerId');
   const location = useLocation();
-  const profileReturn = customerPoliciesReturn(location.state, origin ?? undefined);
-  const renewalReturn = renewalProfileReturn(location.state, origin ?? undefined);
+  const profileReturn = customerPolicyFormReturn(location.state, origin ?? undefined);
+  const renewalReturn = profileReturn
+    ? undefined
+    : renewalProfileReturn(location.state, origin ?? undefined);
   const profileUrl = profileReturn?.to ?? (origin ? customerPoliciesUrl(origin) : undefined);
   return (
-    <div className="customer-modern policy-modern">
+    <div className="customer-modern policy-modern policy-entry">
       <PageHeader
         title={policyId ? 'Poliçeyi düzenle' : 'Yeni poliçe'}
-        description="Poliçe bilgilerini, dönemini ve ödeme yöntemini girin."
-      />
-      <BackLink
-        to={
-          policyId
-            ? `/policies/${encodeURIComponent(policyId)}`
-            : (renewalReturn?.to ?? profileUrl ?? '/policies')
+        action={
+          location.state?.pickedForPolicy && !policyId ? (
+            <BackLink to="/policies/new">Müşteriyi değiştir</BackLink>
+          ) : (
+            <BackLink
+              to={
+                policyId
+                  ? `/policies/${encodeURIComponent(policyId)}`
+                  : (renewalReturn?.to ?? profileUrl ?? '/policies')
+              }
+              state={policyId ? location.state : (renewalReturn?.state ?? profileReturn?.state)}
+            >
+              {policyId
+                ? 'Poliçeye dön'
+                : renewalReturn
+                  ? 'Yenilemeye dön'
+                  : profileUrl
+                    ? new URLSearchParams(profileUrl.split('?')[1]).get('section') === 'policies'
+                      ? 'Müşterinin poliçelerine dön'
+                      : 'Müşteri kartına dön'
+                    : 'Poliçe listesine dön'}
+            </BackLink>
+          )
         }
-        state={policyId ? location.state : (renewalReturn?.state ?? profileReturn?.state)}
-      >
-        {policyId
-          ? 'Poliçeye dön'
-          : renewalReturn
-            ? 'Yenilemeye dön'
-            : profileUrl
-              ? 'Müşterinin poliçelerine dön'
-              : 'Poliçe listesine dön'}
-      </BackLink>
-      {policyId ? (
+      />
+      {!(policyId ? access.update : access.create) ? (
+        <p role="alert">
+          {policyId ? 'Bu poliçeyi düzenleme yetkiniz yok.' : 'Poliçe oluşturma yetkiniz yok.'}
+        </p>
+      ) : policyId ? (
         <EditPolicy key={policyId} id={policyId} />
       ) : (
         <NewPolicy key={origin ?? 'no-origin'} origin={origin} />

@@ -9,6 +9,8 @@ import {
   CalendarDays,
   ChevronRight,
   Clock3,
+  FilePlus2,
+  NotebookPen,
   Plus,
   Contact,
   FileText,
@@ -19,8 +21,14 @@ import { z } from 'zod';
 import type { CustomerDetailDto, RenewalStateCode } from '../../../shared/types';
 import { Button } from '../../components/ui/button';
 import { useListReturn } from '../../components/layout/use-list-return';
-import { customerProfileLinkState, renewalProfileReturn } from './customer-history-navigation';
+import {
+  customerHistoryLinkState,
+  customerProfileLinkState,
+  renewalProfileReturn,
+  renewalListReturn,
+} from './customer-history-navigation';
 import { RenewalStatus } from '../renewals/RenewalStatus';
+import { renewalBrowsePageSchema } from '../renewals/renewal-browse-schemas';
 import { BackLink } from '../../components/layout/BackLink';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/ui/card';
 import { CustomerNoteWorkspace } from './CustomerNoteWorkspace';
@@ -45,12 +53,16 @@ import { CustomerCoverage, useCustomerCoverage } from './CustomerCoverage';
 import { CustomerInsurerNumbers } from './CustomerInsurerNumbers';
 import { CustomerVehicles } from './CustomerVehicles';
 import { SalesCasesSection } from '../sales/SalesCases';
-import { WorkStatus } from '../today-work/work-presentation';
+import { RecordStatus } from '../../components/ui/record-status';
 import { CustomerHistory } from './CustomerHistory';
+import { CustomerActivity } from './CustomerPresence';
 import { CustomerCallFact } from './CustomerCallFact';
 import { CustomerBranchSummary } from './CustomerActiveBranches';
 import { LoadingSkeleton } from '../../components/ui/loading-skeleton';
-import { useCan } from '../../access';
+import { useCan, useDocumentAccess } from '../../access';
+import { RecordDocuments } from '../../components/RecordDocuments';
+import { usePolicyAccess } from '../policies/use-policy-access';
+import { useSelectedPolicy, useRenewalOpening } from '../policies/PolicyNextSteps';
 const primarySections = [
   ['general', 'Geçmiş', undefined],
   ['contact', 'İletişim'],
@@ -87,6 +99,17 @@ function CustomerProfileBack() {
   const { customerId } = useParams();
   const origin = useWorkReturnBookmark();
   const renewal = renewalProfileReturn(route.state, customerId);
+  const listKey = route.state?.customerProfileListPositionKey ?? route.state?.listPositionKey;
+  const list = renewalListReturn({
+    renewalList: route.state?.renewalList,
+    listPositionKey: listKey,
+  });
+  if (list)
+    return (
+      <BackLink to={list.to} state={list.state}>
+        Yenilemelere dön
+      </BackLink>
+    );
   if (renewal) {
     return (
       <BackLink to={renewal.to} state={renewal.state}>
@@ -99,7 +122,7 @@ function CustomerProfileBack() {
   const analysis: unknown = route.state?.analysisCustomerList;
   if (isRecoveryAnalysisLocation(analysis)) {
     return (
-      <BackLink to={analysis} state={{ listPositionKey: route.state?.listPositionKey }}>
+      <BackLink to={analysis} state={{ listPositionKey: listKey }}>
         Analize dön
       </BackLink>
     );
@@ -130,6 +153,10 @@ function relatedPageParams(
   return next;
 }
 
+function useCanAddPolicy() {
+  return usePolicyAccess().create;
+}
+
 function RelatedPolicies({
   customerId,
   positionReady,
@@ -144,6 +171,7 @@ function RelatedPolicies({
   const route = useLocation();
   const [params, setParams] = useSearchParams();
   const pageKey = params.has('after') && !params.has('policiesAfter') ? 'after' : 'policiesAfter';
+  const canAddPolicy = useCanAddPolicy();
   const cursor = params.get(pageKey);
   const query = new URLSearchParams({
     customerId,
@@ -155,12 +183,33 @@ function RelatedPolicies({
   const decoder = useMemo(() => relatedPoliciesFor(customerId), [customerId]);
   const { data, error, loading, reload } = useCustomerResource(`/api/policies?${query}`, decoder);
   useEffect(() => onReady(!loading), [loading, onReady]);
+  const highlightedPolicyId = route.state?.savedPolicyId ?? route.state?.selectedPolicyId;
+  const { data: selected, loading: locating } = useSelectedPolicy(
+    cursor ? null : highlightedPolicyId,
+    customerId,
+  );
+  const opening = useRenewalOpening(selected);
+  // Keep the selected record visible without changing pagination or duplicating the row.
+  const rows =
+    selected && data
+      ? [
+          {
+            ...selected,
+            labels: data.items.find((row) => row.id === selected.id)?.labels ??
+              selected.labels ?? {
+                productName: selected.product.name,
+                plate: selected.vehicle?.details.plate,
+                insurerName: selected.insurer.name,
+                branchName: selected.branch.name,
+              },
+          },
+          ...data.items.filter((policy) => policy.id !== selected.id),
+        ]
+      : data?.items;
   const { tableRegion, listUrl, listPositionKey, rememberPosition } = useListReturn(
-    !loading && positionReady,
+    !loading && !locating && positionReady,
     route.pathname + route.search + '#policy',
-    typeof route.state?.savedPolicyId === 'string'
-      ? 'policy:' + route.state.savedPolicyId
-      : undefined,
+    typeof highlightedPolicyId === 'string' ? 'policy:' + highlightedPolicyId : undefined,
   );
   const linkState = customerProfileLinkState(route.state, listUrl, listPositionKey);
   return (
@@ -168,7 +217,7 @@ function RelatedPolicies({
       <Card>
         <CardHeader className="customer-section-heading">
           <CardTitle>Poliçeler</CardTitle>
-          {!archived && (
+          {!archived && canAddPolicy && (
             <Button asChild>
               <Link
                 to={'/policies/new?customerId=' + encodeURIComponent(customerId)}
@@ -193,10 +242,10 @@ function RelatedPolicies({
               )}
             </div>
           )}
-          {data && !data.items.length && <p>Görüntülenebilir poliçe bulunamadı.</p>}
-          {data && (
+          {rows && !rows.length && !locating && <p>Görüntülenebilir poliçe bulunamadı.</p>}
+          {rows && (
             <ul className="customer-related-list">
-              {data.items.map((policy) => (
+              {rows.map((policy) => (
                 <li key={policy.id}>
                   <Link
                     className="customer-section-record"
@@ -206,13 +255,29 @@ function RelatedPolicies({
                     onClick={rememberPosition}
                   >
                     <div className="customer-section-copy">
+                      {highlightedPolicyId === policy.id && (
+                        <span className="record-status" data-tone="success">
+                          {route.state?.savedPolicyId === policy.id
+                            ? 'Yeni kaydedildi'
+                            : 'Seçili poliçe'}
+                        </span>
+                      )}
                       <strong>{policy.labels?.productName ?? policy.policyNumber}</strong>
+                      {policy.labels?.plate && (
+                        <strong className="renewal-plate">{policy.labels.plate}</strong>
+                      )}
                       {policy.labels && (
                         <span>
                           {policy.policyNumber} · {policy.labels.insurerName}
                         </span>
                       )}
                       <span>Vade {storedPolicyDate(policy.endDate)}</span>
+                      {selected?.id === policy.id && opening && (
+                        <span>
+                          Yenileme açılışı{' '}
+                          <time dateTime={opening}>{storedPolicyDate(opening)}</time>
+                        </span>
+                      )}
                     </div>
                     <PolicyPeriodBadge policy={{ ...policy, startDate: policy.startDate ?? '' }} />
                     <ChevronRight aria-hidden="true" size={17} />
@@ -256,25 +321,39 @@ function RelatedPolicies({
 /** Renewal offers live on the renewal screen; the "Teklifler" tab points there instead of saying "none". */
 function RenewalOfferLinks({ customerId }: { customerId: string }) {
   const route = useLocation();
-  const { data } = useCustomerResource(
-    `/api/customers/${encodeURIComponent(customerId)}/renewals`,
-    relatedRenewalsSchema,
+  const [params, setParams] = useSearchParams();
+  const cursor = params.get('offerRenewalsAfter');
+  const query = new URLSearchParams({ view: 'OPEN', customerId });
+  if (cursor) query.set('cursor', cursor);
+  const { data, loading, error, reload } = useCustomerResource(
+    '/api/renewals?' + query,
+    renewalBrowsePageSchema,
   );
-  const open = data?.items.filter(
-    (item) => item.state !== 'WON' && item.state !== 'LOST' && item.state !== 'VOIDED',
-  );
-  if (!open?.length) return null;
+  function page(after: string | null) {
+    const next = new URLSearchParams(params);
+    if (after) next.set('offerRenewalsAfter', after);
+    else next.delete('offerRenewalsAfter');
+    setParams(next, { state: route.state });
+  }
+  if (error?.status === 403 || (data && !data.items.length && !cursor)) return null;
   return (
     <Card>
       <CardHeader>
         <CardTitle>Yenileme teklifleri</CardTitle>
       </CardHeader>
       <CardContent>
-        <p className="customer-section-hint">
-          Yenileme tutarları yenileme ekranındaki teklif tablosunda girilir ve karşılaştırılır.
-        </p>
+        {loading && <p role="status">Açık yenilemeler yükleniyor…</p>}
+        {error && (
+          <div role="alert">
+            Açık yenilemeler yüklenemedi.{' '}
+            <Button variant="outline" onClick={reload}>
+              Yeniden dene
+            </Button>
+          </div>
+        )}
+        {data && !data.items.length && <p>Bu sayfada açık yenileme kalmadı.</p>}
         <ul className="customer-related-list">
-          {open.map((item) => (
+          {data?.items.map((item) => (
             <li key={item.id}>
               <Link
                 className="customer-section-record"
@@ -282,8 +361,12 @@ function RenewalOfferLinks({ customerId }: { customerId: string }) {
                 state={route.state}
               >
                 <div className="customer-section-copy">
-                  <strong>{item.policyNumber} yenilemesi</strong>
-                  <span>Vade {storedPolicyDate(item.policyEndDate)} · Teklifleri aç</span>
+                  <strong>
+                    {[item.policy.vehicleLabel, item.policy.branchName, item.policy.number]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </strong>
+                  <span>Vade {storedPolicyDate(item.policy.endDate)} · Teklifleri aç</span>
                 </div>
                 <RenewalStatus state={item.state} />
                 <ChevronRight aria-hidden="true" size={17} />
@@ -291,6 +374,20 @@ function RenewalOfferLinks({ customerId }: { customerId: string }) {
             </li>
           ))}
         </ul>
+        {(cursor || data?.nextCursor) && (
+          <div className="customer-pagination">
+            {cursor && (
+              <Button variant="outline" disabled={loading} onClick={() => page(null)}>
+                İlk yenilemeler
+              </Button>
+            )}
+            {data?.nextCursor && (
+              <Button variant="outline" disabled={loading} onClick={() => page(data.nextCursor)}>
+                Sonraki yenilemeler
+              </Button>
+            )}
+          </div>
+        )}
       </CardContent>
     </Card>
   );
@@ -332,7 +429,12 @@ function RelatedRenewals({
               )}
             </div>
           )}
-          {data && !data.items.length && <p>Görüntülenebilir yenileme bulunamadı.</p>}
+          {data && !data.items.length && (
+            <p>
+              Henüz görüntülenebilir bir yenileme kaydı yok. Yenileme dönemi yaklaşan poliçeler
+              burada görünür.
+            </p>
+          )}
           {data && (
             <ul className="customer-related-list">
               {data.items.map((item) => (
@@ -345,7 +447,11 @@ function RelatedRenewals({
                     onClick={rememberPosition}
                   >
                     <div className="customer-section-copy">
-                      <strong>{item.policyNumber}</strong>
+                      <strong>
+                        {[item.vehicleLabel, item.branchName, item.policyNumber]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </strong>
                       <span>Vade {storedPolicyDate(item.policyEndDate)}</span>
                     </div>
                     <RenewalStatus state={item.state} />
@@ -422,6 +528,8 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
   const route = useLocation();
   const [customer, setCustomer] = useState(initialCustomer);
   const canReadClaims = useCan('claim.read');
+  const canWriteNote = useCan('customer.update');
+  const canAddPolicy = useCanAddPolicy();
   const profileUrl = `/customers/${encodeURIComponent(customer.id)}`;
   const reloadReader = useRef<AbortController | null>(null);
   useEffect(() => () => reloadReader.current?.abort(), []);
@@ -458,6 +566,7 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
     setCustomer((previous) => (fresh.version >= previous.version ? fresh : previous));
   }
   const [notesVisited, setNotesVisited] = useState(section === 'notes');
+  const [noteInProgress, setNoteInProgress] = useState(false);
   const [policiesReady, setPoliciesReady] = useState(false);
   const [historyRevision, setHistoryRevision] = useState(0);
   const [numbersVisited, setNumbersVisited] = useState(section === 'general');
@@ -480,6 +589,14 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
     phone: primary.phone,
   };
   const historyVisible = section === 'general' || section === 'notes';
+  const quick = useListReturn(
+    historyVisible && !coverage.loading && !next.loading,
+    route.pathname + route.search + '#profile-actions',
+  );
+  const quickOffer = section === 'sales' && params.get('offer') === 'new' && !customer.archivedAt;
+  const showNote = !quickOffer && canWriteNote && section !== 'notes' && section !== 'management';
+  const showPolicy = canAddPolicy && historyVisible;
+  const showDocuments = useDocumentAccess().read && historyVisible;
   function sectionLink([key, label, short]: (typeof sections)[number]) {
     const selected = key === section || (key === 'general' && section === 'notes');
     return (
@@ -527,18 +644,42 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
               )}
             </div>
           </div>
-          {section === 'general' && !customer.archivedAt && (
-            <Button
-              asChild
-              variant={task ? 'outline' : 'default'}
-              className="customer-profile-note-action"
-            >
-              <Link to="?section=notes" state={route.state}>
-                <Plus aria-hidden="true" /> Not ekle
-              </Link>
-            </Button>
+          {!customer.archivedAt && (showNote || showPolicy || showDocuments) && (
+            <div className="customer-profile-actions" ref={quick.tableRegion}>
+              {showNote && (
+                <Button asChild variant="outline">
+                  <Link to="?section=notes" state={route.state}>
+                    <NotebookPen aria-hidden="true" /> {noteInProgress ? 'Nota dön' : 'Not ekle'}
+                  </Link>
+                </Button>
+              )}
+              {showDocuments && (
+                <RecordDocuments
+                  ownerType="CUSTOMER"
+                  ownerId={customer.id}
+                  label={customer.displayName}
+                />
+              )}
+              {showPolicy && (
+                <Button asChild variant={task ? 'outline' : 'default'}>
+                  <Link
+                    to={'/policies/new?customerId=' + encodeURIComponent(customer.id)}
+                    state={customerHistoryLinkState(
+                      route.state,
+                      quick.listUrl,
+                      quick.listPositionKey,
+                    )}
+                    data-list-return-target="profile:new-policy"
+                    onClick={quick.rememberPosition}
+                  >
+                    <FilePlus2 aria-hidden="true" /> Poliçe ekle
+                  </Link>
+                </Button>
+              )}
+            </div>
           )}
         </header>
+        {!customer.archivedAt && <CustomerActivity customerId={customer.id} />}
         {section === 'management' && primaryContact && (
           <dl className="customer-profile-essentials customer-profile-call-only">
             <CustomerCallFact
@@ -549,7 +690,7 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
             />
           </dl>
         )}
-        {section !== 'management' && (
+        {!quickOffer && section !== 'management' && (
           <dl className="customer-profile-essentials">
             <CustomerCallFact
               phone={customer.phone}
@@ -584,9 +725,9 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
               <dt>
                 <Clock3 size={16} aria-hidden="true" /> Sıradaki iş
               </dt>
-              <dd>
+              <dd className="customer-task-summary">
                 {task && next.data ? (
-                  <>
+                  <div>
                     {task.title}
                     <time className="customer-profile-task-time" dateTime={task.dueAt}>
                       {new Intl.DateTimeFormat('tr-TR', {
@@ -595,8 +736,10 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
                         timeStyle: 'short',
                       }).format(new Date(task.dueAt))}
                     </time>
-                    {Date.parse(task.dueAt) < Date.now() && <WorkStatus bucket="OVERDUE" />}
-                  </>
+                    {Date.parse(task.dueAt) < Date.now() && (
+                      <RecordStatus tone="danger">Takip gecikti</RecordStatus>
+                    )}
+                  </div>
                 ) : next.loading ? (
                   'Takip alınıyor…'
                 ) : next.error ? (
@@ -629,7 +772,7 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
             </div>
           </dl>
         )}
-        {section !== 'management' && (
+        {!quickOffer && section !== 'management' && (
           <div className="customer-profile-branches">
             <CustomerBranchSummary coverage={coverage} />
           </div>
@@ -646,13 +789,14 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
           </Link>
         </nav>
       </div>
-      <div className="customer-profile-content">
+      <div className="customer-profile-content" data-overview={section === 'general' || undefined}>
         {(notesVisited || section === 'notes') && (
           <CustomerNoteWorkspace
             key={customer.id}
             customerId={customer.id}
             archived={customer.archivedAt != null}
             visible={section === 'notes'}
+            onProgressChange={setNoteInProgress}
             onSaved={() => setHistoryRevision((revision) => revision + 1)}
           />
         )}
@@ -734,7 +878,9 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
             </Card>
           </div>
         )}
-        {section === 'general' && <CustomerCoverage state={coverage} showAllLink />}
+        {section === 'general' && (
+          <CustomerCoverage state={coverage} showAllLink positionReady={!next.loading} />
+        )}
         {customer.type === 'COMPANY' && section === 'contact' && (
           <CompanyContactsSection
             key={customer.id}
@@ -808,13 +954,13 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
             visible={section === 'general'}
           />
         )}
-        {section === 'sales' && <RenewalOfferLinks customerId={customer.id} />}
+        {section === 'sales' && !quickOffer && <RenewalOfferLinks customerId={customer.id} />}
         {section === 'sales' && (
           <SalesCasesSection
             key={`sales:${customer.id}`}
             customer={customer}
             profileSummaryReady={!coverage.loading && !next.loading}
-            startQuickOffer={params.get('offer') === 'new'}
+            startQuickOffer={quickOffer}
           />
         )}
         {(vehiclesVisited || section === 'vehicles') && (

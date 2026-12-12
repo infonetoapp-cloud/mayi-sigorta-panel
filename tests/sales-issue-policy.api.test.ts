@@ -238,7 +238,16 @@ it('creates a nonannual policy, completes the GENERAL Task, and exactly replays 
     ).status,
   ).toBe(404);
   expect(saved.createdPolicy).toBe(true);
-  expect(await data(await get(base(s.caseId)))).toMatchObject({ id: s.caseId, result: 'WON' });
+  expect(await data(await get(base(s.caseId)))).toMatchObject({
+    id: s.caseId,
+    result: 'WON',
+    issuedPolicyId: saved.policyId,
+  });
+  const restricted = await data(
+    await f.request(base(s.caseId), 'GET', cookies['price-events-staff']),
+  );
+  expect(restricted).toMatchObject({ result: 'WON' });
+  expect(restricted).not.toHaveProperty('issuedPolicyId');
   expect(
     await f.db
       .prepare('SELECT result,active_task_id FROM sales_cases WHERE id=?')
@@ -456,6 +465,7 @@ it('corrects a wrong issuance once after own-password reauth, keeps evidence, an
     taskVersion: number;
   };
   const corrected = await data<Corrected>(left);
+  expect(await data(await get(base(s.caseId)))).not.toHaveProperty('issuedPolicyId');
   expect(await data(right)).toEqual(corrected);
   expect((await post(correctionPath, mutation)).status).toBe(409);
   const readback = await f.request(

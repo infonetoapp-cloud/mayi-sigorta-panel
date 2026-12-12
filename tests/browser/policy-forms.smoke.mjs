@@ -160,7 +160,7 @@ try {
       if (kind === 'company') await product.selectOption(productId);
       if (kind === 'company') {
         await page.getByLabel('Taksit sayısı', { exact: true }).fill('3');
-        await page.getByLabel('Para birimi', { exact: true }).fill('EUR');
+        await page.getByLabel('Para birimi', { exact: true }).selectOption('EUR');
       }
       createdNumber = `FORM-SMOKE-${index}-${kind}`;
       await page.getByLabel('Poliçe numarası', { exact: true }).fill(createdNumber);
@@ -322,9 +322,7 @@ try {
       await page
         .getByRole('button', { name: 'Karşılaştırdım, değişiklikleri kaydet', exact: true })
         .click();
-      await page
-        .getByRole('button', { name: 'Kaydedilen poliçeyi yeniden oku', exact: true })
-        .click();
+      await page.getByRole('button', { name: 'Kaydı kontrol et', exact: true }).click();
     }
     if (index === 1) {
       await page.getByRole('button', { name: 'Aynı işlemi yeniden dene', exact: true }).click();

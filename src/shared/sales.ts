@@ -51,6 +51,7 @@ export const salesReceiptSchema = z.strictObject({
   targetId: id,
 });
 export interface SalesCaseDto {
+  issuedPolicyId?: string;
   id: string;
   customerId: string;
   customerName: string;

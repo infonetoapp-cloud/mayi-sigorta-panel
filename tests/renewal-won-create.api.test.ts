@@ -1,5 +1,8 @@
 // @vitest-environment node
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { runRenewalGenerationForAgency } from '../src/server/renewals/generation';
+import { createOnboardingTemplateGrants } from '../src/shared/permissions';
+import type { RenewalBrowsePage } from '../src/shared/renewal-browsing';
 
 import { localAuthFixture } from './support/local-auth-fixture';
 import type { TodayTasksResponseData } from '../src/shared/types';
@@ -155,6 +158,9 @@ it('creates one ACTIVE policy plus link/task/WON/history/receipt/two SUCCESS aud
     links: { newPolicyId: string; allocatedNewPremiumMinor: number }[];
   }>(await post(url, b, key), 201);
   expect(r.primaryTaskId).toBe(s.task.taskId);
+  expect(
+    await data(await f.request('/api/renewals/' + s.task.renewalId, 'GET', cookie)),
+  ).toMatchObject({ state: 'WON', issuedPolicyId: r.createdPolicyId });
   expect(await n('policies')).toBe(before + 1);
   expect(r.links).toHaveLength(1);
   expect(r.links[0]).toMatchObject({
@@ -263,6 +269,7 @@ it('rejects stale Task A after replacement B without orphan created policy', asy
   expect((await post(`/api/renewals/${s.task.renewalId}/close-won`, b)).status).toBe(409);
   expect(await snapshot()).toBe(before);
 });
+
 it('rolls back created policy and all subsequent effects on a real injected final audit failure', async () => {
   const s = await setup(),
     b = creation(s),
@@ -678,3 +685,168 @@ it('D3 keeps a waiting reason and next date in one replacement command without c
   expect((await post(url, { ...body, followupReason: 'FORGED' })).status).toBe(400);
   expect(await snapshot()).toBe(before);
 });
+
+async function twoVehicles() {
+  const s = await setup();
+  await f.db
+    .prepare(
+      "UPDATE insurance_branches SET supports_vehicle_details=1,version=version+1 WHERE id='wa-b' AND supports_vehicle_details=0",
+    )
+    .run();
+  const vehicleId = 'car-a-' + serial;
+  const otherId = 'car-b-' + serial;
+  for (const [id, policy, plate] of [
+    [vehicleId, s.task.policyId!, '34 AAA 111'],
+    [otherId, s.policy.id, '06 BBB 222'],
+  ] as const) {
+    const details = JSON.stringify({ plate });
+    await f.db.batch([
+      f.db
+        .prepare(
+          "INSERT INTO customer_vehicles(id,agency_id,customer_id,details_json,normalized_plate) VALUES(?,'agency-auth-test',?,?,?)",
+        )
+        .bind(id, s.common.customerId, details, plate.replaceAll(' ', '')),
+      f.db
+        .prepare(
+          "INSERT INTO policy_vehicle_snapshots(policy_id,agency_id,customer_id,vehicle_id,vehicle_version,details_json) VALUES(?,'agency-auth-test',?,?,1,?)",
+        )
+        .bind(policy, s.common.customerId, id, details),
+    ]);
+  }
+  const command = creation(s);
+  return {
+    s,
+    vehicleId,
+    otherId,
+    command,
+    url: '/api/renewals/' + s.task.renewalId + '/close-won',
+    valid: {
+      ...command,
+      result: { ...command.result, sourceVehicle: { vehicleId, vehicleVersion: 1 } },
+    },
+  };
+}
+it('finds the displayed plate and rejects the other vehicle without closing the follow-up', async () => {
+  const { s, vehicleId, otherId, command, url, valid } = await twoVehicles();
+  const found = await data<{ items: { policy: { vehicleLabel: string } }[] }>(
+    await f.request('/api/renewals?view=OPEN&q=34aaa111', 'GET', cookie),
+  );
+  expect(found.items.map((r) => r.policy.vehicleLabel)).toEqual(['34 AAA 111']);
+  const queue = await data<TodayTasksResponseData>(
+    await f.request('/api/tasks/today?unified=true&q=34aaa111', 'GET', cookie),
+  );
+  expect(queue.items.map((row) => [row.policyId, row.policyVehicleLabel])).toEqual([
+    [s.task.policyId, '34 AAA 111'],
+  ]);
+  const before = await snapshot();
+  for (const result of [
+    command.result,
+    { ...valid.result, sourceVehicle: { vehicleId: otherId, vehicleVersion: 1 } },
+    {
+      kind: 'LINK_POLICY',
+      newPolicyId: s.policy.id,
+      expectedPolicyVersion: s.policy.version,
+      allocatedNewPremiumMinor: 1000,
+      currency: 'TRY',
+    },
+  ]) {
+    const response = await post(url, { ...command, result });
+    expect(response.status).toBe(409);
+    expect(await response.text()).toContain(
+      result.kind === 'LINK_POLICY' ? 'RENEWAL_VEHICLE_MISMATCH' : 'RENEWAL_VEHICLE_CHANGED',
+    );
+    expect(await snapshot()).toBe(before);
+  }
+  const key = crypto.randomUUID();
+  const saved = await data<{ createdPolicyId: string }>(await post(url, valid, key), 201);
+  expect(
+    await f.db
+      .prepare('SELECT vehicle_id,vehicle_version FROM policy_vehicle_snapshots WHERE policy_id=?')
+      .bind(saved.createdPolicyId)
+      .first(),
+  ).toEqual({ vehicle_id: vehicleId, vehicle_version: 1 });
+  expect(await data(await post(url, valid, key))).toEqual(saved);
+});
+it('preserves the pending renewal if the vehicle changes before issuance', async () => {
+  const { vehicleId, url, valid } = await twoVehicles();
+  await f.db
+    .prepare('UPDATE customer_vehicles SET version=version+1 WHERE id=?')
+    .bind(vehicleId)
+    .run();
+  const before = await snapshot();
+  const response = await post(url, valid);
+  expect(response.status).toBe(409);
+  expect(await response.text()).toContain('RENEWAL_VEHICLE_CHANGED');
+  expect(await snapshot()).toBe(before);
+});
+it('opens the issued policy once on its displayed Istanbul opening day and preserves the previous period', async () => {
+  const s = await setup();
+  const issued = await data<{ createdPolicyId: string }>(
+    await post('/api/renewals/' + s.task.renewalId + '/close-won', creation(s)),
+    201,
+  );
+  const id = issued.createdPolicyId;
+  const policy = await data<{ endDate: string; renewalAvailableOn: string }>(
+    await f.request('/api/policies/' + id, 'GET', cookie),
+  );
+  const opening = Date.parse(policy.renewalAvailableOn + 'T00:00:00+03:00');
+  expect(opening).toBe(Date.parse(policy.endDate + 'T00:00:00+03:00') - 30 * 86400000);
+  const employee = 'wa-next-period';
+  await f.seed(employee);
+  await f.db.batch(
+    createOnboardingTemplateGrants('personel').map((g) =>
+      f.db
+        .prepare(
+          'INSERT INTO membership_permissions(id,membership_id,permission_code,scope) VALUES(?,?,?,?)',
+        )
+        .bind(crypto.randomUUID(), 'membership-' + employee, g.permission_code, g.scope),
+    ),
+  );
+  const generate = async () => {
+    for (let page = 0; page < 50; page++) {
+      const tour = await runRenewalGenerationForAgency(f.db, 'agency-auth-test');
+      if (tour.completedThrough) return tour.completedThrough;
+    }
+    throw new Error('Generation did not finish');
+  };
+  const count = () =>
+    f.db
+      .prepare('SELECT count(*) n FROM renewal_opportunities WHERE expiring_policy_id=?')
+      .bind(id)
+      .first('n');
+  expect(await count()).toBe(0);
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    vi.setSystemTime(opening - 1);
+    await generate();
+    expect(await count()).toBe(0);
+    vi.setSystemTime(opening + 3 * 3600000);
+    expect(await generate()).toBe(policy.renewalAvailableOn);
+    await generate();
+    expect(await count()).toBe(1);
+    const staff = (await f.session(employee)).cookie;
+    const list = await data<RenewalBrowsePage>(
+      await f.request('/api/renewals?view=OPEN&policyId=' + id, 'GET', staff),
+    );
+    expect(list.items).toHaveLength(1);
+    const next = list.items[0]!;
+    expect(next).toMatchObject({
+      isOpen: true,
+      customer: { id: s.task.customerId },
+      policy: { id, endDate: policy.endDate },
+      renewalAvailableOn: policy.renewalAvailableOn,
+    });
+    expect(next.id).not.toBe(s.task.renewalId);
+    expect(
+      await f.db
+        .prepare("SELECT count(*) n FROM tasks WHERE renewal_id=? AND status='OPEN'")
+        .bind(next.id)
+        .first('n'),
+    ).toBe(1);
+    expect(
+      await data(await f.request('/api/renewals/' + s.task.renewalId, 'GET', staff)),
+    ).toMatchObject({ state: 'WON', issuedPolicyId: id });
+  } finally {
+    vi.useRealTimers();
+  }
+}, 90000);

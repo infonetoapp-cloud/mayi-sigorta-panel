@@ -42,6 +42,7 @@ interface Store {
       url: string;
       target: string;
       alternatives?: string[];
+      lastRowIndex?: number;
       pageScroll: number;
       rowTop?: number;
       tableScroll: number;

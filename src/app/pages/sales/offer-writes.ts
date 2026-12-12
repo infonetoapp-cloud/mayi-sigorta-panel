@@ -129,7 +129,7 @@ export async function recordCustomerChoice(
       );
     } catch (cause) {
       if (cause instanceof CustomerReadError && [403, 404].includes(cause.status))
-        throw Error('Müşteri seçimini kaydetmek için bu yenilemenin açık takibi gerekiyor.', {
+        throw Error('Müşteri seçimi için açık bir takip ve işlem yetkisi gerekiyor.', {
           cause,
         });
       if (cause instanceof CustomerReadError && cause.status === 409)

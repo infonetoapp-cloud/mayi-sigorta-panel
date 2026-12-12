@@ -74,7 +74,10 @@ export function WorkQueueTable({
               <tbody role="rowgroup">
                 {rows.map((task) => {
                   const branch = task.kind === 'GENERAL' ? task.branchName : task.policyBranchName;
-                  const policy = task.kind === 'GENERAL' ? null : task.policyNumber;
+                  const policy =
+                    task.kind === 'GENERAL'
+                      ? null
+                      : [task.policyVehicleLabel, task.policyNumber].filter(Boolean).join(' · ');
                   const action = workActionLabel(task);
                   return (
                     <tr

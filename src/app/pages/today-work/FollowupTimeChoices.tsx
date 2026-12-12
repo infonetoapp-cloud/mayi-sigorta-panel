@@ -16,6 +16,16 @@ export function followupPresets(now = new Date()) {
   ] as const;
 }
 
+export function availableFollowupPresets(latest?: string | null, now = new Date()) {
+  const limit = latest
+    ? Date.parse(latest.length === 10 ? latest + 'T00:00:00+03:00' : latest)
+    : Number.POSITIVE_INFINITY;
+  return followupPresets(now).filter((preset) => {
+    const at = canonicalOccurrence(preset.value);
+    return at !== null && Date.parse(at) < limit;
+  });
+}
+
 export function FollowupTimeChoices({
   id,
   label,
@@ -26,12 +36,14 @@ export function FollowupTimeChoices({
   none,
   fieldLabel = 'Tarih ve saat (İstanbul)',
   fieldRef,
+  required,
   onPick,
 }: {
   id: string;
   label: string;
   fieldLabel?: string;
   fieldRef?: React.Ref<HTMLInputElement>;
+  required?: boolean;
   /** When given, a quick choice is applied at once (saved by the caller) instead of only filled in. */
   onPick?: (value: string) => void;
   value: string;
@@ -42,11 +54,7 @@ export function FollowupTimeChoices({
   /** Optional "no new time" choice, shown first; selected when value is empty. */
   none?: string;
 }) {
-  const limit = latest ? Date.parse(latest) : Number.POSITIVE_INFINITY;
-  const presets = followupPresets().filter((preset) => {
-    const at = canonicalOccurrence(preset.value);
-    return at !== null && Date.parse(at) < limit;
-  });
+  const presets = availableFollowupPresets(latest);
   const field = value.slice(0, 16);
   return (
     <div className="followup-time-choices">
@@ -89,6 +97,7 @@ export function FollowupTimeChoices({
             ref={fieldRef}
             id={id}
             type="datetime-local"
+            required={required}
             step={60}
             value={field}
             disabled={disabled}

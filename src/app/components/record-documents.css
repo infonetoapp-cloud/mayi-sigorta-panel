@@ -1,0 +1,55 @@
+.record-documents {
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.record-documents :is(h2, section, form, label, input, select, li, span) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  white-space: normal;
+}
+.record-documents :is(section, form, label, ul) {
+  display: grid;
+  gap: 0.75rem;
+}
+.record-documents form {
+  padding-block-start: 1rem;
+  border-block-start: 1px solid var(--border);
+}
+.record-documents ul {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.record-documents li {
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+.record-documents :is(input, select, section button) {
+  font: inherit;
+  min-block-size: 44px;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.625rem;
+  background: var(--card);
+  color: var(--foreground);
+}
+.record-documents section button:enabled {
+  cursor: pointer;
+  color: var(--primary);
+}
+.record-documents section button[type='submit']:enabled {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.record-documents button:disabled {
+  opacity: 0.6;
+}
+.record-documents [role='alert'] {
+  color: var(--destructive);
+}

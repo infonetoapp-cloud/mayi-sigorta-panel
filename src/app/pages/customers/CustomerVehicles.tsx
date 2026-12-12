@@ -1,3 +1,4 @@
+import { useCan } from '../../access';
 import { Plus } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import {
@@ -28,6 +29,7 @@ export function CustomerVehicles({
   onReload: () => Promise<void>;
   visible: boolean;
 }) {
+  const canWrite = useCan('customer.update') && !customer.archivedAt;
   const root = `/api/customers/${encodeURIComponent(customer.id)}/vehicles`;
   const [after, setAfter] = useState(''),
     [rows, setRows] = useState<CustomerVehicle[]>([]);
@@ -61,7 +63,7 @@ export function CustomerVehicles({
   }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!editing || write.locked || customer.archivedAt) return;
+    if (!editing || write.locked || !canWrite) return;
     const parsed = vehicleFieldsSchema.safeParse(vehicleInput(draft));
     if (!parsed.success || (parsed.data.modelYear ?? 0) > new Date().getFullYear() + 2) {
       setValidation('Plakayı, alan uzunluklarını ve model yılını kontrol edin.');
@@ -109,7 +111,7 @@ export function CustomerVehicles({
       >
         <div className="customer-number-heading">
           <h2>Araçlar</h2>
-          {!customer.archivedAt && (
+          {canWrite && (
             <Button onClick={() => edit('new')}>
               <Plus aria-hidden="true" /> Araç ekle
             </Button>
@@ -130,7 +132,7 @@ export function CustomerVehicles({
                   {row.status === 'ACTIVE' ? 'Aktif' : 'Pasif'}
                 </span>
               </div>
-              {!customer.archivedAt && (
+              {canWrite && (
                 <Button
                   variant="outline"
                   aria-label={vehicleLabel(row.details) + ' aracını düzenle'}

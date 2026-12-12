@@ -58,7 +58,7 @@ interface Authority {
   assignee: string;
 }
 
-async function authority(
+export async function customerAuthority(
   db: D1Database,
   original: AuthenticatedUserContext,
   customerId: string,
@@ -156,7 +156,7 @@ export async function readCustomerScopedRows<T>(
   customerId: string,
   prepare: (scope: AuthenticatedUserContext) => D1PreparedStatement,
 ): Promise<T[]> {
-  const auth = await authority(db, context, customerId, false);
+  const auth = await customerAuthority(db, context, customerId, false);
   return (await protectedRead<T>(db, auth, prepare(auth.context))).results;
 }
 const cursorSchema = z
@@ -179,7 +179,7 @@ export async function listCustomerNotes(
   const input = customerNotesQuerySchema.safeParse(rawQuery);
   if (!entityId.safeParse(customerId).success || !input.success)
     throw new CustomerNoteError('VALIDATION_ERROR', 400);
-  const auth = await authority(db, context, customerId, false);
+  const auth = await customerAuthority(db, context, customerId, false);
   const binding = {
     agencyId: auth.agencyId,
     customerId,
@@ -247,7 +247,7 @@ export async function createCustomerNote(
   if (!entityId.safeParse(customerId).success || !entityId.safeParse(key).success || !input.success)
     throw new CustomerNoteError('VALIDATION_ERROR', 400);
   const content = input.data.content;
-  const auth = await authority(db, context, customerId, true);
+  const auth = await customerAuthority(db, context, customerId, true);
   const fingerprint = await computePayloadHash({
     action: ACTION,
     customerId,

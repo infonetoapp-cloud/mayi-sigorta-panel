@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { AgencySettingsPanel } from '../src/app/components/AgencySettingsPanel';
 import { CatalogsPanel } from '../src/app/components/CatalogsPanel';
 import { AccessProvider } from '../src/app/access';
@@ -45,12 +45,18 @@ it('associates product selectors and edit controls without changing catalog iden
   fixture();
   render(<CatalogsPanel />);
   await screen.findByText('Sentetik');
-  fireEvent.click(screen.getByRole('button', { name: 'Ürünler' }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Ürünler' }));
+  });
   await screen.findByText('Sentetik');
-  fireEvent.click(screen.getByRole('button', { name: 'Yeni kayıt ekle' }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Yeni kayıt ekle' }));
+  });
   expect(associated('Sigorta Şirketi').required).toBe(true);
   expect(associated('Sigorta Branşı').required).toBe(true);
-  fireEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+  });
   fireEvent.click(screen.getByRole('button', { name: 'Düzenle' }));
   associated('Kayıt adı');
   associated('Sigorta Branşı');
@@ -86,7 +92,9 @@ it('names catalog create/edit controls and associates validation without changin
   fixture();
   render(<CatalogsPanel />);
   await screen.findByText('Sentetik');
-  fireEvent.click(screen.getByRole('button', { name: 'Yeni kayıt ekle' }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Yeni kayıt ekle' }));
+  });
   const code = associated('Kayıt kodu');
   const name = associated('Kayıt adı');
   expect(code.required).toBe(true);
@@ -97,6 +105,24 @@ it('names catalog create/edit controls and associates validation without changin
     'Kod ve ad alanlarını doldurun.',
   );
   expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+});
+
+it('keeps the default insurer editable and explains how to switch before deactivating', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      reply([
+        { id: 'd', name: 'Birinci', code: 'D', status: 'ACTIVE', version: 1, isDefault: true },
+        { id: 's', name: 'İkinci', code: 'S', status: 'ACTIVE', version: 1, isDefault: false },
+      ]),
+    ),
+  );
+  render(<CatalogsPanel />);
+  await screen.findByText(/önce Acente Ayarları/);
+  expect(screen.getAllByRole('button', { name: 'Düzenle' })).toHaveLength(2);
+  expect(screen.getByRole('button', { name: 'Pasifleştir' }).closest('tr')?.textContent).toContain(
+    'İkinci',
+  );
 });
 
 it('shows catalogs and settings read-only to a member who cannot change them', async () => {

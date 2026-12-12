@@ -3,6 +3,11 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Link, MemoryRouter, Route, Routes } from 'react-router';
 import CustomerProfilePage from '../src/app/pages/customers/CustomerProfilePage';
+import { AccessProvider } from '../src/app/access';
+import {
+  customerHistoryLinkState,
+  customerPolicyFormReturn,
+} from '../src/app/pages/customers/customer-history-navigation';
 import { customerDetailFixture } from './support/customer-detail-fixture';
 const reply = (data: unknown) => new Response(JSON.stringify({ success: true, data }));
 afterEach(() => {
@@ -28,6 +33,71 @@ function mount() {
   );
   return fetcher;
 }
+it.each([
+  { permissions: ['customer.read'], archived: false, note: false, policy: false },
+  { permissions: ['customer.read', 'customer.update'], archived: false, note: true, policy: false },
+  { permissions: ['customer.read', 'policy.create'], archived: false, note: false, policy: true },
+  {
+    permissions: ['customer.read', 'customer.update', 'policy.create'],
+    archived: true,
+    note: false,
+    policy: false,
+  },
+])(
+  'shows only applicable profile shortcuts %#',
+  async ({ permissions, archived, note, policy }) => {
+    const customer = customerDetailFixture(
+      'a',
+      archived
+        ? {
+            archivedAt: '2026-10-01T09:00:00Z',
+            archiveReasonCode: 'OTHER',
+            archivedByMembershipId: 'member',
+          }
+        : {},
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => reply(customer)),
+    );
+    render(
+      <AccessProvider owner={false} permissions={permissions}>
+        <MemoryRouter initialEntries={['/customers/a']}>
+          <Routes>
+            <Route path="/customers/:customerId" element={<CustomerProfilePage />} />
+          </Routes>
+        </MemoryRouter>
+      </AccessProvider>,
+    );
+    await screen.findByRole('heading', { name: customer.displayName });
+    expect(!!screen.queryByRole('link', { name: 'Not ekle' })).toBe(note);
+    expect(!!screen.queryByRole('link', { name: 'Poliçe ekle' })).toBe(policy);
+    fireEvent.click(screen.getByRole('link', { name: 'Poliçeler ve yenilemeler' }));
+    expect(!!screen.queryByRole('link', { name: 'Poliçe ekle' })).toBe(policy);
+  },
+);
+it('restores only the originating customer and preserves the renewal list key across policy creation', () => {
+  const state = customerHistoryLinkState(
+    { listPositionKey: 'renewal-row', renewalList: '/renewals?view=PORTFOLIO' },
+    '/customers/a',
+    'form-origin',
+  );
+  expect(customerPolicyFormReturn(state, 'a')).toMatchObject({
+    to: '/customers/a',
+    state: {
+      renewalList: '/renewals?view=PORTFOLIO',
+      customerProfileListPositionKey: 'renewal-row',
+      listPositionKey: 'form-origin',
+    },
+  });
+  expect(customerPolicyFormReturn(state, 'b')).toBeUndefined();
+  expect(
+    customerPolicyFormReturn(
+      { ...state, customerHistoryUrl: 'https://other.invalid/customers/a' },
+      'a',
+    ),
+  ).toBeUndefined();
+});
 it('renders the conversation outcome, contact and note in one profile timeline row', async () => {
   vi.stubGlobal(
     'fetch',
@@ -89,7 +159,7 @@ it('keeps the exact note input and draft across profile sections without writes'
   const input = (await screen.findByLabelText('Yeni müşteri notu')) as HTMLTextAreaElement;
   fireEvent.change(input, { target: { value: '  İlk satır\nİkinci satır  ' } });
   fireEvent.click(screen.getByRole('link', { name: 'Geçmiş' }));
-  fireEvent.click(screen.getByRole('link', { name: 'Not ekle' }));
+  fireEvent.click(screen.getByRole('link', { name: 'Nota dön' }));
   expect(await screen.findByLabelText('Yeni müşteri notu')).toBe(input);
   expect(input.value).toBe('  İlk satır\nİkinci satır  ');
   expect(fetcher.mock.calls.filter(([url]) => url.endsWith('/notes'))).toHaveLength(1);
@@ -135,7 +205,7 @@ it('keeps a pending request mounted through sections, blocks customer changes an
   expect(
     (await screen.findByText(/^Not isteğinin sonucu henüz doğrulanmadı/)).getAttribute('role'),
   ).toBe('alert');
-  fireEvent.click(screen.getByRole('link', { name: 'Not ekle' }));
+  fireEvent.click(screen.getByRole('link', { name: 'Nota dön' }));
   expect(screen.getByLabelText('Yeni müşteri notu')).toBe(input);
   expect(input.disabled).toBe(true);
   await act(async () => {
@@ -149,6 +219,9 @@ it('keeps a pending request mounted through sections, blocks customer changes an
     );
   });
   await screen.findByText('Not kaydedildi.');
+  await waitFor(() =>
+    expect(screen.queryByText(/^Not isteğinin sonucu henüz doğrulanmadı/)).toBeNull(),
+  );
   expect(input.value).toBe('');
   expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
 });
@@ -170,7 +243,7 @@ it('retains an uncertain frozen note and retries only the original body/key afte
   fireEvent.click(screen.getByRole('button', { name: 'Notu kaydet' }));
   await screen.findByRole('button', { name: 'Aynı notu yeniden dene' });
   fireEvent.click(screen.getByRole('link', { name: 'Geçmiş' }));
-  fireEvent.click(screen.getByRole('link', { name: 'Not ekle' }));
+  fireEvent.click(screen.getByRole('link', { name: 'Nota dön' }));
   expect(input.value).toBe('  Özgün not  ');
   expect(input.disabled).toBe(true);
   fireEvent.change(input, { target: { value: 'Gecikmiş değişiklik' } });
@@ -206,7 +279,7 @@ it('preserves a rejected draft and recovers an accepted write using GET only', a
   fireEvent.click(screen.getByRole('button', { name: 'Notu kaydet' }));
   await screen.findByText(/Not kaydedilemedi/);
   fireEvent.click(screen.getByRole('link', { name: 'Geçmiş' }));
-  fireEvent.click(screen.getByRole('link', { name: 'Not ekle' }));
+  fireEvent.click(screen.getByRole('link', { name: 'Nota dön' }));
   expect(input.value).toBe('Not');
   mode = 'accept';
   fireEvent.click(screen.getByRole('button', { name: 'Notu kaydet' }));

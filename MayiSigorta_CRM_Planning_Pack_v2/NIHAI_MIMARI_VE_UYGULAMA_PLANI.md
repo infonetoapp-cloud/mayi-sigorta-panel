@@ -179,6 +179,8 @@ Yalnız owner işlemleri: personel/izin yönetimi, owner devri, ilk importun pro
 
 Aktif çalışanlar acentedeki her müşteri kartının temel bilgilerini görür. Müşteri sorumlusu bu erişimi değiştirmez. Yeni ve güncellenen çalışan izinlerine customer.read AGENCY kaydedilir. 0042 önceki dar ve eksik müşteri okuma izinlerini aynı kapsama getirir. Yalnız değişen üyeliklerin izin sürümü ilerler. Olağan düzenleme, poliçe, yenileme, teklif ve görüşme izinlerinin standart kapsamı acente genelidir. Bunların özel izinleri, sağlık ve kimlik yetkileri ile acente sınırı geçerlidir.
 
+Aynı müşterinin ayrıntılarını açan acente sahibi ve yetkili çalışanlar yalnızca o müşteriye bakan diğer kişilerin adlarını görür. Bu bilgi hiçbir işlemi, telefon bağlantısını veya yetkiyi değiştirmez. Arama başlatma, bitirme, engelleme ya da görüşme durumunu izleme yoktur. Müşteri listesini açmak görüntüleme bildirimi üretmez. Görüntülenen müşteri kimliği esas alınır. Aynı kişiye ait sekmeler tek isimle gösterilir. Üyelik ve customer.read kapsamı sunucuda denetlenir. Görünür sekme durumu yaklaşık 10 saniyede bir kontrol eder. Bu kontrol oturumun hareketsizlik süresini uzatmaz. Ekrandan çıkışta veya sekme gizlendiğinde ilgili görüntüleme sonlandırılır. Kopan bağlantıların kaydı son uzatmadan 35 saniye sonra geçersiz olur. 0048 ile eklenen customer_presence tablosu yalnızca geçici görüntüleme bilgisi tutar.
+
 Takip kullanımı isteğe bağlıdır. Müşteri kartı açmak bir takip oluşturmaz. Takip ataması, açık kaydın kimin kişisel listesine düşeceğini belirler. Kişisel görev listeleri ve istatistikler çalışan bazında kalır. Yetkili müşteri veya yenileme bağlamındaki belirli takip, görev izni olan ekip üyelerince görülebilir ve takvim işlemleri yapılabilir. Genel takipte tarih değiştirme ve tamamlama, yenileme takibinde ayrıca iptal, geri alma ve mevcut akıştan sonraki takip planlama bu kapsamdadır. İşlemi yapan kişi denetim kaydına yazılır. Güncel rol, bağlı kayıt, sürüm ve yetki kontrolleri atomik yazım ve tekrar okumada geçerlidir. Atanmamış kuyruk yönetimi, sorumlu değiştirme ve yönetim raporları OWNER'a ayrılır. Bir müşteri herhangi bir çalışana tahsis edilmek zorunda değildir. Acente kapsamındaki izinlere sahip çalışan, müşteri, poliçe ve yenileme işlemlerini takip atamasından bağımsız olarak yapabilir. Sonuçlandırmada ve yenileme teklif çalışmasını açmada işlem izni, bağlı kayıt kapsamı ve hassas alan kontrolleri geçerlidir. Yenilenmedi formu aktif nedenleri yetkili kapanış bağlamında alır. Yazım, seçilen nedenin sürümünü ve aktif durumunu atomik olarak doğrular.
 
 Görüşme yazarını sunucu authenticated user/membership üzerinden belirler. Okumada yalnız aynı agency'de bağlı user'ın okunabilir adı ile zaman ve içerik paylaşılır; yazarın pasif/askıda olması tarihsel adı gizlemez, email/izin/ham aktör kimliği paylaşılmaz. Yenileme NOTE kayıtları yenilemeye özgüdür; müşteri profilindeki “Yenileme görüşmeleri ve teklifler” bölümünde kaynak poliçesiyle gösterilir, genel müşteri notu diye sunulmaz.
@@ -388,6 +390,18 @@ Açık state'ler arasında gerçek operasyon için ileri/geri atlama serbesttir;
 3 Aralık 2026, Adım A. Geçen poliçe vadesi veya teklif kaydı açık yenilemeyi kendiliğinden sonlandırmaz. Yenilenmedi işlemi, tutar girilmemiş bir yenilemede mevcut satış çalışması açma komutunu kullanabilir. Kapanış, neden, açık birincil takibin tamamlanması ve varsa tek sonraki dönem görevinin ilişkisi aynı D1 kapanış işleminde yazılır. Bilinen dış poliçe bitişi kullanılır. Bilinmiyorsa önceki vadenin ileri tarihteki ilk takvim yıl dönümü tahmini vade olarak saklanır. Takip, bu vadeden acentenin yenileme penceresi kadar önce önerilir. Elle seçilen takip tarihi de vadeden önce olmalıdır. İletişim istemeyen müşteri için gerekçeli takip istisnası kullanılabilir. Aynı riskin kapsandığı aktif poliçe bağlantısıyla veya aynı branştaki sabit araç kimliğiyle doğrulanırsa mükerrer takip açılmaz. Sonradan doğrulanan kapsama, açık hatırlatmanın kuyruk görünümünden çıkarılmasıyla sonuçlanır. İş geçmişi korunur.
 
 Yenilemeler ekranındaki Poliçeyi yenile, satırdaki tek kaynak poliçeye bağlıdır. Acente yenileme penceresinin başlangıç günü itibarıyla açılır ve açık gecikmiş fırsatlarda kullanılabilir. Ayrı Poliçe ekle işlemi vade ve yenileme sonucuna bağlı değildir. WON dönemi yeniden poliçelendirilemez. LOST döneminde karar değişikliği mevcut yetkili yeniden açma akışıyla yapılır. Açık yenilemenin son birincil takibi tamamlanmış veya iptal edilmişse, tarihsel takip ve işlem kanıtı korunur. Normal yeni poliçe oluşturma komutu aynı D1 işleminde poliçeyi, linki ve sonuca ait tek tamamlanmış görev kaydını yazar. Yeni bir açık görev planlanmaz. D1 işleminde son tamamlanmış takip doğrulanır ve yarış sırasında açılan bir takip varsa işlem geri alınır.
+
+Tek poliçeyi yenilerken çalışana kaynak poliçenin o dönemdeki araç bilgisi gösterilir. Aynı müşterinin poliçeleri arasında plaka veya isimle otomatik seçim yapılmaz. Kaynakta araç bağlantısı varsa yeni poliçeye aynı branşta, aynı etkin araç kaydının onaylanan sürümü işlem bütünlüğü içinde taşınır. Başka araç, değişmiş sürüm veya geçersiz bağlantıda kayıt yapılmaz ve yenileme açık kalır. Önceden kesilmiş tek poliçe bağlanırken kaynakta araç varsa araç kimliği ve branşın eşleşmesi gerekir. Araç bağlantısı olmayan eski poliçelerde çalışan poliçe numarasını kontrol eder. Diğer poliçelerin takibi kendi yenileme kaydına bağlıdır.
+
+Araç kontrolü, araç bilgisi destekleyen branşlardaki arşivlenmemiş müşteri ve ACTIVE poliçeleri kapsar. Bitiş tarihi geçmiş kayıtlar da görünür. Bağlantı yoksa, araç pasifse veya poliçede saklanan araç sürümü güncel kayıttan farklıysa inceleme önerilir. Bu uyarı tek başına hata kanıtı değildir. Eski dönemdeki bilgi doğruysa çalışan kaydı olduğu gibi bırakabilir. Yalnız açık seçim ve yetkili kayıt işlemi ilgili poliçenin araç bilgisini değiştirir. Düzeltme yenileme sonucu veya görev durumu yazmaz. Sonraki dönemde aynı riskin kapsandığına ilişkin mevcut kural geçerlidir.
+
+Bir yenileme birden çok yıl üst üste kaybedildiğinde Sonraki dönem listesi, ilk yenilemeden başlayan güncel kayıp kararlarının bağlı olduğu son açık teklif çalışmasını tek satırda gösterir. Eski görevler ve kararlar geçmişte kalır. Geri açılan bir dönemde güncel çalışma esas alınır. Kaynak poliçe numarası aranabilir.
+
+Sonraki dönem varsayılan olarak ortak acente fırsatlarını gösterir (`PORTFOLIO`). Müşteri, poliçe, yenileme ve teklif okuma kapsamları ile sağlık kısıtları birlikte uygulanır. Liste, sıralama ve tarih filtresi açık çalışmanın sonraki vadesini esas alır. Tahmin işaretlenir. Vadesi bilinmeyen çalışma filtresiz listenin sonunda yer alır. Kişisel görev, arama saati, atama veya not listeye girmez. Vade bilinmiyorsa arama saatinden vade çıkarılmaz. Telefon, yalnızca seçilen müşterinin yetkili kart okumasıyla gösterilir. Belirli bir çalışmanın ayrıntısında mevcut görev okuma ve işlem yetkileri yeniden denetlenir.
+
+Arama takvimim (`NEXT`) kişisel görünümdür. Sunucu, atama ve görev okuma yetkisini sayfalama öncesinde uygular. Tarih aralığı İstanbul takvimindeki takip gününü süzer. Sonraki vade ayrı gösterilir. Görünümler arası geçişte arama metni korunur, anlamı değişen tarih ve sayfa filtreleri temizlenir. Kayıt paylaşımı görev atamasını değiştirmez.
+
+Her yeni dönemde takip ileri bir saate ve varsa sonraki vade gününden önceye planlanır. Bağlı dönemin vadesi ilerideyken erteleme ve düzeltmeyle yeniden açma da bu sınırı korur. Vadesi zaten geçmiş açık çalışmada ileri tarihli iletişim kurulabilir. Vade sonrasına denk gelen hızlı arama önerisi otomatik seçilmez. Aynı riskin kapsamı ilk poliçeyle doğrulanır. Kapsanan takip açık iş sayısına girmez. Tek başına müşteri veya branş ortaklığı yeterli sayılmaz.
 
 ### 7.3 Takip görevi tek otoritedir
 
@@ -879,6 +893,8 @@ Bilinmeyen personel sayısı başlangıcı durdurmaz: kabul kapasitesi 20 eşzam
 
 ## 18. Kararların kapanış kaydı
 
+12 Aralık 2026 — Kullanıcı kararıyla aynı müşteride bulunan acente sahibi ve çalışanlar birbirlerinin adlarını görür. 4.3 kapsamında yalnızca görüntüleme bilgisi paylaşılır. Arama kilidi, arama düğmeleri ve arama süresi takibi kaldırıldı.
+
 6 Aralık 2026 — Takip saati çakışmasında kayıtlı saat otomatik alınır ve taslak korunur. İkinci yazma kullanıcı kaydedince yapılır.
 
 6 Aralık 2026 — İptal kaydı tamamlama isteğinden önce işlendiğinde çakışma alan oturum da aynı müşteri satırına otomatik döner ve “İptal edildi” durumunu görür.
@@ -1082,6 +1098,14 @@ Provider proof acceptance — 8 Ekim 2026; kullanıcı `b2fef53394d58d818de3088b
 3 Aralık 2026 — Adım A için açık yenileme, sonraki dönem ve iç not kuralları Bölüm 7.2 ve 7.5’e eklendi. Sonraki dönem görünümü görevin atandığı kişinin güncel okuma izinlerine bağlıdır.
 
 3 Aralık 2026 — Yenilenmedi takibinin önerilen zamanı, Bölüm 7.2’de belirlenen bilinen veya tahmini sonraki vadeden acentenin yenileme penceresi kadar öncedir. Varsayılan pencere 30 gündür. Vade öncesi pencere başlamışsa uygun ilk ileri saat önerilir. Elle seçilen takip tarihi de İstanbul takvimine göre vadeden önce olmalıdır. Daha önce kaydedilmiş takipler mevcut saatleriyle saklanır.
+
+12 Aralık 2026 — Bölüm 7.2’de çok yıllı kayıplarda tek güncel takip, düzeltme sonrası görünürlük, İstanbul vade sınırı ve aynı riskin iş sayımından çıkarılması açıklandı. Kişisel görevin erişim kapsamı korunur.
+
+12 Aralık 2026 — Bölüm 7.2 uyarınca Sonraki dönem sekmesi acente fırsatlarına açılır. 3 Aralık tarihli kişisel görünüm kuralı Arama takvimim için devam eder. Yeni görev yetkisi tanımlanmadı.
+
+12 Aralık 2026 — Bölüm 7.2'de tek poliçe yenilemesinde araç kimliği, sürüm ve branş doğrulaması ile araç bilgisi eksik eski kayıtların davranışı açıklandı. Çoklu tahsis akışı ve kişisel görev yetkileri değişmedi.
+
+12 Aralık 2026 — Bölüm 7.2'ye geçmiş dönemler dahil araç kontrolü görünümünün koşulları ve yalnız seçilen poliçenin yetkili düzeltmesi eklendi.
 
 ## 19. Ajan çalışma ve devir sözleşmesi
 

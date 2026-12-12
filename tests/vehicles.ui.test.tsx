@@ -4,6 +4,7 @@ import { render, screen, fireEvent, cleanup, waitFor, act, within } from '@testi
 import { MemoryRouter, Link } from 'react-router';
 import type { CustomerDetailDto } from '../src/shared/types';
 import { policyDetailFixture } from './support/policy-detail-fixture';
+import { AccessProvider } from '../src/app/access';
 import { CustomerVehicles } from '../src/app/pages/customers/CustomerVehicles';
 import { PolicyVehicleSection } from '../src/app/pages/policies/PolicyVehicleSection';
 vi.mock('../src/app/csrf', () => ({
@@ -205,6 +206,72 @@ it('retries only readback after confirmed writes and suppresses late401 after un
   }
 });
 
+it('reviews a changed vehicle without choosing for the employee and requires confirmation only for a different vehicle', async () => {
+  const other = { ...vehicle, id: 'v2', details: { ...vehicle.details, plate: '06 BBB 222' } };
+  const fetcher = vi.fn(async () =>
+    reply({
+      items: [
+        vehicle,
+        other,
+        { ...vehicle, id: 'v3', status: 'INACTIVE' },
+        { ...vehicle, id: 'v4', customerId: 'wrong' },
+      ],
+      nextCursor: null,
+    }),
+  );
+  vi.stubGlobal('fetch', fetcher);
+  render(
+    <MemoryRouter>
+      <PolicyVehicleSection
+        policy={{ ...policy, vehicleIssue: 'CHANGED' }}
+        onUpdated={vi.fn()}
+        visible
+        review
+      />
+    </MemoryRouter>,
+  );
+  await screen.findByRole('option', { name: /06 BBB 222/ });
+  const picker = screen.getByRole('combobox');
+  if (!(picker instanceof HTMLSelectElement)) throw Error('Expected a vehicle selector');
+  const save = screen.getByRole('button', {
+    name: 'Poliçenin aracını kaydet',
+  }) as HTMLButtonElement;
+  expect(picker.value).toBe('');
+  expect(save.disabled).toBe(true);
+  expect([...picker.options].map((o) => o.value)).toEqual(['', 'v1', 'v2']);
+  fireEvent.change(picker, { target: { value: 'v2' } });
+  expect(save.disabled).toBe(true);
+  fireEvent.submit(screen.getByRole('form', { name: 'Poliçe aracı seçimi' }));
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('checkbox', { name: /farklı bir araç/ }));
+  expect(save.disabled).toBe(false);
+  fireEvent.change(picker, { target: { value: 'v1' } });
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  expect(screen.getByText('Poliçede Eski model')).toBeTruthy();
+  expect(save.disabled).toBe(false);
+  fireEvent.change(picker, { target: { value: 'v2' } });
+  expect(save.disabled).toBe(true);
+});
+it('does not read the vehicle directory or show repair controls for a read-only employee', () => {
+  const fetcher = vi.fn();
+  vi.stubGlobal('fetch', fetcher);
+  render(
+    <MemoryRouter>
+      <AccessProvider owner={false} permissions={['policy.read', 'customer.read']}>
+        <PolicyVehicleSection
+          policy={{ ...policy, vehicleIssue: 'INACTIVE' }}
+          onUpdated={vi.fn()}
+          visible
+          review
+        />
+      </AccessProvider>
+    </MemoryRouter>,
+  );
+  expect(screen.getByText('Bağlı araç pasif')).toBeTruthy();
+  expect(screen.queryByRole('combobox')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Araç seç / değiştir' })).toBeNull();
+  expect(fetcher).not.toHaveBeenCalled();
+});
 it('keeps an existing policy vehicle visible and read-only when its branch setting is off', () => {
   const blocked = { ...policy, branch: { ...policy.branch, supportsVehicleDetails: false } };
   const props = { onUpdated: vi.fn(), visible: true };

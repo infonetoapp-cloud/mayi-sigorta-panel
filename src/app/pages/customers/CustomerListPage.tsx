@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import { PageHeader } from '../../components/layout/PageContainer';
 import { useListReturn } from '../../components/layout/use-list-return';
+import { useCan } from '../../access';
+import { phoneProblem } from '../../../shared/phone';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Card } from '../../components/ui/card';
@@ -75,6 +77,7 @@ function searchable(value: string) {
 export default function CustomerListPage() {
   const memory = useCustomerListContext();
   const route = useLocation();
+  const canCreate = useCan('customer.create');
   const navigate = useNavigate();
   const from: unknown = route.state?.listPositionKey;
   const saved =
@@ -166,12 +169,14 @@ export default function CustomerListPage() {
       <PageHeader
         title="Müşteriler"
         action={
-          <Button asChild>
-            <Link to="/customers/new">
-              <Plus aria-hidden="true" />
-              Yeni Müşteri
-            </Link>
-          </Button>
+          canCreate && (
+            <Button asChild>
+              <Link to="/customers/new">
+                <Plus aria-hidden="true" />
+                Yeni Müşteri
+              </Link>
+            </Button>
+          )
         }
       />
       <Card className="customer-list-card">
@@ -390,10 +395,29 @@ export default function CustomerListPage() {
             <div className="customer-state">
               <Users aria-hidden="true" />
               <h2>Müşteri bulunamadı</h2>
-              <p>
-                Arama ve filtreleri değiştirebilir veya yetkiniz varsa yeni müşteri
-                oluşturabilirsiniz.
-              </p>
+              {canCreate &&
+              memory &&
+              !pending &&
+              !activeFilterCount &&
+              cursors.length === 1 &&
+              filter.search &&
+              filter.search.length <= 50 &&
+              /\d/.test(filter.search) &&
+              !phoneProblem(filter.search) ? (
+                <Button asChild>
+                  <Link
+                    to="/customers/new"
+                    onClick={rememberList}
+                    data-list-return-target="create-from-phone"
+                    state={{ phoneFromSearchKey: listPositionKey }}
+                  >
+                    <Plus aria-hidden="true" />
+                    Bu numarayla müşteri ekle
+                  </Link>
+                </Button>
+              ) : (
+                <p>Adı veya telefonu kontrol edin. Varsa filtreleri temizleyip tekrar deneyin.</p>
+              )}
             </div>
           )}
           {data && !!data.items.length && (

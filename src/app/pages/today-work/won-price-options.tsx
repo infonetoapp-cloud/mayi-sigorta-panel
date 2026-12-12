@@ -50,7 +50,13 @@ export function useWonPriceOptions(renewalId: string | undefined, salesCaseId?: 
     options,
     failed,
     loading,
-    more: next ? () => setPage({ after: next }) : null,
+    next,
+    more: next
+      ? () => {
+          setLoading(true);
+          setPage({ after: next });
+        }
+      : null,
     reload: () => setPage({ after: '' }),
   };
 }

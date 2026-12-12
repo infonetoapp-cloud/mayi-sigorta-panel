@@ -194,6 +194,12 @@ it('returns the shared follow-up without widening history or health access', asy
   expect(statements).toBeGreaterThan(0);
   expect(statements).toBeLessThan(40);
 });
+it('finds the exact policy even outside the first page, respecting customer and health scope', async () => {
+  const query = '?view=ALL&limit=1&customerId=browse-c&policyId=';
+  expect((await list(query + 'browse-p2')).items.map((row) => row.id)).toEqual(['browse-r2']);
+  expect((await list(query + 'browse-p3')).items).toEqual([]);
+  expect((await list('?view=ALL&customerId=other&policyId=browse-p2')).items).toEqual([]);
+});
 it('paginates the server dataset in expiry order with filter/actor-bound cursors and date/name filters', async () => {
   const first = await list('?view=ALL&limit=1');
   expect(first.items.map((row) => row.id)).toEqual(['browse-r0']);
@@ -202,6 +208,7 @@ it('paginates the server dataset in expiry order with filter/actor-bound cursors
   expect(next.items.map((row) => row.id)).toEqual(['browse-r1']);
   for (const [query, cookie] of [
     ['?view=OPEN&limit=1', member],
+    ['?view=ALL&limit=1&policyId=browse-p1', member],
     ['?view=ALL&limit=1', owner],
   ] as const)
     expect(

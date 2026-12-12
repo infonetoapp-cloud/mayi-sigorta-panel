@@ -3,6 +3,22 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { createApp } from '../src/server/index';
 import { localAuthFixture } from './support/local-auth-fixture';
 import journal from '../db/migrations/meta/_journal.json';
+import { readdirSync } from 'node:fs';
+const files = readdirSync('db/migrations')
+  .filter((name) => name.endsWith('.sql'))
+  .sort();
+const deployed = [...files];
+const note = '0042_renewal_internal_note.sql';
+const shared = '0042_shared_customer_visibility.sql';
+deployed.splice(deployed.indexOf(note), 2, shared, note);
+async function seedHistory(names: string[]) {
+  await fixture.db.batch([
+    fixture.db.prepare('DELETE FROM d1_migrations'),
+    ...names.map((name) =>
+      fixture.db.prepare('INSERT INTO d1_migrations(name) VALUES (?)').bind(name),
+    ),
+  ]);
+}
 
 let fixture: Awaited<ReturnType<typeof localAuthFixture>>;
 let owner: string;
@@ -16,11 +32,7 @@ beforeAll(async () => {
   await fixture.db
     .prepare('CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY, name TEXT NOT NULL)')
     .run();
-  await fixture.db.batch(
-    journal.entries.map(({ tag }) =>
-      fixture.db.prepare('INSERT INTO d1_migrations(name) VALUES (?)').bind(`${tag}.sql`),
-    ),
-  );
+  await seedHistory(deployed);
 }, 120000);
 afterAll(async () => {
   await fixture?.mf.dispose();
@@ -45,6 +57,26 @@ function request(cookie?: string, backupAgeMs?: number) {
   );
 }
 
+it('accepts both actual 0042 orders and detects missing, extra, duplicate and reordered files', async () => {
+  try {
+    for (const [names, expected] of [
+      [deployed, 'OK'],
+      [files, 'OK'],
+      [deployed.filter((name) => name !== note), 'MISMATCH'],
+      [deployed.slice(0, -1), 'MISMATCH'],
+      [[...deployed, 'unexpected.sql'], 'MISMATCH'],
+      [files.map((name) => (name === note ? shared : name)), 'MISMATCH'],
+      [[files[1]!, files[0]!, ...files.slice(2)], 'MISMATCH'],
+    ] as const) {
+      await seedHistory([...names]);
+      const response = await request(owner, 60000);
+      expect(await response.json()).toMatchObject({ data: { schema: expected } });
+      if (expected !== 'OK') expect(response.status).toBe(503);
+    }
+  } finally {
+    await seedHistory(deployed);
+  }
+});
 it('requires a valid owner session and never exposes operational data to a member', async () => {
   for (const [cookie, status] of [
     [undefined, 401],

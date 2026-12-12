@@ -8,6 +8,30 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
+it('does not reuse an abandoned restricted identity when the next form defaults to full grants', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json({ data: { personnel: [], nextCursor: null } })),
+  );
+  render(<PersonnelPanel />);
+  await screen.findByText('Çalışan hesabı bulunamadı.');
+  for (const action of ['Vazgeç', 'Personel listesine dön']) {
+    fireEvent.click(screen.getByRole('button', { name: 'Personel oluştur' }));
+    expect((screen.getByLabelText('Ad soyad') as HTMLInputElement).value).toBe('');
+    expect((screen.getByLabelText('Giriş e-postası') as HTMLInputElement).value).toBe('');
+    fireEvent.change(screen.getByLabelText('Ad soyad'), { target: { value: 'Örnek Kişi' } });
+    fireEvent.change(screen.getByLabelText('Giriş e-postası'), {
+      target: { value: 'ornek@example.invalid' },
+    });
+    fireEvent.click(screen.getByRole('radio', { name: 'Kısıtlı yetkiler ver' }));
+    fireEvent.click(screen.getByRole('button', { name: action }));
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Personel oluştur' }));
+  expect((screen.getByLabelText('Giriş e-postası') as HTMLInputElement).value).toBe('');
+  expect(
+    (screen.getByRole('radio', { name: 'Tüm yetkileri ver' }) as HTMLInputElement).checked,
+  ).toBe(true);
+});
 it('defaults to full worker grants and keeps an editable restricted draft', async () => {
   const fetcher = vi.fn(async (path: string, _init?: RequestInit) => {
     if (path === '/api/auth/csrf-token') return Response.json({ data: { token: 'csrf' } });

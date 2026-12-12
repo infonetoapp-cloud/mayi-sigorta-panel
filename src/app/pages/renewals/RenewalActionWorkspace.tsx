@@ -105,6 +105,7 @@ export function RenewalActionWorkspace({
   renewalId,
   showFollowup,
   directAction,
+  issueRequest,
   lossCycleFrom,
   onDismissRenewal,
   onRisk,
@@ -114,11 +115,12 @@ export function RenewalActionWorkspace({
   renewalId: string;
   showFollowup: boolean;
   directAction?: 'renew' | 'lost';
+  issueRequest?: { revisionId: string; n: number };
   lossCycleFrom?: string;
   onDismissRenewal: () => void;
   onRisk: (risk: TaskOperationRisk) => void;
   canOperate: () => boolean;
-  onApplied: (message: string) => void;
+  onApplied: (message: string, policyId?: string) => void;
 }) {
   const url = `/api/renewals/${encodeURIComponent(renewalId)}/operation-context`,
     record = useCustomerResource<TodayTaskDto | null>(url);
@@ -168,16 +170,16 @@ export function RenewalActionWorkspace({
   );
   const previousTask = planning.data?.renewalId === renewalId ? planning.data : null;
   const outcomeTask = task ?? (directAction === 'renew' ? previousTask : null);
-  const applied = (m: string) => {
+  const applied = (m: string, policyId?: string) => {
     risks.current = {
       outcome: { dirty: false, unresolved: false },
       followup: { dirty: false, unresolved: false },
       admission: { dirty: false, unresolved: false },
     };
     onRisk({ dirty: false, unresolved: false });
-    setMessage(m);
+    setMessage(policyId ? '' : m);
     record.reload();
-    onApplied(m);
+    onApplied(m, policyId);
   };
   return (
     <section aria-label={showFollowup ? 'Takip işlemleri' : 'Sonuç'}>
@@ -208,7 +210,7 @@ export function RenewalActionWorkspace({
         )}
       {planning.error && (
         <Button variant="outline" onClick={planning.reload}>
-          Takip planlama durumunu yeniden oku
+          Takip planını kontrol et
         </Button>
       )}
       {previousTask && !task && (
@@ -235,7 +237,7 @@ export function RenewalActionWorkspace({
             }}
             canOperate={canOperate}
             onRisk={followupRisk}
-            onApplied={applied}
+            onApplied={(message) => applied(message)}
           />
         </div>
       )}
@@ -245,6 +247,7 @@ export function RenewalActionWorkspace({
             <RenewalOutcomesSection
               cycleEnabled
               directAction={directAction}
+              issueRequest={issueRequest}
               lossCycleFrom={lossCycleFrom}
               completedFollowup={!task}
               onDismissRenewal={onDismissRenewal}
@@ -302,7 +305,7 @@ export function RenewalActionWorkspace({
                   !risks.current.admission.unresolved
                 }
                 onRisk={followupRisk}
-                onApplied={applied}
+                onApplied={(message) => applied(message)}
               />
             </div>
           )}

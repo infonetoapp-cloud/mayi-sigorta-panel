@@ -13,7 +13,11 @@ import { Button } from '../../components/ui/button';
 import { RecordEditorLayout } from '../../components/layout/RecordEditorLayout';
 import { getCsrfToken, invalidateCsrfToken } from '../../csrf';
 import { CustomerReadError, readCustomerResource } from '../customers/customer-resource';
-import { WonCreatePolicyForm, type CreateReview } from '../today-work/WonCreatePolicyForm';
+import {
+  WonCreatePolicyForm,
+  useOfferDraftExit,
+  type CreateReview,
+} from '../today-work/WonCreatePolicyForm';
 import { SalesLinkPolicyForm, type LinkReview } from './SalesLinkPolicyForm';
 
 type Risk = { dirty: boolean; unresolved: boolean };
@@ -36,12 +40,16 @@ const endSession = () => {
 export function SalesIssueSection({
   caseId,
   expectedTaskId,
+  issueRequest,
+  onDismissRequest,
   canOperate,
   onRisk,
   onChanged,
 }: {
   caseId: string;
   expectedTaskId: string;
+  issueRequest?: { revisionId: string; taskId: string };
+  onDismissRequest?: () => void;
   canOperate: () => boolean;
   onRisk: (risk: Risk) => void;
   onChanged: (result: IssuePolicyResult) => void;
@@ -63,6 +71,7 @@ export function SalesIssueSection({
   const heading = useRef<HTMLHeadingElement>(null),
     alert = useRef<HTMLParagraphElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const handledRequest = useRef<typeof issueRequest>(undefined);
   const unresolved = busy || formBusy || !!pending;
   function closeEditor() {
     if (unresolved) return;
@@ -72,7 +81,8 @@ export function SalesIssueSection({
     setMasked(false);
     setRefreshRequired(false);
     setRevision(0);
-    requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
+    if (issueRequest) onDismissRequest?.();
+    else requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
   }
 
   useEffect(() => {
@@ -89,6 +99,12 @@ export function SalesIssueSection({
     if (error) alert.current?.focus();
   }, [error]);
 
+  useEffect(() => {
+    if (!issueRequest || handledRequest.current === issueRequest || context || !canOperate())
+      return;
+    handledRequest.current = issueRequest;
+    void load();
+  });
   async function load() {
     if (working.current || pending || !canOperate()) return;
     working.current = true;
@@ -102,6 +118,7 @@ export function SalesIssueSection({
       if (
         fresh.caseId !== caseId ||
         fresh.taskId !== expectedTaskId ||
+        (issueRequest && fresh.taskId !== issueRequest.taskId) ||
         (context &&
           (fresh.customerId !== context.customerId || fresh.branchId !== context.branchId))
       ) {
@@ -109,6 +126,7 @@ export function SalesIssueSection({
         throw Error('Bu takip az önce değişti. Formu kapatıp güncel hâlini açın.');
       }
       setContext(fresh);
+      if (!context && issueRequest && fresh.canCreate) setMode('CREATE_POLICY');
       setMasked(mode === 'CREATE_POLICY' && !fresh.canCreate);
       setRefreshRequired(false);
       if (context) setRevision((value) => value + 1);
@@ -116,7 +134,11 @@ export function SalesIssueSection({
       if (!active.current) return;
       if (cause instanceof CustomerReadError && [401, 403, 404].includes(cause.status))
         setMasked(true);
-      setError(cause instanceof Error ? cause.message : 'Poliçelendirme bilgileri okunamadı.');
+      setError(
+        cause instanceof Error && !(cause instanceof CustomerReadError) && !('issues' in cause)
+          ? cause.message
+          : 'Poliçelendirme bilgileri okunamadı. Takibi ve işlem yetkinizi kontrol edin.',
+      );
     } finally {
       working.current = false;
       if (active.current) setBusy(false);
@@ -243,6 +265,7 @@ export function SalesIssueSection({
     void send(attempt);
   }
 
+  const exit = useOfferDraftExit(!!issueRequest, unresolved, closeEditor);
   if (completed)
     return (
       <p role="status">
@@ -263,7 +286,12 @@ export function SalesIssueSection({
           disabled={unresolved || !canOperate()}
           onClick={() => void load()}
         >
-          Poliçelendir
+          {issueRequest ? 'Teklifi yeniden kontrol et' : 'Poliçelendir'}
+        </Button>
+      )}
+      {issueRequest && !context && !busy && (
+        <Button variant="outline" onClick={closeEditor}>
+          Tekliflere dön
         </Button>
       )}
       {context && (
@@ -277,11 +305,12 @@ export function SalesIssueSection({
                 : 'Poliçelendir'
           }
           titleRef={heading}
-          back="Poliçelendirmeye dön"
-          onBack={closeEditor}
+          back={issueRequest ? 'Tekliflere dön' : 'Poliçelendirmeye dön'}
+          onBack={exit.requestExit}
           locked={unresolved}
           context={<p>{masked ? 'Kayıt ayrıntıları gizlendi.' : context.customerName}</p>}
         >
+          {exit.prompt}
           {!masked && !mode && (
             <div className="customer-form-actions">
               {context.canCreate && (
@@ -306,6 +335,8 @@ export function SalesIssueSection({
                 assigneeMembershipId: null,
               }}
               newBusiness={{ caseId, branchId: context.branchId }}
+              preferredPriceRevisionId={issueRequest?.revisionId}
+              onEdit={exit.markEdited}
               disabled={busy || !!pending || refreshRequired}
               masked={masked}
               onBusy={setFormBusy}
@@ -337,7 +368,7 @@ export function SalesIssueSection({
             </Button>
           )}
           {!pending && (mode !== 'LINK_POLICY' || masked) && (
-            <Button variant="outline" disabled={unresolved} onClick={closeEditor}>
+            <Button variant="outline" disabled={unresolved} onClick={exit.requestExit}>
               Poliçelendirmeden vazgeç
             </Button>
           )}

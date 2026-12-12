@@ -68,11 +68,22 @@ jobs:
           tests/customer-pages.ui.test.tsx
           tests/customer-contact-edit.ui.test.tsx
           tests/customer-note-navigation.ui.test.tsx
+          tests/renewal-browsing.ui.test.tsx
+          tests/renewal-analysis-charts.ui.test.tsx
+          tests/customer-presence.ui.test.tsx
           tests/renewal-reopen-form.ui.test.tsx
           tests/renewal-won-create.ui.test.tsx
           tests/renewal-won-modern.ui.test.tsx
           tests/sales-cases.ui.test.tsx
           tests/task-operations-modern.ui.test.tsx
+      - name: Rehearse migration on an isolated fixture and check backup monitoring
+        run: >-
+          npm test -- --maxWorkers=2
+          tests/migrations.journal.test.ts
+          tests/recovery.presence-rehearsal.test.ts
+          tests/recovery.dependency-order.test.ts
+          tests/backup.daily.test.ts
+          tests/ops.readiness.test.ts
       - name: Exercise real APIs with disposable D1 databases
         run: >-
           npm test -- --maxWorkers=2
@@ -81,6 +92,7 @@ jobs:
           tests/auth.local.test.ts
           tests/security.boundary.test.ts
           tests/db.integration.test.ts
+          tests/customer-presence.api.test.ts
           tests/customer-coverage.api.test.ts
           tests/company-contacts.api.test.ts
           tests/policy-browsing.api.test.ts
@@ -105,6 +117,8 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npx --no-install playwright install --with-deps --only-shell chromium
       - run: npm run test:ui-smoke
+      - name: Check claim history and read-only access
+        run: node tests/browser/app-shell.smoke.mjs --delivery-only
       - name: Preserve evidence on failure
         if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

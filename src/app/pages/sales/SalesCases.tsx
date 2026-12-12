@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { CustomerActivity } from '../customers/CustomerPresence';
 import { CalendarClock } from 'lucide-react';
 import { Link, useLocation, useParams } from 'react-router';
 import { BackLink } from '../../components/layout/BackLink';
 import type { InsuranceBranchDto, TodayTaskDto } from '../../../shared/types';
 import { type SalesCaseDto, type SalesCommandResult } from '../../../shared/sales';
 import { Button } from '../../components/ui/button';
+import { SavedPolicyReceipt, type SavedPolicy } from '../policies/PolicyNextSteps';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/ui/card';
 import { PageHeader } from '../../components/layout/PageContainer';
 import { RecordEditorLayout } from '../../components/layout/RecordEditorLayout';
 import { CustomerNumberGuard } from '../customers/CustomerNumberGuard';
-import { customerHistoryReturn } from '../customers/customer-history-navigation';
+import { customerHistoryReturn, renewalListReturn } from '../customers/customer-history-navigation';
 import { readCustomerResource, useCustomerResource } from '../customers/customer-resource';
 import { SalesWriteError, verifySalesCommand, type SalesAttempt } from './sales-write';
 import {
@@ -22,6 +24,8 @@ import { useListReturn } from '../../components/layout/use-list-return';
 import { RenewalStatus } from '../renewals/RenewalStatus';
 import { SalesPricesSection, type PriceRisk } from './SalesPricesSection';
 import { SalesLossSection } from './SalesLossSection';
+import { remainingCycleDeadline } from '../../../shared/sales-loss';
+import { shiftDeadlineDay } from '../renewals/renewal-deadline';
 import { SalesIssueSection } from './SalesIssueSection';
 import { SalesCaseCorrectionSection } from './SalesCaseCorrectionSection';
 import { SalesWonCorrectionSection } from './SalesWonCorrectionSection';
@@ -531,13 +535,7 @@ function SalesCasesList({
 }
 function SalesCase({ id }: { id: string }) {
   const route = useLocation();
-  const renewalQueueUrl: unknown = route.state?.renewalList;
-  const renewalQueue =
-    typeof renewalQueueUrl === 'string' &&
-    /^\/renewals\?(?:[^#]*)$/.test(renewalQueueUrl) &&
-    new URL(renewalQueueUrl, 'https://panel.invalid').searchParams.get('view') === 'NEXT'
-      ? { to: renewalQueueUrl, state: { listPositionKey: route.state?.listPositionKey } }
-      : undefined;
+  const renewalQueue = renewalListReturn(route.state);
   const workReturn = useWorkReturnTarget();
   const summary = useCustomerResource<SalesCaseDto>(`/api/sales-cases/${encodeURIComponent(id)}`),
     task = useCustomerResource<Task>(
@@ -564,7 +562,8 @@ function SalesCase({ id }: { id: string }) {
   });
   const [voidVerified, setVoidVerified] = useState(false);
   const [reopenedTaskId, setReopenedTaskId] = useState<string | null>(null);
-  const [issuedPolicyId, setIssuedPolicyId] = useState<string | null>(null);
+  const [issuedPolicy, setIssuedPolicy] = useState<SavedPolicy | null>(null);
+  const [issueRequest, setIssueRequest] = useState<{ revisionId: string; taskId: string }>();
   const issueActive = issueRisk.dirty || issueRisk.unresolved;
   const correctionActive = correctionRisk.dirty || correctionRisk.unresolved;
   const customerId = summary.data?.customerId;
@@ -577,6 +576,8 @@ function SalesCase({ id }: { id: string }) {
       ? { to: customerTarget, state: { listPositionKey: listKey } }
       : undefined;
   const record = summary.data;
+  const deadline = record && remainingCycleDeadline(record.cycleDate, record.predecessorCaseId);
+  const latestFollowup = deadline ? shiftDeadlineDay(deadline, -1) + 'T23:59' : undefined;
   const newBusinessOpen = record?.context === 'NEW_BUSINESS' && record.result === 'OPEN';
   useEffect(() => {
     if (record && !newBusinessOpen && (section === 'followup' || section === 'policy')) {
@@ -651,6 +652,10 @@ function SalesCase({ id }: { id: string }) {
       setValidation('Geçerli takip zamanı seçin.');
       return;
     }
+    if (latestFollowup && (due > latestFollowup || when <= new Date().toISOString())) {
+      setValidation('İleri bir saat seçin. Takip vade gününden önce olmalı.');
+      return;
+    }
     setValidation('');
     state.start(`/api/sales-cases/${id}/followup`, {
       expectedCaseVersion: summary.data.version,
@@ -706,6 +711,8 @@ function SalesCase({ id }: { id: string }) {
         description={record ? `Teklif çalışması · ${record.branchName}${period}` : undefined}
         status={record && <SalesCaseStatus result={record.result} />}
       />
+      {summary.data && <CustomerActivity customerId={summary.data.customerId} />}
+      {message && <p role="status">{message}</p>}
       {voidVerified && <p role="status">Çalışma geçersiz kılındı ve bağlı takip kapatıldı.</p>}
       {reopenedTaskId && (
         <p role="status">
@@ -713,12 +720,14 @@ function SalesCase({ id }: { id: string }) {
           <Link to={`/tasks/${encodeURIComponent(reopenedTaskId)}`}>Yeni takibi aç</Link>
         </p>
       )}
-      {issuedPolicyId && (
-        <p role="status">
-          Poliçe kaydı doğrulandı ve takip kapatıldı.{' '}
-          <Link to={`/policies/${encodeURIComponent(issuedPolicyId)}`}>Poliçeyi aç</Link>
-        </p>
-      )}
+      {issuedPolicy ? (
+        <SavedPolicyReceipt
+          {...issuedPolicy}
+          message="Poliçe kaydı doğrulandı ve takip kapatıldı."
+        />
+      ) : record?.result === 'WON' && record.issuedPolicyId ? (
+        <SavedPolicyReceipt policyId={record.issuedPolicyId} customerId={record.customerId} />
+      ) : null}
       {summary.loading && <p role="status">Çalışma yükleniyor…</p>}
       {summary.error && <p role="alert">{summary.error.message}</p>}
       {summary.data && (
@@ -750,6 +759,16 @@ function SalesCase({ id }: { id: string }) {
               onRisk={onPriceRisk}
               guardNavigation={false}
               quickEntry
+              onIssue={
+                newBusinessOpen && task.data
+                  ? (revisionId) => {
+                      if (!task.data || issueActive || priceRisk.dirty || priceRisk.unresolved)
+                        return;
+                      setIssueRequest({ revisionId, taskId: task.data.taskId });
+                      setSection('policy');
+                    }
+                  : undefined
+              }
               canOperate={() =>
                 !opened &&
                 !state.locked &&
@@ -789,12 +808,29 @@ function SalesCase({ id }: { id: string }) {
             )}
           </div>
           <div className="sales-record-section" hidden={section !== 'policy'}>
+            {newBusinessOpen && task.loading && <p role="status">Takip bilgileri yükleniyor…</p>}
+            {newBusinessOpen && !task.loading && !task.data && (
+              <div role="alert">
+                <p>
+                  Poliçelendirme için açık takip ve işlem yetkisi gerekiyor. Takip bilgileri
+                  doğrulanamadı.
+                </p>
+                <Button variant="outline" onClick={task.reload}>
+                  Takibi tekrar kontrol et
+                </Button>
+              </div>
+            )}
             {summary.data.context === 'NEW_BUSINESS' &&
               summary.data.result === 'OPEN' &&
               task.data && (
                 <SalesIssueSection
                   caseId={id}
                   expectedTaskId={task.data.taskId}
+                  issueRequest={issueRequest}
+                  onDismissRequest={() => {
+                    setIssueRequest(undefined);
+                    setSection('prices');
+                  }}
                   canOperate={() =>
                     !opened &&
                     !state.locked &&
@@ -807,9 +843,10 @@ function SalesCase({ id }: { id: string }) {
                   onRisk={setIssueRisk}
                   onChanged={(result) => {
                     setIssueRisk({ dirty: false, unresolved: false });
+                    setIssueRequest(undefined);
                     setReopenedTaskId(null);
-                    setIssuedPolicyId(result.policyId);
-                    setSection('operations');
+                    if (customerId) setIssuedPolicy({ policyId: result.policyId, customerId });
+                    setSection('prices');
                     task.reload();
                     summary.reload();
                   }}
@@ -823,7 +860,6 @@ function SalesCase({ id }: { id: string }) {
                   <CardTitle>Teklif takibi</CardTitle>
                 </CardHeader>
                 <CardContent>
-                  {message && <p role="status">{message}</p>}
                   <WriteNotice state={state} />
                   {state.code === 'CONFLICT' && (
                     <Button
@@ -914,6 +950,7 @@ function SalesCase({ id }: { id: string }) {
                                 id="case-due"
                                 name="dueAt"
                                 type="datetime-local"
+                                max={latestFollowup}
                                 required
                                 value={due}
                                 onChange={(e) => {
@@ -1021,6 +1058,7 @@ function SalesCase({ id }: { id: string }) {
               !reopenedTaskId && (
                 <SalesWonCorrectionSection
                   caseId={id}
+                  latestFollowup={latestFollowup}
                   canOperate={() =>
                     !opened &&
                     !state.locked &&
@@ -1033,7 +1071,7 @@ function SalesCase({ id }: { id: string }) {
                   onRisk={setCorrectionRisk}
                   onChanged={(taskId) => {
                     setCorrectionRisk({ dirty: false, unresolved: false });
-                    setIssuedPolicyId(null);
+                    setIssuedPolicy(null);
                     setReopenedTaskId(taskId);
                     summary.reload();
                   }}
@@ -1042,6 +1080,7 @@ function SalesCase({ id }: { id: string }) {
             {summary.data.context === 'NEW_BUSINESS' && summary.data.result === 'LOST' && (
               <SalesCaseCorrectionSection
                 operation="reopen"
+                latestFollowup={latestFollowup}
                 caseId={id}
                 recordName={recordName}
                 canOperate={() =>

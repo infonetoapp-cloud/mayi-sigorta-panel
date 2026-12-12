@@ -86,9 +86,7 @@ export async function verifyPolicyAppend(page, id, index) {
     if (index === 1 && n === 0)
       await page.getByRole('button', { name: 'Aynı işlemi yeniden dene', exact: true }).click();
     if (index === 2 && n === 0)
-      await page
-        .getByRole('button', { name: 'Kaydedilen listeyi yeniden oku', exact: true })
-        .click();
+      await page.getByRole('button', { name: 'Kayıtlı listeyi kontrol et', exact: true }).click();
     await page.getByText('Zeyil eklendi.', { exact: true }).waitFor();
     await page.getByText(`ZEYL-${index}-${n}`, { exact: true }).waitFor();
     if (index === 1 && n === 0) {

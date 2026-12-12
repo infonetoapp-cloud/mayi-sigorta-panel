@@ -106,7 +106,11 @@ export async function loadLocalSession(
   ) {
     throw new SessionVerificationError('SESSION_EXPIRED');
   }
-  if (now - row.last_seen_at >= IDLE_WRITE_INTERVAL_MS) {
+  // A customer left on screen must not keep an unattended login alive.
+  const backgroundView =
+    request.method === 'POST' &&
+    /^\/api\/customers\/[^/]+\/presence\/?$/.test(new URL(request.url).pathname);
+  if (!backgroundView && now - row.last_seen_at >= IDLE_WRITE_INTERVAL_MS) {
     try {
       const result = await db
         .prepare(

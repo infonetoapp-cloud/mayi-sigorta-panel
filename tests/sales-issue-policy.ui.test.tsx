@@ -74,7 +74,10 @@ afterEach(() => {
 });
 beforeEach(() => invalidateCsrfToken());
 
-function setup(resolve?: (url: string, init?: RequestInit) => Response | undefined) {
+function setup(
+  resolve?: (url: string, init?: RequestInit) => Response | undefined,
+  revisionId?: string,
+) {
   const changed = vi.fn();
   const risk = vi.fn();
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
@@ -95,13 +98,14 @@ function setup(resolve?: (url: string, init?: RequestInit) => Response | undefin
       <SalesIssueSection
         caseId="case"
         expectedTaskId="task"
+        issueRequest={revisionId ? { revisionId, taskId: 'task' } : undefined}
         canOperate={() => true}
         onRisk={risk}
         onChanged={changed}
       />
     </MemoryRouter>,
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Poliçelendir' }));
+  if (!revisionId) fireEvent.click(screen.getByRole('button', { name: 'Poliçelendir' }));
   return {
     changed,
     risk,
@@ -110,6 +114,70 @@ function setup(resolve?: (url: string, init?: RequestInit) => Response | undefin
   };
 }
 
+it('uses the exact accepted price and offered period from a later page without resubmitting them', async () => {
+  const f = setup((url) => {
+    if (url.endsWith('issue-price-options'))
+      return ok({
+        options: [{ ...accepted, source: { ...source, revisionId: 'different' } }],
+        nextAfter: 'more',
+      });
+    if (url.endsWith('issue-price-options?after=more'))
+      return ok({ options: [{ ...accepted, currency: 'EUR' }], nextAfter: null });
+  }, 'rev');
+  const number = await screen.findByLabelText('Yeni poliçe numarası *');
+  expect(screen.queryByLabelText('Kayıtlı teklif *')).toBeNull();
+  expect(screen.getByLabelText('Brüt prim *')).toHaveProperty('value', '123.45');
+  expect(screen.getByLabelText('Para birimi *')).toHaveProperty('value', 'EUR');
+  expect(screen.getByLabelText('Başlangıç tarihi *')).toHaveProperty('value', policy.startDate);
+  expect(screen.getByLabelText('Bitiş tarihi *')).toHaveProperty('value', policy.endDate);
+  fireEvent.change(number, { target: { value: 'PL-20' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Devam et' }));
+  expect(f.writes()).toHaveLength(0);
+  fireEvent.click(screen.getByRole('button', { name: 'Geri' }));
+  expect(screen.getByLabelText('Yeni poliçe numarası *')).toHaveProperty('value', 'PL-20');
+  fireEvent.click(screen.getByRole('button', { name: 'Devam et' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Poliçeyi kaydet' }));
+  await waitFor(() => expect(f.changed).toHaveBeenCalledWith(result));
+  expect(f.writes()).toHaveLength(1);
+  expect(JSON.parse(String(f.writes()[0]?.[1]?.body))).toMatchObject({
+    source: { revisionId: 'rev' },
+    result: {
+      policy: {
+        currency: 'EUR',
+        paymentMethodId: 'm',
+        startDate: policy.startDate,
+        endDate: policy.endDate,
+      },
+    },
+  });
+});
+it('requires a deliberate choice if the requested acceptance is no longer available', async () => {
+  const f = setup(undefined, 'revoked');
+  await screen.findByText(/Seçtiğiniz teklif artık kullanılamıyor/);
+  expect(screen.getByLabelText('Kayıtlı teklif *')).toHaveProperty('value', '');
+  expect(screen.queryByLabelText('Yeni poliçe numarası *')).toBeNull();
+  expect(f.writes()).toHaveLength(0);
+});
+it('keeps the shortcut out of creation when the server does not permit it', async () => {
+  const f = setup(
+    (url) => (url.endsWith('issue-context') ? ok({ ...context, canCreate: false }) : undefined),
+    'rev',
+  );
+  await screen.findByRole('button', { name: 'Mevcut poliçeyi bağla' });
+  expect(screen.queryByLabelText('Yeni poliçe numarası *')).toBeNull();
+  expect(f.fetcher.mock.calls.some(([url]) => url.endsWith('issue-price-options'))).toBe(false);
+  expect(f.writes()).toHaveLength(0);
+});
+it('requires a reason if a prefilled price is changed', async () => {
+  const f = setup(undefined, 'rev');
+  fireEvent.change(await screen.findByLabelText('Yeni poliçe numarası *'), {
+    target: { value: 'NEW-10' },
+  });
+  fireEvent.change(screen.getByLabelText('Brüt prim *'), { target: { value: '150' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Devam et' }));
+  await screen.findByText('Teklif ile poliçe arasındaki farkın nedenini seçin.');
+  expect(f.writes()).toHaveLength(0);
+});
 it.each([false, true])(
   'creates from an accepted price with product choice needed: %s',
   async (multiple) => {

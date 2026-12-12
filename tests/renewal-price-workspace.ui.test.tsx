@@ -361,13 +361,17 @@ it('does not start a first offer against a different task that replaced the sele
 
 it('uses the shared amount form in the main sales case and keeps confirmation after refreshing the record', async () => {
   const requests = setup(false, false, false, false, '/sales-cases/case1');
+  const add = await screen.findByRole('button', { name: 'Yeni teklif tutarı gir' });
+  expect(screen.queryByRole('form', { name: 'Teklif kaydı' })).toBeNull();
+  fireEvent.click(add);
   const form = within(await screen.findByRole('form', { name: 'Teklif kaydı' }));
   await form.findByText('Anadolu Sigorta', { selector: 'p' });
   expect(screen.queryByRole('heading', { name: 'Şirket fiyatları' })).toBeNull();
   fireEvent.change(form.getByLabelText('Teklif tutarı (TL)'), { target: { value: '15.620,50' } });
   fireEvent.click(form.getByRole('button', { name: 'Tutarı kaydet' }));
   await screen.findByText('15.620,50 ₺', { selector: '.sales-price-amount' });
-  expect(form.getByText('Teklif tutarı kaydedildi.')).toBeTruthy();
+  expect(screen.getByText('Teklif tutarı kaydedildi.')).toBeTruthy();
+  expect(screen.queryByRole('form', { name: 'Teklif kaydı' })).toBeNull();
   expect(
     requests.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => url),
   ).toEqual(['/api/sales-cases/case1/prices/price1/revisions']);

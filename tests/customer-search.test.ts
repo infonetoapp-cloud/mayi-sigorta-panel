@@ -258,6 +258,38 @@ describe('15.000 sentetik müşteride okuma maliyeti', () => {
     expect((await f.request('/api/customers?search=a', 'GET', f.owner)).status).toBe(400);
   }, 120_000);
 
+  it('tek müşteri poliçe özetini getirirken portföyü taramaz', async () => {
+    const db = f.db;
+    const reads: number[] = [];
+    f.env.DB = new Proxy(db, {
+      get(target, key) {
+        if (key === 'batch')
+          return async (statements: D1PreparedStatement[]) => {
+            const result = await db.batch(statements);
+            for (const entry of result) reads.push(entry.meta.rows_read);
+            return result;
+          };
+        const value = Reflect.get(target, key, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    try {
+      const response = await f.request(
+        '/api/customers?limit=20&include=coverage&search=benzersiz',
+        'GET',
+        f.member,
+      );
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as { data: CustomerListResponseData };
+      expect(body.data.items.map((x) => x.id)).toEqual(['rare']);
+      expect(body.data.items[0]?.coverage?.available).toBe(true);
+      expect(reads.length).toBeGreaterThanOrEqual(2);
+      console.info(JSON.stringify({ coverageBatchReads: reads }));
+      expect(Math.max(...reads), JSON.stringify(reads)).toBeLessThan(200);
+    } finally {
+      f.env.DB = db;
+    }
+  });
   it('yenileme araması ad, telefon ve poliçe no önekiyle indeksten aday seçer; nadir eşleşmede okuma ≤ 200', async () => {
     const report: Record<string, number> = {};
     for (const [q, expected] of [

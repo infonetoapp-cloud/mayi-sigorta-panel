@@ -211,7 +211,16 @@ try {
       await start.fill('2028-03-01');
       assert.equal(await end.inputValue(), '2029-03-01');
     }
-    await form.getByLabel('Brüt prim', { exact: false }).fill('1500,50');
+    const premium = form.getByLabel('Brüt prim', { exact: false });
+    if (flow === 'offer') {
+      assert.equal(await premium.inputValue(), '1500.50');
+      assert.equal(await premium.isVisible(), false);
+      if (width === 1440) {
+        await form.getByText('Tekliften aktarılan bilgileri incele veya değiştir').click();
+        await premium.waitFor({ state: 'visible' });
+        assert.equal(await premium.isEditable(), true);
+      }
+    } else await premium.fill('1500,50');
     assert.equal(
       await page.evaluate(
         () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth,
@@ -270,7 +279,9 @@ try {
     );
     const response = await page.request.get(origin + '/api/policies/' + stored.id);
     assert.equal(response.status(), 200);
-    assert.equal((await response.json()).data.installmentCount, installments);
+    const saved = (await response.json()).data;
+    assert.equal(saved.installmentCount, installments);
+    assert.equal(saved.grossPremiumMinor, 150050);
     if (payment === 'Sanal POS') savedFirst ??= stored.id;
     console.info('POLICY_PAYMENTS PASS', flow, width, payment, installments);
   }

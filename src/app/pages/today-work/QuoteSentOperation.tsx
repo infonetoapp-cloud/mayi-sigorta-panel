@@ -265,7 +265,7 @@ export function QuoteSentOperation(props: Props) {
     } catch {
       if (alive(e, c))
         setError(
-          'Gönderildi kaydının sonucu belirsiz. Seçtiğiniz teklif ve kayıt isteği korunuyor; yalnız aynı isteği yeniden deneyin. Sayfadan ayrılmak işlemi iptal etmez. Bu kayıt müşteriye teslimat kanıtı değildir.',
+          'Gönderildi bilgisinin kaydedildiğini doğrulayamadık. Aynı işlemi tekrar deneyin. Sayfadan çıkmak işlemi iptal etmez. Panel müşteriye mesaj göndermez.',
         );
     } finally {
       controllers.current.delete(c);
@@ -327,12 +327,12 @@ export function QuoteSentOperation(props: Props) {
       if (allowed) setTarget((old) => (old ? { ...old, cas: q!.version } : old));
       else
         setError(
-          'Seçili sürüm artık güncel/gönderilebilir değil veya yetkili görev yok. Hedef değiştirilmedi; yeni yazım kapalıdır. Başka sürüm için bu seçimi açıkça kapatıp yeniden seçim yapın.',
+          'Seçili teklif veya işlem yetkiniz değişti. Bu seçimle devam edemezsiniz. Seçimi kapatıp güncel teklifleri kontrol edin.',
         );
     } catch (cause) {
       if (!alive(e, c)) return;
       if (cause instanceof CustomerReadError && [401, 403, 404].includes(cause.status)) denied();
-      setError('Güncel teklif karşılaştırması okunamadı. Özgün seçim korunur; yazım yapılmadı.');
+      setError('Güncel teklif yüklenemedi. Seçiminiz duruyor. Değişiklik kaydedilmedi.');
     } finally {
       controllers.current.delete(c);
       lock.current = false;
@@ -477,7 +477,7 @@ export function QuoteSentOperation(props: Props) {
               setConfirmed(false);
             }}
           >
-            <option value="">Teklif ve güncel sürümü açıkça seçin</option>
+            <option value="">İlettiğiniz teklifi seçin</option>
             {choices.map((q) => (
               <option key={q.id} value={q.id}>
                 {props.insurerNames[current(q)!.insurer_id] ?? 'Şirket adı belirtilmemiş'} ·{' '}
@@ -562,7 +562,7 @@ export function QuoteSentOperation(props: Props) {
       )}
       {proof && (
         <Button disabled={busy} onClick={() => void recover()}>
-          Yalnız gönderildi kanıtını yeniden oku
+          Gönderim kaydını kontrol et
         </Button>
       )}
       {needsCompare && !locked && (

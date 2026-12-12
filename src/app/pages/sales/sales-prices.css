@@ -56,30 +56,8 @@
 .sales-followup-summary .customer-form-actions {
   margin: 0;
 }
-.sales-price-summary {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin: 0 0 var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--card);
-}
-.sales-price-summary > div {
-  min-inline-size: 0;
-  padding: var(--space-4);
-}
-.sales-price-summary > div + div {
-  border-inline-start: 1px solid var(--border);
-}
-.sales-price-summary dt {
-  color: var(--muted-foreground);
-  font-size: var(--text-body);
-}
-.sales-price-summary dd {
-  margin: var(--space-1) 0 0;
-  font-size: 1.125rem;
-  font-weight: 700;
-  overflow-wrap: anywhere;
+.sales-price-entry > button[aria-expanded='true'] {
+  margin-bottom: var(--space-3);
 }
 .sales-price-entry .renewal-offer-form {
   margin-block-end: var(--space-4);
@@ -113,14 +91,6 @@
 @media (width < 560px) {
   .sales-record-tabs > button {
     flex: 1 1 40%;
-  }
-  .sales-price-summary {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .sales-price-summary > div:last-child {
-    grid-column: 1 / -1;
-    border-inline-start: 0;
-    border-block-start: 1px solid var(--border);
   }
 }
 .sales-prices {

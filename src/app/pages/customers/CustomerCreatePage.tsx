@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
+import { useCustomerListContext } from './customer-list-context';
+import { useCan } from '../../access';
+import { usePolicyAccess } from '../policies/use-policy-access';
 import { z } from 'zod';
 import { taxNumberSchema, manualCustomerNumberSchema } from '../../../shared/customer-registration';
 import { istanbulToday, validBirthDate } from '../../../shared/customer-profile';
@@ -11,9 +14,9 @@ import { PageHeader } from '../../components/layout/PageContainer';
 import { BackLink } from '../../components/layout/BackLink';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
-import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
+import { Card, CardContent } from '../../components/ui/card';
 import { phoneProblem } from '../../../shared/phone';
-import { customerListReadSchema } from './customer-read-schemas';
+import { CustomerMatches, useCustomerMatches } from './CustomerMatches';
 import { NavigationDecision } from '../../components/layout/NavigationDecision';
 import { registerQuotePopGuard } from '../today-work/quote-navigation';
 
@@ -34,14 +37,48 @@ const initial = {
 };
 type Fields = typeof initial;
 interface Attempt {
+  insurerId: string;
   next?: 'profile' | 'policy' | 'offer';
   body: string;
   key: string;
 }
 export default function CustomerCreatePage() {
+  const canCreate = useCan('customer.create');
+  if (canCreate) return <CustomerCreateForm />;
+  return (
+    <>
+      <BackLink to="/customers">Müşteri listesine dön</BackLink>
+      <PageHeader title="Yeni müşteri" />
+      <p role="alert">Müşteri oluşturma yetkiniz yok.</p>
+    </>
+  );
+}
+
+function CustomerCreateForm() {
   const navigate = useNavigate();
+  const list = useCustomerListContext();
+  const phoneKey: unknown = useLocation().state?.phoneFromSearchKey;
+  const [startingPhone] = useState(() => {
+    const value =
+      typeof phoneKey === 'string' ? list?.entries.get(phoneKey)?.filter.search : undefined;
+    return value && value.length <= 50 && !phoneProblem(value) ? value : '';
+  });
+  const canReadQuote = useCan('quote.read');
+  const canManageQuote = useCan('quote.manage');
+  const { create: canCreatePolicy } = usePolicyAccess();
   const [type, setType] = useState<CustomerType>('INDIVIDUAL');
-  const [draft, setDraft] = useState(initial);
+  const [draft, setDraft] = useState({ ...initial, phone: startingPhone });
+  const matches = useCustomerMatches(
+    type === 'COMPANY'
+      ? draft.companyTitle
+      : draft.firstName.trim() && draft.lastName.trim()
+        ? draft.firstName.trim() + ' ' + draft.lastName.trim()
+        : '',
+    draft.phone,
+  );
+  const [review, setReview] = useState<Attempt | null>(null);
+  const [checking, setChecking] = useState(false);
+  const optional = useRef<HTMLDetailsElement>(null);
   const [errors, setErrors] = useState<Partial<Fields>>({});
   const [insurers, setInsurers] = useState<{ id: string; name: string }[]>([]);
   const defaultInsurer = useRef('');
@@ -89,9 +126,11 @@ export default function CustomerCreatePage() {
       type !== 'INDIVIDUAL' ||
       Object.entries(draft).some(
         ([key, value]) =>
-          value !== '' && !(key === 'insurerId' && value === defaultInsurer.current),
+          value !== '' &&
+          !(key === 'insurerId' && value === defaultInsurer.current) &&
+          !(key === 'phone' && value === startingPhone),
       ),
-    frozen: busy || !!pending,
+    frozen: checking || busy || !!pending,
   };
   const saving = useRef(false),
     generation = useRef(0),
@@ -102,7 +141,7 @@ export default function CustomerCreatePage() {
     },
     [],
   );
-  const locked = busy || !!pending || blocked;
+  const locked = checking || busy || !!pending || blocked;
   useEffect(() => {
     const index: unknown = history.state?.idx;
     let restoring = false;
@@ -189,9 +228,15 @@ export default function CustomerCreatePage() {
   useEffect(() => {
     if (navigationMessage) navigationNotice.current?.focus();
   }, [navigationMessage]);
+  useEffect(() => {
+    if (Object.keys(errors)[0] === 'customerNumber' && errors.customerNumber && !locked)
+      document.getElementById('new-customerNumber')?.focus();
+  }, [errors, locked]);
   async function send(current: Attempt) {
     if (saving.current || blocked) return;
     saving.current = true;
+    setReview(null);
+    setNavigationMessage('');
     setBusy(true);
     setError('');
     const view = generation.current;
@@ -230,13 +275,19 @@ export default function CustomerCreatePage() {
           !envelope.success &&
           envelope.error.code === 'DUPLICATE_EXTERNAL_REFERENCE';
         setPending(null);
-        setBlocked(!duplicateNumber && [403, 404, 409].includes(response.status));
+        if (duplicateNumber) {
+          attempt.current = null;
+          setErrors({
+            customerNumber:
+              'Bu sigorta şirketindeki müşteri no başka bir müşteride kayıtlı. Şirketi ve numarayı kontrol edin.',
+          });
+          return;
+        }
+        setBlocked([403, 404, 409].includes(response.status));
         setError(
-          duplicateNumber
-            ? 'Bu sigorta şirketindeki müşteri no başka bir müşteride kayıtlı. Numarayı kontrol edin veya mevcut müşteri kaydını açın.'
-            : response.status === 409
-              ? 'Kayıt isteği çakıştı veya daha önce işlendi. Yeni kayıt göndermeden müşteri listesini kontrol edin.'
-              : info.message,
+          response.status === 409
+            ? 'Kayıt isteği çakıştı veya daha önce işlendi. Yeni kayıt göndermeden müşteri listesini kontrol edin.'
+            : info.message,
         );
         attempt.current = null;
         return;
@@ -248,7 +299,21 @@ export default function CustomerCreatePage() {
         current.next === 'policy'
           ? `/policies/new?customerId=${encodeURIComponent(envelope.data.id)}`
           : `/customers/${encodeURIComponent(envelope.data.id)}${current.next === 'offer' ? '?section=sales&offer=new' : ''}`,
-        { replace: true, state: { customerCreated: true } },
+        {
+          replace: true,
+          state: {
+            customerCreated: true,
+            ...(current.next === 'offer' || current.next === 'policy'
+              ? {
+                  registration: {
+                    customerId: envelope.data.id,
+                    insurerId: current.insurerId,
+                    destination: current.next,
+                  },
+                }
+              : {}),
+          },
+        },
       );
     } catch {
       if (view !== generation.current) return;
@@ -261,7 +326,7 @@ export default function CustomerCreatePage() {
       if (view === generation.current) setBusy(false);
     }
   }
-  function submit(event: FormEvent) {
+  async function submit(event: FormEvent) {
     event.preventDefault();
     if (locked) return;
     const values = Object.fromEntries(
@@ -300,7 +365,10 @@ export default function CustomerCreatePage() {
     setErrors(invalid);
     setError('');
     if (Object.keys(invalid).length) {
-      document.getElementById('new-' + Object.keys(invalid)[0])?.focus();
+      const first = document.getElementById('new-' + Object.keys(invalid)[0]);
+      if (optional.current && first && optional.current.contains(first))
+        optional.current.open = true;
+      first?.focus();
       return;
     }
     const body = JSON.stringify({
@@ -320,15 +388,35 @@ export default function CustomerCreatePage() {
       ...(values.referenceName ? { referenceName: values.referenceName } : {}),
     });
     const snapshot: Attempt =
-      attempt.current?.body === body ? attempt.current : { body, key: crypto.randomUUID() };
+      attempt.current?.body === body
+        ? attempt.current
+        : { body, insurerId: values.insurerId, key: crypto.randomUUID() };
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
     const next = submitter instanceof HTMLElement ? submitter.dataset.next : undefined;
     snapshot.next = next === 'policy' || next === 'offer' ? next : 'profile';
     attempt.current = snapshot;
+    // A quick Enter must not bypass the delayed lookup while typing.
+    setReview(null);
+    setChecking(true);
+    const view = generation.current;
+    const result = await matches.check();
+    if (view !== generation.current) return;
+    setChecking(false);
+    setNavigationMessage('');
+    if (!result) return;
+    if (result.denied) {
+      setError('Müşteri kontrolü için oturumunuzu ve görüntüleme yetkinizi kontrol edin.');
+      return;
+    }
+    if (result.failed || result.matches.some((match) => match.sameName || match.samePhone)) {
+      setReview(snapshot);
+      return;
+    }
     void send(snapshot);
   }
   function changeField(name: keyof Fields, value: string) {
     setDraft((previous) => ({ ...previous, [name]: value }));
+    if (name === 'insurerId') setErrors((previous) => ({ ...previous, customerNumber: undefined }));
     setErrors((previous) => (previous[name] ? { ...previous, [name]: undefined } : previous));
   }
   const field = (name: keyof Fields, label: string, maximum?: number, inputType = 'text') => (
@@ -371,12 +459,19 @@ export default function CustomerCreatePage() {
             'customerNumber',
           ].includes(name)}
           inputMode={name === 'taxNumber' ? 'numeric' : undefined}
+          placeholder={name === 'phone' ? 'İsteğe bağlı' : undefined}
           pattern={name === 'taxNumber' ? '[0-9]{10}' : undefined}
           spellCheck={name === 'taxNumber' || name === 'customerNumber' ? false : undefined}
           value={draft[name]}
           maxLength={maximum}
           aria-invalid={!!errors[name]}
-          aria-describedby={errors[name] ? `error-${name}` : undefined}
+          aria-describedby={
+            errors[name]
+              ? `error-${name}`
+              : name === 'customerNumber'
+                ? 'customer-number-hint'
+                : undefined
+          }
           onInput={
             inputType === 'date'
               ? (event) => {
@@ -396,7 +491,7 @@ export default function CustomerCreatePage() {
     </div>
   );
   return (
-    <div className="customer-modern">
+    <div className="customer-modern customer-create">
       {leave && (
         <NavigationDecision
           onStay={() => {
@@ -435,45 +530,39 @@ export default function CustomerCreatePage() {
       <BackLink to="/customers">Müşteri listesine dön</BackLink>
       <PageHeader
         title="Yeni müşteri"
-        description="Bireysel veya kurumsal müşteri kaydını acentenizin ortak çalışma alanına ekleyin."
+        description="Ad veya telefon bilgisiyle acentedeki benzer kayıtları kontrol ederiz."
       />
       <Card>
-        <CardHeader>
-          <CardTitle>Müşteri bilgileri</CardTitle>
-        </CardHeader>
         <CardContent>
           <form
             noValidate
             onSubmit={submit}
+            onChangeCapture={() => setReview(null)}
             className="customer-edit-form"
             aria-label="Yeni müşteri oluşturma"
           >
             <fieldset disabled={locked}>
-              <legend className="sr-only">Müşteri bilgileri</legend>
-              <div>
-                <label htmlFor="new-type">Müşteri türü</label>
-                <select
-                  id="new-type"
-                  value={type}
-                  onChange={(event) => {
-                    setType(event.target.value as CustomerType);
-                    setErrors({});
-                  }}
-                >
-                  <option value="INDIVIDUAL">Bireysel</option>
-                  <option value="COMPANY">Kurumsal</option>
-                </select>
-              </div>
+              <legend>Müşteri bilgileri</legend>
               <div className="customer-form-grid">
+                <div>
+                  <label htmlFor="new-type">Müşteri türü</label>
+                  <select
+                    id="new-type"
+                    value={type}
+                    onChange={(event) => {
+                      setType(event.target.value as CustomerType);
+                      setErrors({});
+                    }}
+                  >
+                    <option value="INDIVIDUAL">Bireysel</option>
+                    <option value="COMPANY">Kurumsal</option>
+                  </select>
+                </div>
+                {field('phone', 'Telefon', 50, 'tel')}
                 {type === 'INDIVIDUAL' ? (
                   <>
                     {field('firstName', 'Ad', 100)}
                     {field('lastName', 'Soyad', 100)}
-                    {field('birthDate', 'Doğum tarihi', undefined, 'date')}
-                    <CustomerOccupationField
-                      value={draft.occupation}
-                      onChange={(occupation) => setDraft((old) => ({ ...old, occupation }))}
-                    />
                   </>
                 ) : (
                   <>
@@ -481,6 +570,24 @@ export default function CustomerCreatePage() {
                     {field('taxNumber', 'Vergi no (zorunlu)', 10)}
                   </>
                 )}
+              </div>
+            </fieldset>
+            <CustomerMatches
+              result={matches.result}
+              reading={matches.reading}
+              disabled={locked}
+              review={review?.next}
+              retry={() => {
+                setReview(null);
+                void matches.check();
+              }}
+              confirm={() => {
+                if (review && !locked) void send(review);
+              }}
+            />
+            <fieldset disabled={locked}>
+              <legend>Sigorta şirketi bilgileri</legend>
+              <div className="customer-form-grid">
                 <div>
                   <label htmlFor="new-insurerId">Sigorta şirketi (zorunlu)</label>
                   <select
@@ -518,32 +625,42 @@ export default function CustomerCreatePage() {
                   )}
                 </div>
                 {field('customerNumber', 'Şirket müşteri no (zorunlu)', 100)}
-                <CustomerReferenceField
-                  membershipId={draft.referenceMembershipId}
-                  name={draft.referenceName}
-                  onChange={(referenceMembershipId, referenceName) =>
-                    setDraft((old) => ({ ...old, referenceMembershipId, referenceName }))
-                  }
-                />
-                {field('email', 'E-posta', undefined, 'email')}
-                {field('phone', 'Telefon', 50, 'tel')}
-                {field('address', 'Adres', 1000)}
               </div>
+              <small id="customer-number-hint">
+                Sigorta şirketinin verdiği numarayı başındaki sıfırlarla birlikte yazın.
+              </small>
             </fieldset>
-            <PossibleDuplicates
-              phone={draft.phone}
-              name={
-                type === 'COMPANY'
-                  ? draft.companyTitle
-                  : `${draft.firstName} ${draft.lastName}`.trim()
-              }
-            />
-            <p className="customer-legacy-hint">
-              Müşteri no, seçilen sigorta şirketinin verdiği numaradır; elle girilir, başındaki
-              sıfırlar korunur. Kurumsal müşteride vergi no da zorunludur. Başka şirketlerin müşteri
-              numaraları müşteri kartından eklenebilir. İletişim bilgileri isteğe bağlıdır. Serbest
-              metin alanlarına kimlik, sağlık bilgisi veya parola yazmayın.
-            </p>
+            <details ref={optional} className="customer-extra">
+              <summary>
+                Ek bilgiler <span>İsteğe bağlı</span>
+              </summary>
+              <fieldset disabled={locked}>
+                <legend className="sr-only">Ek müşteri bilgileri</legend>
+                <div className="customer-form-grid">
+                  {type === 'INDIVIDUAL' && (
+                    <>
+                      {field('birthDate', 'Doğum tarihi', undefined, 'date')}
+                      <CustomerOccupationField
+                        value={draft.occupation}
+                        onChange={(occupation) => setDraft((old) => ({ ...old, occupation }))}
+                      />
+                    </>
+                  )}
+                  <CustomerReferenceField
+                    membershipId={draft.referenceMembershipId}
+                    name={draft.referenceName}
+                    onChange={(referenceMembershipId, referenceName) =>
+                      setDraft((old) => ({ ...old, referenceMembershipId, referenceName }))
+                    }
+                  />
+                  {field('email', 'E-posta', undefined, 'email')}
+                  {field('address', 'Adres', 1000)}
+                </div>
+                <small>
+                  Serbest metin alanlarına kimlik numarası, sağlık bilgisi veya parola yazmayın.
+                </small>
+              </fieldset>
+            </details>
             {error && <p role="alert">{error}</p>}
             {navigationMessage && (
               <p ref={navigationNotice} role="alert" tabIndex={-1}>
@@ -552,17 +669,40 @@ export default function CustomerCreatePage() {
             )}
             {busy && <p role="status">Kaydediliyor…</p>}
             <div className="customer-form-actions">
-              <Button type="submit" disabled={locked}>
-                Müşteriyi kaydet
-              </Button>
-              <Button type="submit" data-next="offer" variant="outline" disabled={locked}>
-                Kaydet ve teklif tutarı gir
-              </Button>
-              <Button type="submit" data-next="policy" variant="outline" disabled={locked}>
-                Kaydet ve poliçe ekle
-              </Button>
+              {review ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => document.getElementById('customer-match-review')?.focus()}
+                >
+                  Kayıt kontrolüne dön
+                </Button>
+              ) : (
+                !pending && (
+                  <>
+                    <Button type="submit" disabled={locked}>
+                      Müşteriyi kaydet
+                    </Button>
+                    {canReadQuote && canManageQuote && (
+                      <Button type="submit" data-next="offer" variant="outline" disabled={locked}>
+                        Kaydet ve teklif tutarı gir
+                      </Button>
+                    )}
+                    {canCreatePolicy && (
+                      <Button type="submit" data-next="policy" variant="outline" disabled={locked}>
+                        Kaydet ve poliçe ekle
+                      </Button>
+                    )}
+                  </>
+                )
+              )}
               {pending && (
-                <Button variant="outline" disabled={busy} onClick={() => void send(pending)}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void send(pending)}
+                >
                   Aynı kaydı güvenle yeniden dene
                 </Button>
               )}
@@ -573,71 +713,6 @@ export default function CustomerCreatePage() {
           </form>
         </CardContent>
       </Card>
-    </div>
-  );
-}
-
-/**
- * Warns, without blocking, when a customer with the same phone or name already exists, so staff can
- * open the existing card instead of creating a second one.
- */
-function PossibleDuplicates({ phone, name }: { phone: string; name: string }) {
-  const [matches, setMatches] = useState<
-    { id: string; displayName: string; phone?: string | null }[]
-  >([]);
-  const digits = phone.replace(/\D/g, '');
-  const phoneTerm = digits.length >= 10 && !phoneProblem(phone) ? digits : '';
-  const nameTerm = name.trim().length >= 5 && name.trim().includes(' ') ? name.trim() : '';
-  useEffect(() => {
-    if (!phoneTerm && !nameTerm) {
-      setMatches([]);
-      return;
-    }
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      void Promise.all(
-        [phoneTerm, nameTerm].filter(Boolean).map((term) =>
-          fetch('/api/customers?' + new URLSearchParams({ limit: '3', search: term }), {
-            signal: controller.signal,
-            cache: 'no-store',
-          })
-            .then((response) => (response.ok ? response.json() : null))
-            .then((body: unknown) =>
-              customerListReadSchema.safeParse((body as { data?: unknown })?.data),
-            )
-            .catch(() => null),
-        ),
-      ).then((results) => {
-        if (controller.signal.aborted) return;
-        const seen = new Map<string, { id: string; displayName: string; phone?: string | null }>();
-        for (const result of results)
-          if (result?.success)
-            for (const item of result.data.items) if (!item.archivedAt) seen.set(item.id, item);
-        setMatches([...seen.values()].slice(0, 3));
-      });
-    }, 500);
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, [phoneTerm, nameTerm]);
-  if (!matches.length) return null;
-  return (
-    <div className="customer-duplicate-note" role="note">
-      <strong>Bu müşteri zaten kayıtlı olabilir.</strong>
-      <span>
-        Aynı telefon veya adla kayıt bulundu. Aynı kişiyse yeni kayıt yerine mevcut kartı açın:
-      </span>
-      <ul>
-        {matches.map((match) => (
-          <li key={match.id}>
-            <Link to={'/customers/' + encodeURIComponent(match.id)} target="_blank" rel="noopener">
-              {match.displayName}
-              {match.phone ? ` · ${match.phone}` : ''}
-            </Link>
-          </li>
-        ))}
-      </ul>
     </div>
   );
 }

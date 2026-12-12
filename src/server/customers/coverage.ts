@@ -143,14 +143,17 @@ export async function readCustomerCoverage(
     );
     bindings.push(active.id, active.id);
   }
+  // Resolve the page's policies once. With a single customer, the window functions
+  // can otherwise make SQLite choose the agency-wide expiry index for ordering.
   const query = db
     .prepare(
-      `WITH cfg(day) AS (VALUES(?)), visible AS (
+      `WITH cfg(day) AS (VALUES(?)), visible AS MATERIALIZED (
     SELECT p.id,p.customer_id,p.policy_number,p.start_date,p.end_date,p.branch_id,b.name AS branchName,pr.name AS productName,i.name AS insurerName,
     CASE WHEN p.archived_at IS NOT NULL THEN 'ARCHIVED' WHEN p.status='CANCELLED' THEN 'CANCELLED' WHEN p.status='VOIDED' THEN 'VOIDED'
       WHEN date(p.start_date,'+0 days') IS NULL OR date(p.end_date,'+0 days') IS NULL OR date(p.start_date,'+0 days')<>p.start_date OR date(p.end_date,'+0 days')<>p.end_date THEN 'INVALID_PERIOD'
       WHEN p.end_date<cfg.day THEN 'EXPIRED' WHEN p.start_date>cfg.day THEN 'SCHEDULED' ELSE 'IN_FORCE' END AS coverageState
-    FROM policies p JOIN customers c ON c.agency_id=p.agency_id AND c.id=p.customer_id
+    FROM policies p INDEXED BY policies_agency_customer_end_idx
+    JOIN customers c ON c.agency_id=p.agency_id AND c.id=p.customer_id
     JOIN insurance_branches b ON b.agency_id=p.agency_id AND b.id=p.branch_id
     JOIN insurance_products pr ON pr.agency_id=p.agency_id AND pr.id=p.product_id AND pr.insurer_id=p.insurer_id AND pr.branch_id=p.branch_id
     JOIN insurers i ON i.agency_id=p.agency_id AND i.id=p.insurer_id CROSS JOIN cfg WHERE ${predicates.join(' AND ')}),

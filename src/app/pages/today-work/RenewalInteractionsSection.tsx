@@ -14,7 +14,7 @@ import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { RecordEditorLayout } from '../../components/layout/RecordEditorLayout';
 import { renewalFollowupContextFor } from './task-queue-read-schema';
-import { FollowupTimeChoices, followupPresets } from './FollowupTimeChoices';
+import { FollowupTimeChoices, availableFollowupPresets } from './FollowupTimeChoices';
 import {
   canonicalOccurrence,
   closedTaskMessage,
@@ -187,6 +187,7 @@ export function RenewalInteractionsSection({
   const [data, setData] = useState<InteractionHistory | null>(initialHistory ?? null),
     [opened, setOpened] = useState(false),
     [busy, setBusy] = useState(false),
+    [refreshing, setRefreshing] = useState(false),
     [blocked, setBlocked] = useState(initialHistory === null),
     [mustRefresh, setMustRefresh] = useState(false),
     [comparison, setComparison] = useState(false),
@@ -289,6 +290,7 @@ export function RenewalInteractionsSection({
     reader.current?.abort();
     const c = new AbortController();
     reader.current = c;
+    setRefreshing(mode === 'refresh');
     setBusy(true);
     setError('');
     try {
@@ -343,7 +345,7 @@ export function RenewalInteractionsSection({
         onRiskChange('clean');
         if (plan) onFollowupSaved?.(message);
         if (quickNote) onQuickDone?.('Not kaydedildi.');
-      } else if (mode === 'refresh' && opened) {
+      } else if (mode === 'refresh' && opened && mustRefresh) {
         if (planFollowup) {
           const current = await readCustomerResource(
             `/api/renewals/${encodeURIComponent(renewalId)}/operation-context`,
@@ -377,7 +379,10 @@ export function RenewalInteractionsSection({
             : 'İletişim geçmişi yüklenemedi. Yeniden okuyun.',
       );
     } finally {
-      if (view === epoch.current && request === readGeneration.current) setBusy(false);
+      if (view === epoch.current && request === readGeneration.current) {
+        setRefreshing(false);
+        setBusy(false);
+      }
     }
   }
   async function send(attempt: Attempt) {
@@ -602,6 +607,14 @@ export function RenewalInteractionsSection({
     setSuccess('');
     onRiskChange('draft');
   }
+  function proposeFollowup(enabled: boolean, reset = false) {
+    const due = enabled
+      ? (!reset && followupDue) || availableFollowupPresets(followupLatest)[0]?.value
+      : undefined;
+    setPlanFollowup(!!due);
+    setFollowupSnapshot(due ? followupTask : undefined);
+    if (reset || due) setFollowupDue(due ?? '');
+  }
   function startEditor() {
     if (!data) return;
     const plan = inline && !!followupTask;
@@ -611,9 +624,7 @@ export function RenewalInteractionsSection({
     setOutcome('');
     setChannel('PHONE');
     setNote('');
-    setPlanFollowup(plan);
-    setFollowupDue(plan ? followupPresets()[0].value : '');
-    setFollowupSnapshot(plan ? followupTask : undefined);
+    proposeFollowup(plan, true);
     setFollowupUnavailable(false);
     setContact(
       data.customerType === 'COMPANY'
@@ -685,9 +696,19 @@ export function RenewalInteractionsSection({
         <span
           className="interaction-read-progress"
           role="status"
-          aria-label={opened ? 'İletişim işlemi sürüyor' : 'İletişim yükleniyor'}
+          aria-label={
+            refreshing
+              ? 'İletişim geçmişi yenileniyor'
+              : opened
+                ? 'İletişim işlemi sürüyor'
+                : 'İletişim yükleniyor'
+          }
         >
-          {opened ? 'Kaydediliyor…' : 'Görüşme kayıtları yükleniyor…'}
+          {refreshing
+            ? 'İletişim geçmişi yenileniyor…'
+            : opened
+              ? 'Kaydediliyor…'
+              : 'Görüşme kayıtları yükleniyor…'}
         </span>
       )}
       {error && (
@@ -727,7 +748,9 @@ export function RenewalInteractionsSection({
           </Button>
         )
       )}
-      {opened && (pending || busy || needsRead) && <p>Kaydedilirken bu ekranda kalın.</p>}
+      {opened && !refreshing && (pending || busy || needsRead) && (
+        <p>Kaydedilirken bu ekranda kalın.</p>
+      )}
       {inlineEditor && (
         <h3 id={editorId} ref={editorHeading} tabIndex={-1} className="sr-only">
           Görüşme sonrası
@@ -765,10 +788,7 @@ export function RenewalInteractionsSection({
                           if (value === 'NOTE') setChannel('OTHER');
                           else if (outcome === 'NOTE') setChannel('PHONE');
                           if (!planTouched && followupTask && inline) {
-                            const plan = value !== 'NOTE';
-                            setPlanFollowup(plan);
-                            setFollowupSnapshot(plan ? followupTask : undefined);
-                            if (plan && !followupDue) setFollowupDue(followupPresets()[0].value);
+                            proposeFollowup(value !== 'NOTE');
                           }
                         }}
                       />
@@ -986,11 +1006,7 @@ export function RenewalInteractionsSection({
                                 if (value === 'NOTE') setChannel('OTHER');
                                 else if (outcome === 'NOTE') setChannel('PHONE');
                                 if (!planTouched && followupTask && inline) {
-                                  const plan = value !== 'NOTE';
-                                  setPlanFollowup(plan);
-                                  setFollowupSnapshot(plan ? followupTask : undefined);
-                                  if (plan && !followupDue)
-                                    setFollowupDue(followupPresets()[0].value);
+                                  proposeFollowup(value !== 'NOTE');
                                 }
                               }}
                             />
@@ -1166,13 +1182,13 @@ export function RenewalInteractionsSection({
               {!needsRead && !mustRefresh && (
                 <Button
                   variant="ghost"
-                  size="icon"
+                  size="sm"
                   aria-label="İletişim geçmişini yenile"
                   title="İletişim geçmişini yenile"
                   disabled={busy || !!pending}
                   onClick={() => void load('refresh')}
                 >
-                  <RefreshCw aria-hidden="true" />
+                  <RefreshCw aria-hidden="true" /> Yenile
                 </Button>
               )}
             </div>
@@ -1192,14 +1208,14 @@ export function RenewalInteractionsSection({
                     </div>
                   )}
                 </dl>
-                <InteractionTimeline rows={history.slice(0, 1)} />
-                {history.length > 1 && (
+                <InteractionTimeline rows={history.slice(0, 2)} />
+                {history.length > 2 && (
                   <details className="interaction-history-older">
                     <summary>
                       <ChevronDown aria-hidden="true" />
-                      Önceki kayıtlar ({history.length - 1})
+                      Önceki kayıtlar ({history.length - 2})
                     </summary>
-                    <InteractionTimeline rows={history.slice(1)} />
+                    <InteractionTimeline rows={history.slice(2)} />
                   </details>
                 )}
               </>

@@ -184,7 +184,7 @@ it('proves A/B/C LOCAL current-schema synthetic auth transports and captures saf
           schema.filter((r) => r.tbl_name !== 'd1_migrations' && r.type === kind).length,
         ]),
       );
-      expect(counts).toEqual({ table: 69, index: 256, trigger: 249, view: 3 });
+      expect(counts).toEqual({ table: 70, index: 257, trigger: 249, view: 3 });
       expect(schemaExact, 'schema fingerprint').toBe(true);
       expect(rowsExact, 'restored table contents').toBe(true);
       expect(relation!.n, 'authentication relationships').toBe(0);

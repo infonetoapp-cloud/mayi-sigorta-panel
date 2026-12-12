@@ -98,13 +98,32 @@ export function VehicleFieldsEditor({
     </fieldset>
   );
 }
-export function VehicleSummary({ details }: { details: Fields }) {
+export function VehicleSummary({
+  details,
+  compact = false,
+  previous,
+}: {
+  details: Fields;
+  compact?: boolean;
+  previous?: Fields;
+}) {
+  const keys = (Object.keys(vehicleLabels) as (keyof Fields)[]).filter(
+    (key) => !compact || details[key] != null || previous?.[key] != null,
+  );
+  if (!keys.length) return <p>Araç bilgileri girilmemiş.</p>;
   return (
     <dl className="customer-info-grid vehicle-summary">
-      {(Object.keys(vehicleLabels) as (keyof Fields)[]).map((key) => (
+      {keys.map((key) => (
         <div key={key}>
           <dt>{vehicleLabels[key]}</dt>
-          <dd>{details[key] ?? 'Belirtilmedi'}</dd>
+          <dd>
+            {details[key] ?? 'Belirtilmedi'}
+            {previous && previous[key] !== details[key] && (
+              <small className="vehicle-previous">
+                Poliçede {previous[key] ?? 'belirtilmemiş'}
+              </small>
+            )}
+          </dd>
         </div>
       ))}
     </dl>

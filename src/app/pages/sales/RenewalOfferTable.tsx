@@ -262,7 +262,7 @@ export function RenewalOfferTable({
           </Button>
         </div>
       )}
-      {message && (
+      {message && !readOnly && (
         <p role="status" data-tone="positive">
           {message}
         </p>
@@ -359,7 +359,7 @@ export function RenewalOfferTable({
                       {price && state === 'CUSTOMER_ACCEPTED' && onIssue && !readOnly && (
                         <Button
                           type="button"
-                          disabled={locked || dirty}
+                          disabled={locked || dirty || !canOperate()}
                           onClick={() => onIssue(price)}
                         >
                           Poliçeleştir

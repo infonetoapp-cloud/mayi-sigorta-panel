@@ -233,6 +233,7 @@ export interface PolicyDto {
     readonly customerDisplayName?: string | null;
     /** Historical policy-period snapshot, never the customer's current vehicle. */
     readonly plate?: string | null;
+    readonly vehicleIssue?: import('./vehicle-review').VehicleIssue;
     readonly branchName: string;
     readonly productName: string;
     readonly insurerName: string;
@@ -300,7 +301,10 @@ export interface PolicyExternalReferenceDto {
 }
 
 export interface PolicyDetailDto extends PolicyDto {
+  /** First eligible date under the current agency window. No renewal record is implied. */
+  renewalAvailableOn?: string | null;
   readonly vehicle?: import('./vehicles').PolicyVehicle | null;
+  readonly vehicleIssue?: import('./vehicle-review').VehicleIssue;
   readonly customer: { readonly id: string; readonly displayName: string };
   readonly insurer: {
     readonly id: string;
@@ -364,6 +368,7 @@ export interface TodayTaskDto {
   readonly policyNumber: string | null;
   readonly policyEndDate: string | null;
   readonly policyBranchName?: string | null;
+  readonly policyVehicleLabel?: string;
   readonly policyInsurerName?: string | null;
   readonly policyInsurerCustomerNumber?: string | null;
   readonly title: string;

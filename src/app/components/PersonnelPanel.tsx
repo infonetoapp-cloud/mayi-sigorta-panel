@@ -429,28 +429,25 @@ export function PersonnelPanel() {
       <div ref={listRoot} hidden={showingOperation}>
         <PageHeader
           title="Personel ve İzinler"
-          description="Personel hesapları ve erişim izinleri."
+          action={
+            <Button
+              variant="default"
+              onClick={() => {
+                listOrigin.current = { target: 'create', scroll: workspaceScrollTop() };
+                setName('');
+                setEmail('');
+                setCreate(true);
+                setSelected(null);
+                setTemplate(FULL_PERSONNEL_TEMPLATE);
+                setGrants(createOnboardingTemplateGrants('personel'));
+              }}
+              data-personnel-trigger="create"
+              type="button"
+            >
+              Personel oluştur
+            </Button>
+          }
         />
-        <header>
-          <div>
-            <h2>Çalışan hesapları</h2>
-            <p>Her çalışanın erişim izinlerini ayrı ayrı düzenleyebilirsiniz.</p>
-          </div>
-          <Button
-            variant="default"
-            onClick={() => {
-              listOrigin.current = { target: 'create', scroll: workspaceScrollTop() };
-              setCreate(true);
-              setSelected(null);
-              setTemplate(FULL_PERSONNEL_TEMPLATE);
-              setGrants(createOnboardingTemplateGrants('personel'));
-            }}
-            data-personnel-trigger="create"
-            type="button"
-          >
-            Personel oluştur
-          </Button>
-        </header>
         <div className="personnel-table" role="region" aria-label="Çalışan listesi" tabIndex={0}>
           {listLoading ? (
             <p role="status" className="personnel-list-feedback">
@@ -655,8 +652,8 @@ export function PersonnelPanel() {
             </fieldset>
             {template === FULL_PERSONNEL_TEMPLATE ? (
               <p>
-                Kimlik ve sağlık verileri dahil çalışan yetkileri açılır. Çalışan hesaplarını acente
-                sahibi yönetir.
+                <strong>Kimlik ve sağlık bilgilerine erişim de açılır.</strong> Personel hesaplarını
+                yalnızca acente sahibi yönetir.
               </p>
             ) : (
               <PermissionEditor grants={grants} onChange={setGrants} />

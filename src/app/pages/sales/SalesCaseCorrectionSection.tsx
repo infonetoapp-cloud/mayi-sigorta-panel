@@ -33,6 +33,7 @@ type Attempt = {
 type Risk = { dirty: boolean; unresolved: boolean };
 export function SalesCaseCorrectionSection({
   caseId,
+  latestFollowup,
   recordName,
   operation,
   taskId,
@@ -41,6 +42,7 @@ export function SalesCaseCorrectionSection({
   onChanged,
 }: {
   caseId: string;
+  latestFollowup?: string;
   recordName?: string;
   operation: 'void' | 'reopen';
   taskId?: string;
@@ -278,6 +280,10 @@ export function SalesCaseCorrectionSection({
                 notes,
               };
               const dueAt = reopening ? canonicalOccurrence(due) : null;
+              if (reopening && latestFollowup && due > latestFollowup) {
+                setError('Takip için vade gününden önce bir tarih seçin.');
+                return;
+              }
               if (reopening && (!dueAt || dueAt <= new Date().toISOString())) {
                 setError('Yeni takip için ileri bir tarih ve saat seçin.');
                 return;
@@ -339,6 +345,8 @@ export function SalesCaseCorrectionSection({
                       <label htmlFor={id + '-due'}>Yeni takip zamanı (İstanbul) *</label>
                       <input
                         id={id + '-due'}
+                        name="replacementDueAt"
+                        max={latestFollowup}
                         type="datetime-local"
                         required
                         value={due}

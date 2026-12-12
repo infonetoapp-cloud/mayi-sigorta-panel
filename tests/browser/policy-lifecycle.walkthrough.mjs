@@ -62,15 +62,25 @@ async function chooseAssignee(page, id, target) {
 }
 export async function verifyPolicyLifecycle(page, id, index, db, mark) {
   const otherActions = page.getByText('Diğer işlemler', { exact: true });
-  if (!(await page.getByRole('link', { name: 'Sorumlu ve iptal', exact: true }).isVisible()))
-    await otherActions.click();
-  await page.getByRole('link', { name: 'Sorumlu ve iptal', exact: true }).click();
+  const management = page.getByRole('link', {
+    name: index ? 'İptal ve kayıt düzeltme' : 'Sorumlu ve iptal',
+    exact: true,
+  });
+  if (!(await management.isVisible())) await otherActions.click();
+  await management.click();
   const original = await read(page, id);
   if (index) {
     mark('directory-denied');
-    await page
-      .getByText('Poliçe sorumlusunu değiştirmek için atama yetkiniz olmalı.', { exact: true })
-      .waitFor();
+    await page.getByRole('button', { name: 'Poliçeyi iptal et', exact: true }).waitFor();
+    assert.equal(await page.getByText('Poliçe sorumlusu', { exact: true }).count(), 0);
+    assert.equal(
+      await page.evaluate(
+        async (id) =>
+          (await globalThis.fetch('/api/policies/' + id + '/assignment-options')).status,
+        id,
+      ),
+      403,
+    );
     assert.equal(
       await page.getByRole('button', { name: 'Sorumluyu değiştir', exact: true }).count(),
       0,
@@ -127,9 +137,7 @@ export async function verifyPolicyLifecycle(page, id, index, db, mark) {
     );
     await page.getByLabel('Sorumlu değişikliğini onaylıyorum', { exact: true }).check();
     await page.getByRole('button', { name: 'Karşılaştırdım, atamayı kaydet', exact: true }).click();
-    await page
-      .getByRole('button', { name: 'Kaydedilen poliçeyi yeniden oku', exact: true })
-      .click();
+    await page.getByRole('button', { name: 'Kaydı kontrol et', exact: true }).click();
     await page.getByText('Poliçe sorumlusu güncellendi.', { exact: true }).waitFor();
     assert.equal(attempts.length, 2);
     assert.equal((await read(page, id)).assigneeMembershipId, target.membershipId);

@@ -61,13 +61,13 @@ class PageBoundary extends Component<
     );
   }
 }
-function DeniedPage() {
+function DeniedPage({
+  description = 'Bu bölümü yalnız acente sahibi açabilir.',
+}: {
+  description?: string;
+}) {
   return (
-    <WorkspaceFeedback
-      icon={ShieldAlert}
-      title="Erişim izni gerekli"
-      description="Bu bölümü yalnız acente sahibi açabilir."
-    >
+    <WorkspaceFeedback icon={ShieldAlert} title="Erişim izni gerekli" description={description}>
       <Button asChild>
         <Link to={RENEWALS_HOME}>
           <ArrowRight aria-hidden="true" size={17} /> Yenilemelere dön
@@ -134,11 +134,15 @@ export function AuthenticatedApp({
             <Route
               path="/claims"
               element={
-                <PageBoundary resetKey="claims">
-                  <Suspense fallback={<p role="status">Hasar dosyaları yükleniyor…</p>}>
-                    <ClaimsPage />
-                  </Suspense>
-                </PageBoundary>
+                !session.isOwner && !session.permissions?.includes('claim.read') ? (
+                  <DeniedPage description="Hasar dosyalarını görmek için acente sahibinden erişim isteyin." />
+                ) : (
+                  <PageBoundary resetKey="claims">
+                    <Suspense fallback={<p role="status">Hasar dosyaları yükleniyor…</p>}>
+                      <ClaimsPage />
+                    </Suspense>
+                  </PageBoundary>
+                )
               }
             />
             {['/', '/overview', '/finance/*', '/workload'].map((path) => (
@@ -285,7 +289,7 @@ export function AuthenticatedApp({
                               session.isOwner && (
                                 <Button asChild variant="outline">
                                   <Link to={AGENCY_OPERATIONS_PATH}>
-                                    <Activity aria-hidden="true" /> İşletim Durumu
+                                    <Activity aria-hidden="true" /> Sistem Durumu
                                   </Link>
                                 </Button>
                               )

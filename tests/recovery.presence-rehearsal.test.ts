@@ -1,0 +1,76 @@
+// @vitest-environment node
+import { DatabaseSync } from 'node:sqlite';
+import { readFileSync } from 'node:fs';
+import { expect, it } from 'vitest';
+import { restoreMigrationFiles } from '../scripts/recovery/local-restore-proof';
+import { rehearsePresence } from '../scripts/recovery/rehearse-presence';
+
+function fixture(deployed = false) {
+  const db = new DatabaseSync(':memory:');
+  const files = restoreMigrationFiles('0047');
+  if (deployed) {
+    const i = files.indexOf('0042_renewal_internal_note.sql');
+    files.splice(i, 2, files[i + 1]!, files[i]!);
+  }
+  db.exec(
+    'CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT UNIQUE,applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)',
+  );
+  for (const f of files) {
+    db.exec(readFileSync('db/migrations/' + f, 'utf8'));
+    db.prepare('INSERT INTO d1_migrations(name) VALUES(?)').run(f);
+  }
+  db.prepare('PRAGMA integrity_check').get();
+  return db;
+}
+it.each([true, false])(
+  'rehearses 0048 only in memory and removes it again (deployed order %s)',
+  async (deployed) => {
+    const db = fixture(deployed);
+    try {
+      const ledger = () => db.prepare('SELECT * FROM d1_migrations ORDER BY id').all();
+      const before = ledger();
+      expect(before).toHaveLength(49);
+      await expect(rehearsePresence(db)).resolves.toMatchObject({
+        priorTables: 69,
+        rowsExact: true,
+        schemaExact: true,
+        rolledBack: true,
+      });
+      expect(ledger()).toEqual(before);
+      expect(
+        db.prepare("SELECT 1 FROM sqlite_master WHERE name='customer_presence'").get(),
+      ).toBeUndefined();
+    } finally {
+      db.close();
+    }
+  },
+);
+it('rejects a missing internal note migration even with a matching table shape', async () => {
+  const db = fixture();
+  try {
+    db.exec("DELETE FROM d1_migrations WHERE name='0042_renewal_internal_note.sql'");
+    await expect(rehearsePresence(db)).rejects.toThrow('DRILL_HISTORY_MISMATCH');
+  } finally {
+    db.close();
+  }
+});
+it('rejects schema drift even when the ledger is complete', async () => {
+  const db = fixture();
+  try {
+    db.exec('CREATE TABLE drift(id integer)');
+    await expect(rehearsePresence(db)).rejects.toThrow('DRILL_SCHEMA_MISMATCH_0047');
+  } finally {
+    db.close();
+  }
+});
+it('does not run with attached databases or shadowing temp tables', async () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    db.exec("ATTACH DATABASE ':memory:' AS other");
+    await expect(rehearsePresence(db)).rejects.toThrow('DRILL_MEMORY_REQUIRED');
+    db.exec('DETACH DATABASE other; CREATE TEMP TABLE d1_migrations(name TEXT)');
+    await expect(rehearsePresence(db)).rejects.toThrow('DRILL_MEMORY_REQUIRED');
+  } finally {
+    db.close();
+  }
+});

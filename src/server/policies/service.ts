@@ -2,6 +2,8 @@ import { installmentSupported } from '../../shared/policy-payments';
 import { policyInstallmentStorage } from './payment-storage';
 import type { AuthenticatedUserContext } from '../auth/identity';
 import { z } from 'zod';
+import { requiresVehicleReview, vehicleIssueSql } from './vehicle-review';
+import type { VehicleIssue } from '../../shared/vehicle-review';
 import { vehicleFieldsSchema, type PolicyVehicle } from '../../shared/vehicles';
 import {
   evaluateAuthorization,
@@ -669,17 +671,23 @@ export async function getPolicy(
     .prepare(
       `SELECT c.display_name,i.name insurer_name,i.status insurer_status,
       p.name product_name,p.status product_status,b.name branch_name,b.status branch_status,b.data_classification,b.supports_vehicle_details,
-      pm.name payment_name,pm.status payment_status
+      pm.name payment_name,pm.status payment_status,
+      ${vehicleIssueSql('x')} AS vehicle_issue,
+      CASE WHEN x.status='ACTIVE' AND x.archived_at IS NULL AND c.archived_at IS NULL
+        THEN date(x.end_date,printf('-%d days',COALESCE(settings.renewal_window_days,30)))
+      END AS renewal_available_on
     FROM policies x
     JOIN customers c ON c.agency_id=x.agency_id AND c.id=x.customer_id
     JOIN insurers i ON i.agency_id=x.agency_id AND i.id=x.insurer_id
     JOIN insurance_products p ON p.agency_id=x.agency_id AND p.id=x.product_id
     JOIN insurance_branches b ON b.agency_id=x.agency_id AND b.id=x.branch_id
     JOIN payment_methods pm ON pm.agency_id=x.agency_id AND pm.id=x.payment_method_id
-    WHERE x.agency_id=? AND x.id=?`,
+    LEFT JOIN agency_settings settings ON settings.agency_id=x.agency_id
+    WHERE x.agency_id=? AND x.id=? AND x.version=?`,
     )
-    .bind(active.agencyId, id)
+    .bind(active.agencyId, id, row.version)
     .first<{
+      renewal_available_on: string | null;
       display_name: string;
       insurer_name: string;
       insurer_status: string;
@@ -689,6 +697,7 @@ export async function getPolicy(
       branch_status: string;
       data_classification: string;
       supports_vehicle_details: number;
+      vehicle_issue: VehicleIssue | null;
       payment_name: string;
       payment_status: string;
     }>();
@@ -701,6 +710,8 @@ export async function getPolicy(
     .first<{ vehicle_id: string; vehicle_version: number; details_json: string }>();
   return {
     ...toDto(row),
+    renewalAvailableOn: detail.renewal_available_on,
+    ...(detail.vehicle_issue ? { vehicleIssue: detail.vehicle_issue } : {}),
     vehicle: vehicle
       ? {
           vehicleId: vehicle.vehicle_id,
@@ -1173,6 +1184,7 @@ export async function listPolicies(
     where.push('p.status=?');
     values.push(query.status);
   }
+  let searchIndex = query.search ? ' INDEXED BY policies_candidate_uq' : '';
   if (query.search) {
     const normalizedSearch = normalizePolicyNumber(query.search);
     // The existing index orders policy numbers inside each insurer's partition.
@@ -1190,6 +1202,25 @@ export async function listPolicies(
         normalizedSearch.slice(0, -last.length) + String.fromCodePoint(last.codePointAt(0)! + 1);
       where.push('p.normalized_policy_number >= ? AND p.normalized_policy_number < ?');
       values.push(normalizedSearch, upper);
+      if (
+        query.vehicleReview &&
+        !query.customerId &&
+        !query.insurerId &&
+        query.sort !== 'created_at_desc'
+      ) {
+        // A short prefix can cover most of the agency. Probe at most 1025 index entries,
+        // then let the date index stop at a full page instead of sorting every match.
+        // This hint never selects records. All access and review predicates stay below.
+        const broad = await db
+          .prepare(
+            `SELECT 1 FROM policies INDEXED BY policies_agency_normalized_number_idx
+          WHERE agency_id=? AND normalized_policy_number>=? AND normalized_policy_number<?
+          LIMIT 1 OFFSET 1024`,
+          )
+          .bind(active.agencyId, normalizedSearch, upper)
+          .first();
+        if (broad) searchIndex = ' INDEXED BY policies_agency_end_id_idx';
+      }
     }
   }
   if (query.endFrom) {
@@ -1200,6 +1231,7 @@ export async function listPolicies(
     where.push('p.end_date<=?');
     values.push(query.endTo);
   }
+  if (query.vehicleReview) where.push(requiresVehicleReview);
   const sortColumn = query.sort === 'created_at_desc' ? 'p.created_at' : 'p.end_date',
     desc = query.sort !== 'end_date_asc';
   if (query.cursor) {
@@ -1217,10 +1249,9 @@ export async function listPolicies(
     )
       throw new PolicyConstraintError('INVALID_CURSOR');
     const [sort, id] = tuple;
-    where.push(
-      `(${sortColumn} ${desc ? '<' : '>'} ? OR (${sortColumn}=? AND p.id ${desc ? '<' : '>'} ?))`,
-    );
-    values.push(sort, sort, id);
+    // Match the composite end-date index so deep pages can seek past earlier periods.
+    where.push(`(${sortColumn},p.id) ${desc ? '<' : '>'} (?,?)`);
+    values.push(sort, id);
   }
   values.push(query.pageSize + 1);
   const result = await db
@@ -1229,9 +1260,9 @@ export async function listPolicies(
         query.includeLabels
           ? `,b.name AS branch_name,pr.name AS product_name,i.name AS insurer_name,
         CASE WHEN ?='AGENCY' OR (?='ASSIGNED' AND c.assignee_membership_id=?) THEN c.display_name ELSE NULL END AS customer_display_name,
-        json_extract(pv.details_json,'$.plate') AS snapshot_plate`
+        json_extract(pv.details_json,'$.plate') AS snapshot_plate,${vehicleIssueSql('p')} AS vehicle_issue`
           : ''
-      } FROM policies p${query.search ? ' INDEXED BY policies_candidate_uq' : ''}
+      } FROM policies p${searchIndex}
     JOIN customers c ON c.agency_id=p.agency_id AND c.id=p.customer_id
     JOIN insurance_branches b ON b.agency_id=p.agency_id AND b.id=p.branch_id
     ${query.includeLabels ? 'JOIN insurance_products pr ON pr.agency_id=p.agency_id AND pr.id=p.product_id JOIN insurers i ON i.agency_id=p.agency_id AND i.id=p.insurer_id LEFT JOIN policy_vehicle_snapshots pv ON pv.agency_id=p.agency_id AND pv.policy_id=p.id' : ''}
@@ -1245,6 +1276,7 @@ export async function listPolicies(
         insurer_name: string;
         customer_display_name: string | null;
         snapshot_plate: string | null;
+        vehicle_issue: VehicleIssue | null;
       }
     >();
   const hasMore = result.results.length > query.pageSize,
@@ -1255,6 +1287,7 @@ export async function listPolicies(
             labels: {
               customerDisplayName: row.customer_display_name,
               plate: row.snapshot_plate,
+              ...(row.vehicle_issue ? { vehicleIssue: row.vehicle_issue } : {}),
               branchName: row.branch_name,
               productName: row.product_name,
               insurerName: row.insurer_name,

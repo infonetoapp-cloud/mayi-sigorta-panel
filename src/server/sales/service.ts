@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { issuedPolicyReference } from '../policies/issued-reference';
+import { beforeCycleDate, remainingCycleDeadline } from '../../shared/sales-loss';
 import { evaluateAuthorization } from '../auth/authorization';
 import type { AuthenticatedUserContext } from '../auth/identity';
 import { computePayloadHash } from '../mutations/canonical';
@@ -169,6 +171,14 @@ export async function salesDetail(db: D1Database, ctx: Ctx, id: string) {
   )[0]!.results[0];
   if (!r) throw new SalesError('NOT_FOUND', 404);
   return r;
+}
+export async function salesRecord(db: D1Database, ctx: Ctx, id: string): Promise<SalesCaseDto> {
+  const record = await salesDetail(db, ctx, id);
+  if (record.result !== 'WON') return record;
+  const source = record.renewalId
+    ? { renewalId: record.renewalId }
+    : { caseId: id, version: record.version };
+  return { ...record, ...(await issuedPolicyReference(db, ctx, record.customerId, source)) };
 }
 export async function salesTask(db: D1Database, ctx: Ctx, id: string) {
   await salesDetail(db, ctx, id);
@@ -357,6 +367,9 @@ export async function writeSales(
       task.taskVersion !== f.expectedTaskVersion
     )
       throw new SalesError('CONFLICT');
+    const deadline = remainingCycleDeadline(existing.cycleDate, existing.predecessorCaseId);
+    if (deadline && (f.dueAt <= new Date().toISOString() || !beforeCycleDate(f.dueAt, deadline)))
+      throw new SalesError('NEXT_CYCLE_DATE_INVALID', 400);
     customerId = existing.customerId;
     branchId = existing.branchId;
     caseId = targetId;

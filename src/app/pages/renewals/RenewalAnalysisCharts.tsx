@@ -42,40 +42,31 @@ function share(value: number, whole: number) {
 }
 
 /** A bar split into results. Hidden from assistive tech: the figures beside it carry the data. */
-function ResultBar({
-  segments,
-  scale,
-  tall,
-}: {
-  segments: Segment[];
-  scale?: number;
-  tall?: boolean;
-}) {
+function ResultBar({ segments, scale }: { segments: Segment[]; scale: number }) {
   const whole = segments.reduce((sum, { value }) => sum + value, 0);
-  const width = scale === undefined ? 100 : Math.max(whole / scale, 0) * 100;
+  const width = Math.max(whole / scale, 0) * 100;
   if (!whole) return <div className="analysis-bar analysis-bar--empty" aria-hidden="true" />;
   return (
-    <div
-      className={'analysis-bar' + (tall ? ' analysis-bar--tall' : '')}
-      style={{ inlineSize: `max(${width}%, 0.75rem)` }}
-      aria-hidden="true"
-    >
-      {segments
-        .filter(({ value }) => value > 0)
-        .map(({ key, label, value }) => (
-          <span
-            key={key}
-            className={`analysis-segment analysis-segment--${key}`}
-            style={{ flexGrow: value } as CSSProperties}
-          >
-            {tall && value / whole >= 0.12 && (
-              <span className="analysis-segment-label">{number.format(value)}</span>
-            )}
-            <span className="analysis-tip" role="presentation">
-              {label}: {number.format(value)} ({share(value, whole)})
+    <div className="analysis-bar-area">
+      <div
+        className="analysis-bar"
+        style={{ inlineSize: `max(${width}%, 0.75rem)` }}
+        aria-hidden="true"
+      >
+        {segments
+          .filter(({ value }) => value > 0)
+          .map(({ key, label, value }) => (
+            <span
+              key={key}
+              className={`analysis-segment analysis-segment--${key}`}
+              style={{ flexGrow: value } as CSSProperties}
+            >
+              <span className="analysis-tip" role="presentation">
+                {label}: {number.format(value)} ({share(value, whole)})
+              </span>
             </span>
-          </span>
-        ))}
+          ))}
+      </div>
     </div>
   );
 }
@@ -84,12 +75,10 @@ export function ResultOverview({
   counts,
   period,
   link,
-  selected,
 }: {
   counts: RenewalAnalysisCounts;
   period: Period;
   link: (metric: AnalysisMetric) => string;
-  selected?: AnalysisMetric;
 }) {
   const denominator = renewalRateDenominator(period, counts);
   const segments = resultSegments(counts, period);
@@ -100,39 +89,66 @@ export function ResultOverview({
       className="renewal-analysis-card analysis-overview"
       aria-labelledby="analysis-overview-title"
     >
-      <div className="analysis-hero">
-        <h2 id="analysis-overview-title">Yenileme oranı</h2>
-        <strong className={denominator ? 'analysis-hero-value' : 'analysis-hero-empty'}>
-          {denominator ? percent.format(counts.won / denominator) : 'Veri yok'}
-        </strong>
-        <p>
-          {denominator
-            ? `${number.format(denominator)} ${period === 'due' ? 'yenilemeden' : 'sonuçlanan işten'} ${number.format(counts.won)} tanesi yenilendi`
-            : period === 'due'
-              ? 'Bu dönemde vadesi gelen yenileme yok.'
-              : 'Bu dönemde sonuçlanan iş yok.'}
-        </p>
+      <div className="analysis-donut">
+        <svg
+          viewBox="0 0 120 120"
+          fill="none"
+          strokeWidth="12"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <circle cx="60" cy="60" r="52" stroke="var(--analysis-track)" />
+          {totalValue > 0 &&
+            segments.map(({ key, value }, index) => {
+              if (!value) return null;
+              const before = segments
+                .slice(0, index)
+                .reduce((sum, segment) => sum + segment.value, 0);
+              return (
+                <circle
+                  key={key}
+                  data-outcome={key}
+                  cx="60"
+                  cy="60"
+                  r="52"
+                  pathLength="100"
+                  transform="rotate(-90 60 60)"
+                  stroke={`var(--analysis-${key})`}
+                  strokeDasharray={`${(100 * value) / totalValue} 100`}
+                  strokeDashoffset={(-100 * before) / totalValue}
+                />
+              );
+            })}
+        </svg>
+        <div className="analysis-hero">
+          <h2 id="analysis-overview-title">Yenileme oranı</h2>
+          <strong className={denominator ? 'analysis-hero-value' : 'analysis-hero-empty'}>
+            {denominator ? percent.format(counts.won / denominator) : 'Veri yok'}
+          </strong>
+        </div>
       </div>
       <div className="analysis-overview-chart">
-        <ResultBar segments={segments} tall />
+        <Link
+          className="analysis-total"
+          to={link(period === 'closed' ? 'closed' : 'total')}
+          preventScrollReset
+          aria-label={`${totalLabel}, ${totalValue} kayıt`}
+        >
+          <span>
+            {denominator
+              ? `${number.format(denominator)} ${period === 'due' ? 'yenilemeden' : 'sonuçlanan işten'} ${number.format(counts.won)} tanesi yenilendi`
+              : period === 'due'
+                ? 'Bu dönemde vadesi gelen yenileme yok.'
+                : 'Bu dönemde sonuçlanan iş yok.'}
+          </span>
+          <ArrowRight size={16} aria-hidden="true" />
+        </Link>
         <div className="renewal-analysis-tiles analysis-legend">
-          <Link
-            to={link('total')}
-            preventScrollReset
-            aria-current={selected === 'total' ? 'true' : undefined}
-            className="renewal-analysis-tile renewal-analysis-tile--total"
-            aria-label={`${totalLabel}, ${totalValue} kayıt`}
-          >
-            <span>{totalLabel}</span>
-            <strong>{number.format(totalValue)}</strong>
-            <ArrowRight size={16} aria-hidden="true" />
-          </Link>
           {segments.map(({ key, label, value }) => (
             <Link
               key={key}
               to={link(key)}
               preventScrollReset
-              aria-current={selected === key ? 'true' : undefined}
               className={`renewal-analysis-tile renewal-analysis-tile--${key}`}
               aria-label={`${label}, ${value} kayıt${totalValue ? ', ' + share(value, totalValue) : ''}`}
             >
@@ -149,6 +165,10 @@ export function ResultOverview({
       </div>
     </section>
   );
+}
+
+function percentWidth(fraction: number) {
+  return Math.max(0, Math.min(1, fraction)) * 100 + '%';
 }
 
 function rate(group: Group | undefined, period: Period) {
@@ -212,14 +232,16 @@ export function GroupChart({
     <section className="renewal-analysis-card analysis-groups" aria-labelledby={titleId}>
       <div className="analysis-card-heading">
         <h2 id={titleId}>{title}</h2>
-        <ul className="analysis-key" aria-label="Renkler">
-          {metrics.map((key) => (
-            <li key={key}>
-              <i className={`analysis-swatch analysis-swatch--${key}`} aria-hidden="true" />
-              {resultNames[key].one}
-            </li>
-          ))}
-        </ul>
+        {!compare && (
+          <ul className="analysis-key" aria-label="Renkler">
+            {metrics.map((key) => (
+              <li key={key}>
+                <i className={`analysis-swatch analysis-swatch--${key}`} aria-hidden="true" />
+                {resultNames[key].one}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
       {compare && previous && (
         <p className="analysis-compare-range">
@@ -237,7 +259,7 @@ export function GroupChart({
         <p>Bu seçimde gösterilecek dağılım yok.</p>
       ) : (
         <ul className="analysis-group-list">
-          {rows.map(({ id, name, now, nowRate, before, beforeRate, volume }) => {
+          {rows.map(({ id, name, now, nowRate, beforeRate, volume }) => {
             const raw = nowRate && beforeRate ? nowRate.fraction - beforeRate.fraction : null;
             const change =
               raw === null ? null : (Math.sign(raw) * Math.round(Math.abs(raw) * 1000)) / 10;
@@ -247,7 +269,7 @@ export function GroupChart({
                   <strong>{name}</strong>
                   {now && volume > 0 && (
                     <Link
-                      to={drill(id, 'total')}
+                      to={drill(id, period === 'due' ? 'total' : 'closed')}
                       preventScrollReset
                       aria-label={`${name}, ${period === 'due' ? 'toplam' : 'sonuçlanan'}, ${volume} kayıt`}
                     >
@@ -255,10 +277,8 @@ export function GroupChart({
                     </Link>
                   )}
                 </div>
-                {now && volume > 0 ? (
+                {!compare && now && volume > 0 && (
                   <ResultBar segments={resultSegments(now.counts, period)} scale={scale} />
-                ) : (
-                  <p className="analysis-group-none">Bu dönemde kayıt yok.</p>
                 )}
                 <div className="analysis-group-facts">
                   {now && volume > 0 && (
@@ -283,29 +303,36 @@ export function GroupChart({
                   )}
                   {compare && (
                     <span className="analysis-group-rates">
-                      {nowRate && now ? (
-                        <Link
-                          to={compare(id, 'current')}
-                          preventScrollReset
-                          aria-label={`${name}, bu dönem ${percent.format(nowRate.fraction)}, ${nowRate.denominator} kayıt`}
-                        >
-                          Oran <strong>{percent.format(nowRate.fraction)}</strong>
-                        </Link>
-                      ) : (
-                        <span>Oran —</span>
-                      )}
-                      {previous &&
-                        (beforeRate && before ? (
+                      {(
+                        [
+                          ['current', 'Bu dönem', nowRate],
+                          ['previous', 'Geçen yıl', beforeRate],
+                        ] as const
+                      ).map(([side, label, entry]) => {
+                        if (side === 'previous' && !previous) return null;
+                        if (!entry)
+                          return (
+                            <span key={side} className="analysis-rate-empty">
+                              {side === 'current' ? 'Bu dönemde kayıt yok.' : 'Geçen yıl veri yok'}
+                            </span>
+                          );
+                        return (
                           <Link
-                            to={compare(id, 'previous')}
+                            key={side}
+                            to={compare(id, side)}
                             preventScrollReset
-                            aria-label={`${name}, geçen yıl ${percent.format(beforeRate.fraction)}, ${beforeRate.denominator} kayıt`}
+                            className="analysis-rate"
+                            data-side={side}
+                            aria-label={`${name}, ${side === 'current' ? 'bu dönem' : 'geçen yıl'} ${percent.format(entry.fraction)}, ${entry.denominator} kayıt`}
                           >
-                            Geçen yıl <strong>{percent.format(beforeRate.fraction)}</strong>
+                            <span>{label}</span>
+                            <span className="analysis-rate-track" aria-hidden="true">
+                              <span style={{ inlineSize: percentWidth(entry.fraction) }} />
+                            </span>
+                            <strong>{percent.format(entry.fraction)}</strong>
                           </Link>
-                        ) : (
-                          <span>Geçen yıl veri yok</span>
-                        ))}
+                        );
+                      })}
                       {change !== null && (
                         <Link
                           to={compare(id, 'current')}
@@ -333,9 +360,10 @@ export function GroupChart({
       )}
       {compare && (
         <p className="analysis-footnote">
-          Oran ={' '}
-          {period === 'due' ? 'yenilenen / dönemdeki yenilemeler' : 'yenilenen / sonuçlanan işler'}.
-          Çubuk uzunluğu kayıt sayısını gösterir.
+          {period === 'due'
+            ? 'Açık kayıtlar da yenileme oranına dahildir.'
+            : 'Yalnız sonuçlanan işler hesaba katılır.'}{' '}
+          Çubuklar yenileme oranını gösterir.
         </p>
       )}
     </section>

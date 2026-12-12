@@ -1,3 +1,4 @@
+import { vehicleIssues } from '../../../shared/vehicle-review';
 import { z } from 'zod';
 import { renewalStateLabels } from '../../../shared/renewal-browsing';
 import type { RenewalStateCode } from '../../../shared/types';
@@ -16,6 +17,8 @@ const item = z.object({
   policy: z.object({
     id: text,
     number: text,
+    vehicleLabel: text.optional(),
+    vehicleIssue: z.enum(vehicleIssues).optional(),
     startDate: z.string(),
     endDate: z.string(),
     insurerName: text,
@@ -27,7 +30,21 @@ const item = z.object({
   isOpen: z.boolean(),
   parentArchived: z.boolean(),
   renewalAvailableOn: z.iso.date().optional(),
-  nextFollowup: z.object({ dueAt: z.iso.datetime(), caseId: text }).optional(),
+  opportunity: z
+    .strictObject({
+      caseId: text,
+      cycleDate: z.iso.date().nullable(),
+      dateBasis: z.enum(['KNOWN_END_DATE', 'MANUAL']),
+    })
+    .optional(),
+  nextFollowup: z
+    .object({
+      dueAt: z.iso.datetime(),
+      caseId: text,
+      cycleDate: z.iso.date().nullable().default(null),
+      dateBasis: z.enum(['KNOWN_END_DATE', 'MANUAL']).default('MANUAL'),
+    })
+    .optional(),
   followupDueAt: z.iso.datetime().optional(),
   followupKnown: z.boolean().default(false),
 });
@@ -38,6 +55,7 @@ export const renewalBrowsePageSchema = z.object({
 });
 
 const detail = item.extend({
+  issuedPolicyId: text.optional(),
   phone: nullableText,
   email: nullableText,
   referenceName: nullableText,

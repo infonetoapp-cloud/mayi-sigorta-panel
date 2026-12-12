@@ -1,12 +1,12 @@
 import { useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { Ellipsis } from 'lucide-react';
 import { Link } from 'react-router';
+import { useRenewalAccess } from './use-renewal-access';
 import { Button } from '../../components/ui/button';
 
 const actions = [
   ['renew', 'Poliçeyi yenile'],
   ['note', 'Not ekle'],
-  ['communication', 'Görüşmeyi aç'],
   ['lost', 'Yenilenmedi olarak kaydet'],
 ] as const;
 
@@ -21,6 +21,8 @@ export function RenewalRowActions({
   detailState: { renewalList: string; listPositionKey: string };
   rememberPosition: (event: MouseEvent<HTMLElement>, anchor?: HTMLElement) => void;
 }) {
+  const allowed = useRenewalAccess();
+  const visible = actions.filter(([action]) => allowed[action]);
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -74,6 +76,7 @@ export function RenewalRowActions({
     };
   }, [nativePopover, open]);
 
+  if (visible.length === 0) return null;
   return (
     <div
       className="renewal-row-actions"
@@ -88,6 +91,7 @@ export function RenewalRowActions({
         ref={trigger}
         type="button"
         variant="outline"
+        title="Diğer işlemler"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         onClick={(event) => {
@@ -95,7 +99,8 @@ export function RenewalRowActions({
           setOpen(!open);
         }}
       >
-        İşlem <ChevronDown size={16} aria-hidden="true" />
+        <span className="sr-only">İşlem</span>
+        <Ellipsis size={18} aria-hidden="true" />
       </Button>
       {open && (
         <div
@@ -107,7 +112,7 @@ export function RenewalRowActions({
             if ((event.nativeEvent as ToggleEvent).newState === 'closed') setOpen(false);
           }}
         >
-          {actions.map(([section, label]) =>
+          {visible.map(([section, label]) =>
             section === 'renew' && renewalStartsLabel ? (
               <span key={section} className="renewal-row-unavailable" aria-disabled="true">
                 Poliçeyi yenile · {renewalStartsLabel}

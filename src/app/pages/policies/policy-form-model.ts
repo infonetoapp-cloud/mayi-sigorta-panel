@@ -211,7 +211,7 @@ export function validatePolicy(
     !/^[A-Z]{3}$/.test(draft.currency) ||
     !new Set(Intl.supportedValuesOf('currency')).has(draft.currency)
   )
-    errors.currency = 'Geçerli üç büyük harfli ISO para birimi girin (TRY, EUR, USD).';
+    errors.currency = 'Listeden geçerli bir para birimi seçin.';
   if (!['ACTIVE', 'CANCELLED', 'VOIDED'].includes(draft.status))
     errors.status = 'Geçerli poliçe durumunu seçin.';
   if (checkCatalogs) {

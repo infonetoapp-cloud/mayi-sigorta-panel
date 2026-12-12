@@ -25,8 +25,10 @@ import {
 import { NavigationDecision } from '../../components/layout/NavigationDecision';
 import { ReturnToRecords } from '../../components/layout/OperationalNavigation';
 import { Button } from '../../components/ui/button';
+import { SavedPolicyReceipt } from '../policies/PolicyNextSteps';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/ui/card';
 import { CustomerActiveBranches } from '../customers/CustomerActiveBranches';
+import { CustomerActivity } from '../customers/CustomerPresence';
 import { CustomerCallFact } from '../customers/CustomerCallFact';
 import { customerHistoryReturn } from '../customers/customer-history-navigation';
 import { useTaskQueue, type WorkQueue } from './use-task-queue';
@@ -663,7 +665,7 @@ function Workspace({ owner }: { owner: boolean }) {
     (task) =>
       (queueBucket === 'ALL' || task.bucket === queueBucket) &&
       (appliedSearch ||
-        `${task.customerDisplayName} ${task.policyNumber ?? ''} ${task.title} ${task.kind === 'GENERAL' ? (task.branchName ?? '') : (task.policyBranchName ?? '')}`
+        `${task.customerDisplayName} ${task.policyNumber ?? ''} ${task.kind === 'GENERAL' ? '' : (task.policyVehicleLabel ?? '')} ${task.title} ${task.kind === 'GENERAL' ? (task.branchName ?? '') : (task.policyBranchName ?? '')}`
           .toLocaleLowerCase('tr-TR')
           .includes(draftSearch)),
   );
@@ -716,6 +718,12 @@ function Workspace({ owner }: { owner: boolean }) {
             <div>
               <dt>Sigorta şirketi</dt>
               <dd>{selected.policyInsurerName}</dd>
+            </div>
+          )}
+          {selected.policyVehicleLabel && (
+            <div>
+              <dt>Araç</dt>
+              <dd>{selected.policyVehicleLabel}</dd>
             </div>
           )}
           {selected.policyNumber && (
@@ -804,24 +812,11 @@ function Workspace({ owner }: { owner: boolean }) {
       </p>
       {outcomeLink?.message === operationMessage &&
         (outcomeLink.policyId ? (
-          <div className="customer-form-actions">
-            <Button asChild>
-              <Link
-                to={`/policies/${encodeURIComponent(outcomeLink.policyId)}`}
-                state={{ workReturn: outcomeLink.returnKey }}
-              >
-                Poliçeyi aç
-              </Link>
-            </Button>
-            <Button asChild variant="outline">
-              <Link
-                to={`/customers/${encodeURIComponent(outcomeLink.customerId)}`}
-                state={{ workReturn: outcomeLink.returnKey }}
-              >
-                Müşteri geçmişini aç
-              </Link>
-            </Button>
-          </div>
+          <SavedPolicyReceipt
+            policyId={outcomeLink.policyId}
+            customerId={outcomeLink.customerId}
+            workReturn={outcomeLink.returnKey}
+          />
         ) : (
           <Button asChild variant="outline">
             <Link to={`/renewals/${encodeURIComponent(outcomeLink.renewalId)}`}>
@@ -1204,6 +1199,7 @@ function Workspace({ owner }: { owner: boolean }) {
                           </div>
                         )}
                       </dl>
+                      <CustomerActivity customerId={selected.customerId} />
                       <CustomerActiveBranches customerId={selected.customerId} />
                     </section>
                     {rescheduling && (

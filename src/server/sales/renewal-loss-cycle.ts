@@ -3,7 +3,11 @@ import type { AuthenticatedUserContext } from '../auth/identity';
 import { RenewalCommandError, type RenewalLostResult } from '../renewals/commands';
 import type { CloseRenewalLostInput } from '../renewals/validation';
 import { member, salesGate } from './service';
-import { salesLossResultSchema, type SalesLossResult } from '../../shared/sales-loss';
+import {
+  beforeCycleDate,
+  salesLossResultSchema,
+  type SalesLossResult,
+} from '../../shared/sales-loss';
 import { istanbulToday } from '../../shared/customer-profile';
 import { computePayloadHash } from '../mutations/canonical';
 import { nextCycleCovered } from './next-cycle-coverage';
@@ -37,7 +41,7 @@ export async function prepareRenewalLossCycle(
   const where = `s.agency_id=? AND s.id=? AND r.id=? AND t.id=? AND s.context_kind='RENEWAL' AND ${g.sql}`;
   const args = [m.agencyId, cycle.caseId, renewalId, input.expectedPrimaryTaskId, ...g.args];
   const coverageDate =
-    next.mode === 'FOLLOW_UP' ? (next.cycleDate ?? next.dueAt.slice(0, 10)) : null;
+    next.mode === 'FOLLOW_UP' ? (next.cycleDate ?? istanbulToday(new Date(next.dueAt))) : null;
   const covered = coverageDate ? nextCycleCovered('p', 'r', '?') : null;
   const row = (
     await db.batch<{
@@ -69,9 +73,8 @@ export async function prepareRenewalLossCycle(
       throw new RenewalCommandError('RENEWAL_PARENT_NOT_ACTIVE', 409);
     if (
       next.dueAt <= closedAt ||
-      (next.cycleDate &&
-        (next.cycleDate <= istanbulToday(new Date(next.dueAt)) ||
-          (row.cycleDate && next.cycleDate <= row.cycleDate)))
+      !beforeCycleDate(next.dueAt, next.cycleDate) ||
+      (next.cycleDate && row.cycleDate && next.cycleDate <= row.cycleDate)
     )
       throw new RenewalCommandError('NEXT_CYCLE_DATE_INVALID', 400);
   }

@@ -17,6 +17,7 @@ import {
 import { casAssertion } from '../renewals/commands';
 import { newBusinessTaskQuery } from './new-business-task';
 import { member, SalesError } from './service';
+import { beforeCycleDate, remainingCycleDeadline } from '../../shared/sales-loss';
 
 const action = 'sales.case.correct_won';
 const policyAuthority = `(m.type='OWNER' OR (
@@ -103,13 +104,18 @@ export async function issueSalesWonCorrectionGrant(
 ) {
   const command = salesWonCorrectionSchema.parse(input);
   const q = boundQuery(ctx, caseId, command);
+  const target = await db
+    .prepare(`SELECT s.cycle_date cycleDate,s.predecessor_case_id predecessorCaseId ${q.sql}`)
+    .bind(...q.args)
+    .first<{ cycleDate: string | null; predecessorCaseId: string | null }>();
+  if (!target) throw new SalesError('CONFLICT');
   if (
-    !(await db
-      .prepare(`SELECT 1 ${q.sql}`)
-      .bind(...q.args)
-      .first())
+    !beforeCycleDate(
+      command.replacementDueAt,
+      remainingCycleDeadline(target.cycleDate, target.predecessorCaseId),
+    )
   )
-    throw new SalesError('CONFLICT');
+    throw new SalesError('NEXT_CYCLE_DATE_INVALID', 400);
   if (command.replacementDueAt <= new Date().toISOString())
     throw new SalesError('REOPEN_DATE_INVALID', 400);
   if (secret.length < 32) throw new SalesError('GRANT_KEY_UNAVAILABLE', 500);
@@ -308,9 +314,11 @@ export async function correctSalesWon(
   const saved = await readReceipt(db, ctx, key);
   if (saved) return replay(saved);
   const target = await db
-    .prepare(`SELECT s.customer_id ${q.sql}`)
+    .prepare(
+      `SELECT s.customer_id,s.cycle_date cycleDate,s.predecessor_case_id predecessorCaseId ${q.sql}`,
+    )
     .bind(...q.args)
-    .first<{ customer_id: string }>();
+    .first<{ customer_id: string; cycleDate: string | null; predecessorCaseId: string | null }>();
   if (!target) {
     const raced = await readReceipt(db, ctx, key);
     if (raced) return replay(raced);
@@ -318,6 +326,13 @@ export async function correctSalesWon(
   }
   const now = new Date().toISOString();
   if (command.replacementDueAt <= now) throw new SalesError('REOPEN_DATE_INVALID', 400);
+  if (
+    !beforeCycleDate(
+      command.replacementDueAt,
+      remainingCycleDeadline(target.cycleDate, target.predecessorCaseId),
+    )
+  )
+    throw new SalesError('NEXT_CYCLE_DATE_INVALID', 400);
   const result: SalesWonCorrectionResult = {
     operationId: crypto.randomUUID(),
     caseId,

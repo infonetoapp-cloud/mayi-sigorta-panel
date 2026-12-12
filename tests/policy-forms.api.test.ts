@@ -212,6 +212,41 @@ it('creates individual/company periods for OWNER and shared employees with exact
     if (!index) policy = created;
   }
 });
+it('shows the current agency opening day without creating a future renewal', async () => {
+  const created = await data<PolicyDto>(
+    await send('/api/policies', 'POST', {
+      ...base,
+      customerId: individual.id,
+      policyNumber: 'FORM-OPENING',
+      startDate: '2031-02-01',
+      endDate: '2032-02-01',
+    }),
+    201,
+  );
+  const read = async () =>
+    data<PolicyDetailDto>(await f.request('/api/policies/' + created.id, 'GET', ahmet));
+  expect((await read()).renewalAvailableOn).toBe('2032-01-02');
+  try {
+    await f.db
+      .prepare(
+        "INSERT INTO agency_settings(id,agency_id,renewal_window_days) VALUES('form-settings','agency-auth-test',45) ON CONFLICT(agency_id) DO UPDATE SET renewal_window_days=45",
+      )
+      .run();
+    expect(await read()).toMatchObject({ endDate: '2032-02-01', renewalAvailableOn: '2031-12-18' });
+    expect(
+      await f.db
+        .prepare('SELECT id FROM renewal_opportunities WHERE expiring_policy_id=?')
+        .bind(created.id)
+        .first(),
+    ).toBeNull();
+  } finally {
+    await f.db
+      .prepare(
+        "UPDATE agency_settings SET renewal_window_days=30 WHERE agency_id='agency-auth-test'",
+      )
+      .run();
+  }
+});
 it('keeps create exact replay and renewal initialization idempotent without creating another period', async () => {
   const date = (delta: number) =>
     new Date(Date.now() + delta * 86400000).toISOString().slice(0, 10);

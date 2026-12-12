@@ -1,3 +1,5 @@
+import { SalesWriteError } from '../sales/sales-write';
+import { RenewalConflict, FollowupChanges } from './RenewalConflict';
 import { salesLossResultSchema } from '../../../shared/sales-loss';
 import { renewalLossCycleSchema } from '../../../shared/renewal-loss-cycle';
 import { validBirthDate } from '../../../shared/customer-profile';
@@ -444,15 +446,11 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
       setReasons(options?.rows ?? null);
       setMasked(false);
       if (!t || !sameTarget(t, target) || !openState(t)) {
-        setError(
-          'Bu takip artık sonuçlandırılamıyor. Taslağı kapatıp açık işler listesini kontrol edin.',
-        );
+        setError('Bu takip artık sonuçlandırılamıyor. Yenilemenin güncel durumunu kontrol edin.');
         return;
       }
       setComparison(t);
-      setError(
-        'Önceki ve güncel sürümleri karşılaştırın; güncel aynı hedefi açıkça benimseyip son onayı yeniden verin.',
-      );
+      setError('Aynı takip hâlâ açık. Güncel bilgileri kontrol edip kararınızı yeniden onaylayın.');
     } catch {
       if (alive(e, c)) {
         setMasked(true);
@@ -537,8 +535,17 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
             return;
           }
         } catch (cause) {
-          if (alive(epochAtStart, controller))
+          if (!alive(epochAtStart, controller)) return;
+          if (cause instanceof SalesWriteError && cause.definitive && cause.status === 409) {
+            setConfirmed(false);
+            setNeedsCompare(true);
+            setComparison(null);
+            setError(
+              'Siz işlem yaparken takip değişti. Taslağınız duruyor. Güncel takibi kontrol edin.',
+            );
+          } else {
             setError(cause instanceof Error ? cause.message : 'Takip kaydı doğrulanamadı.');
+          }
           return;
         } finally {
           controllers.current.delete(controller);
@@ -866,7 +873,7 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
                 </>
               )}
               {masked && <p>Bu kaydı görme izniniz doğrulanamadı; ayrıntılar gizlendi.</p>}
-              {error && <p role="alert">{error}</p>}
+              {error && (!needsCompare || masked || comparison) && <p role="alert">{error}</p>}
               {kind === 'LOST' && !reasons?.length && !pending && !accepted && !busy && (
                 <Button
                   type="button"
@@ -877,18 +884,16 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
                   {cycleRequired ? 'Seçenekleri tekrar yükle' : 'Kayıp nedenlerini yeniden oku'}
                 </Button>
               )}
-              {needsCompare && !pending && !accepted && (
-                <Button type="button" disabled={busy} onClick={() => void compare()}>
-                  Güncel aynı hedefi karşılaştır
-                </Button>
+              {needsCompare && !pending && !accepted && !comparison && (
+                <RenewalConflict target={target} message={error} masked={masked}>
+                  <Button type="button" disabled={busy} onClick={() => void compare()}>
+                    Güncel takibi kontrol et
+                  </Button>
+                </RenewalConflict>
               )}
               {comparison && !masked && (
                 <div>
-                  <p>
-                    Önceki yenileme/görev: {target.renewalVersion}/{target.taskVersion}; güncel:{' '}
-                    {comparison.renewalVersion}/{comparison.taskVersion}. Aynı görev:{' '}
-                    {comparison.taskId}.
-                  </p>
+                  <FollowupChanges before={target} after={comparison} />
                   <Button
                     type="button"
                     disabled={busy}
@@ -900,7 +905,7 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
                       setError('Güncel takip açıldı. Nedeni kontrol edip yeniden kaydedin.');
                     }}
                   >
-                    Güncel aynı hedefi benimse
+                    Güncel takiple devam et
                   </Button>
                 </div>
               )}

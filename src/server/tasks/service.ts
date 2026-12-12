@@ -3,6 +3,7 @@ import {
   type EffectiveScope,
   type RenewalReadAuthorization,
 } from '../auth/authorization';
+import { vehicleLabelSql } from '../renewals/vehicle-label';
 import { generalTaskSelect } from './general';
 import { literalTurkishSearch } from '../db/literal-search';
 import { computePayloadHash } from '../mutations/canonical';
@@ -70,6 +71,7 @@ interface TodayTaskRow {
   policy_id: string | null;
   policy_number: string;
   policy_end_date: string;
+  policy_vehicle_label: string | null;
   policy_branch_name: string;
   policy_insurer_name: string;
   policy_insurer_customer_number: string | null;
@@ -510,7 +512,7 @@ async function loadTaskPage(input: {
           t.due_at,t.assignee_membership_id AS task_assignee_membership_id,t.version AS task_version,
           r.assignee_membership_id AS renewal_assignee_membership_id,r.state AS renewal_state,
           r.version AS renewal_version,p.id AS policy_id,p.policy_number,p.end_date AS policy_end_date,
-          b.name AS policy_branch_name,i.name AS policy_insurer_name,
+          ${vehicleLabelSql} AS policy_vehicle_label,b.name AS policy_branch_name,i.name AS policy_insurer_name,
           (SELECT CASE WHEN count(*)=1 THEN min(e.external_key) ELSE NULL END
             FROM external_customer_references e WHERE e.agency_id=c.agency_id AND e.customer_id=c.id
             AND e.source_namespace='insurer:'||i.id) AS policy_insurer_customer_number,
@@ -628,6 +630,9 @@ function toDto(
     }),
     policyId: row.can_read_policy === 1 ? row.policy_id : null,
     policyNumber: row.can_read_policy === 1 ? row.policy_number : null,
+    ...(row.can_read_policy === 1 && row.policy_vehicle_label
+      ? { policyVehicleLabel: row.policy_vehicle_label }
+      : {}),
     policyEndDate: row.can_read_policy === 1 ? row.policy_end_date : null,
     policyBranchName: row.can_read_policy === 1 ? row.policy_branch_name : null,
     policyInsurerName: row.can_read_policy === 1 ? row.policy_insurer_name : null,
@@ -723,6 +728,7 @@ export async function listTodayTasks(
     ? literalTurkishSearch(
         `customer_display_name || ' ' ||
          COALESCE(CASE WHEN can_read_policy=1 THEN policy_number END, '') || ' ' ||
+         COALESCE(CASE WHEN can_read_policy=1 THEN policy_vehicle_label || ' ' || replace(replace(policy_vehicle_label,' ',''),'-','') END,'') || ' ' ||
          task_title || ' ' ||
          COALESCE(CASE WHEN can_read_policy=1 OR task_kind='GENERAL' THEN policy_branch_name END, '')`,
         query.q,

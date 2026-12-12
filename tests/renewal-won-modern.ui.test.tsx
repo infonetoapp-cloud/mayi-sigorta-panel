@@ -241,9 +241,7 @@ it.each([408, 429, 500, 503])(
     await screen.findByText(
       'Poliçe kaydının ulaşıp ulaşmadığı belli değil. Bu ekrandan yeniden deneyin; ikinci kayıt oluşmaz.',
     );
-    expect(
-      screen.queryByRole('button', { name: 'Kazanılacak yenilemenin kayıtlarını karşılaştır' }),
-    ).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Takibi ve poliçeyi kontrol et' })).toBeNull();
     expect(
       screen
         .getByRole('button', { name: 'Kazanıldı taslağını açıkça kapat' })
@@ -326,14 +324,12 @@ it('does not silently adopt replacement Task B after409 even with equal numeric 
   f.read.mockResolvedValue({ current: { ...task, taskId: 'B' }, apply: vi.fn() });
   await choose();
   confirm();
-  await screen.findByText(/Kazanıldı kaydı çakıştı/);
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Kazanılacak yenilemenin kayıtlarını karşılaştır' }),
-  );
+  await screen.findByText(/Poliçe bağlanamadı/);
+  fireEvent.click(screen.getByRole('button', { name: 'Takibi ve poliçeyi kontrol et' }));
   await screen.findByText(
     'Bu takip veya poliçe artık bağlanamıyor. Taslağı kapatıp güncel kaydı seçin.',
   );
-  expect(screen.queryByRole('button', { name: 'Aynı Task ile poliçeyi yeniden seç' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Poliçeyi yeniden seç' })).toBeNull();
   expect(JSON.parse(writes(f)[0]![1]!.body as string).expectedPrimaryTaskId).toBe('t');
 });
 it('requires explicit same Task adoption then fresh policy selection and separate confirmations after409', async () => {
@@ -341,12 +337,10 @@ it('requires explicit same Task adoption then fresh policy selection and separat
   const f = fixture((_u, i) => (i?.method === 'POST' && conflict ? response({}, 409) : undefined));
   await choose();
   confirm();
-  await screen.findByText(/Kazanıldı kaydı çakıştı/);
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Kazanılacak yenilemenin kayıtlarını karşılaştır' }),
-  );
-  await screen.findByRole('button', { name: 'Aynı Task ile poliçeyi yeniden seç' });
-  fireEvent.click(screen.getByRole('button', { name: 'Aynı Task ile poliçeyi yeniden seç' }));
+  await screen.findByText(/Poliçe bağlanamadı/);
+  fireEvent.click(screen.getByRole('button', { name: 'Takibi ve poliçeyi kontrol et' }));
+  await screen.findByRole('button', { name: 'Poliçeyi yeniden seç' });
+  fireEvent.click(screen.getByRole('button', { name: 'Poliçeyi yeniden seç' }));
   expect(
     screen.queryByLabelText('Kazanıldı sonucunu ve seçtiğim kayıtları onaylıyorum'),
   ).toBeNull();

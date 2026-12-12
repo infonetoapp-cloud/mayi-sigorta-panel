@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { localAuthFixture } from './support/local-auth-fixture';
 import type { RenewalLostResult } from '../src/server/renewals/commands';
+import type { SalesLossResult } from '../src/shared/sales-loss';
 let f: Awaited<ReturnType<typeof localAuthFixture>>;
 const cookies: Record<string, string> = {};
 beforeAll(async () => {
@@ -72,7 +73,7 @@ async function create(who = 'cycle-owner') {
       .prepare(
         "INSERT INTO policies(id,agency_id,customer_id,insurer_id,product_id,branch_id,payment_method_id,assignee_membership_id,policy_number,normalized_policy_number,start_date,end_date,gross_premium_minor,currency) VALUES(?,'agency-auth-test','cycle-c','cycle-i','cycle-p','cycle-b','cycle-pay',?,?,?,'2026-01-01','2027-01-20',12345,'TRY')",
       )
-      .bind(p, 'membership-' + who, p, p),
+      .bind(p, 'membership-' + who, p, p.replaceAll('-', '').toUpperCase()),
     f.db
       .prepare(
         "INSERT INTO renewal_opportunities(id,agency_id,expiring_policy_id,assignee_membership_id) VALUES(?,'agency-auth-test',?,?)",
@@ -282,6 +283,324 @@ it('lists the archived outcome and only shows a successor to its assigned reader
   expect(
     (await readList('NEXT', 'cycle-other')).items.some((item) => item.id === s.renewalId),
   ).toBe(false);
+});
+
+async function firstLoss(who = 'cycle-staff') {
+  const s = await create(who);
+  const closed = await data<RenewalLostResult>(
+    await post(url(s), body(s), crypto.randomUUID(), who),
+  );
+  return { ...s, next: closed.salesCycle!.followup! };
+}
+type Followup = NonNullable<SalesLossResult['followup']>;
+function loseAgain(
+  task: Followup,
+  year: number,
+  dueAt = `${year}-01-29T06:00:00.000Z`,
+  key = crypto.randomUUID(),
+) {
+  return post(
+    `/api/sales-cases/${task.caseId}/close-lost`,
+    {
+      expectedCaseVersion: task.caseVersion,
+      expectedTaskId: task.taskId,
+      expectedTaskVersion: task.taskVersion,
+      lossReasonId: 'cycle-loss',
+      notes: null,
+      nextCycle: {
+        mode: 'FOLLOW_UP',
+        cycleDate: `${year}-02-28`,
+        dateBasis: 'KNOWN_END_DATE',
+        dueAt,
+      },
+    },
+    key,
+    'cycle-staff',
+  );
+}
+async function listNext(filters = '', who = 'cycle-staff') {
+  return data<{
+    items: { id: string; nextFollowup: { caseId: string; dueAt: string } }[];
+    nextCursor: string | null;
+  }>(await f.request('/api/renewals?view=NEXT' + filters, 'GET', cookies[who]));
+}
+async function portfolio(filters = '', who = 'cycle-owner') {
+  return data<{
+    items: { id: string; opportunity: { caseId: string; cycleDate: string | null } }[];
+    nextCursor: string | null;
+  }>(await f.request('/api/renewals?view=PORTFOLIO' + filters, 'GET', cookies[who]));
+}
+it('shares the current opportunity by expiry without disclosing private scheduling or crossing record scopes', async () => {
+  await f.seed('cycle-colleague');
+  await f.seed('cycle-foreign', 'OWNER', false, 'cycle-foreign-agency');
+  for (const permission of ['customer.read', 'policy.read', 'renewal.read', 'quote.read']) {
+    await f.db
+      .prepare(
+        "INSERT INTO membership_permissions(id,membership_id,permission_code,scope) VALUES(?,'membership-cycle-colleague',?,'AGENCY')",
+      )
+      .bind(crypto.randomUUID(), permission)
+      .run();
+  }
+  for (const who of ['cycle-colleague', 'cycle-foreign'])
+    cookies[who] = (await f.session(who)).cookie;
+  const s = await firstLoss();
+  const current = (await data<SalesLossResult>(await loseAgain(s.next, 2031))).followup!;
+  const q = '&q=' + s.policyId;
+  for (const who of ['cycle-colleague', 'cycle-owner', 'cycle-staff']) {
+    const result = await portfolio(q + '&from=2031-02-28&to=2031-02-28', who);
+    expect(result.items).toMatchObject([
+      {
+        id: s.renewalId,
+        opportunity: {
+          caseId: current.caseId,
+          cycleDate: '2031-02-28',
+          dateBasis: 'KNOWN_END_DATE',
+        },
+      },
+    ]);
+    expect(JSON.stringify(result)).not.toMatch(/dueAt|followup|taskId|assignee|notes|phone/i);
+    expect(JSON.stringify(result)).not.toContain(current.taskId);
+    expect((await portfolio(q + '&to=2031-01-30', who)).items).toEqual([]);
+  }
+  expect((await portfolio(q, 'cycle-foreign')).items).toEqual([]);
+  expect((await listNext(q, 'cycle-colleague')).items).toEqual([]);
+  expect((await listNext(q, 'cycle-owner')).items).toEqual([]);
+  expect((await listNext(q)).items).toHaveLength(1);
+  expect(
+    (
+      await f.request(
+        '/api/sales-cases/' + current.caseId + '/task',
+        'GET',
+        cookies['cycle-colleague'],
+      )
+    ).status,
+  ).toBe(404);
+  await f.db
+    .prepare(
+      "UPDATE membership_permissions SET scope='ASSIGNED' WHERE membership_id='membership-cycle-colleague' AND permission_code='quote.read'",
+    )
+    .run();
+  expect((await portfolio(q, 'cycle-colleague')).items).toEqual([]);
+  await f.db
+    .prepare(
+      "DELETE FROM membership_permissions WHERE membership_id='membership-cycle-colleague' AND permission_code='quote.read'",
+    )
+    .run();
+  expect((await portfolio(q, 'cycle-colleague')).items).toEqual([]);
+});
+
+it('keeps only the latest assigned follow-up visible through five lost periods with its full history', async () => {
+  const s = await firstLoss();
+  let next = s.next;
+  const history: string[] = [s.taskId];
+  for (let year = 2028; year <= 2032; year++) {
+    if (year > 2028) {
+      history.push(next.taskId);
+      const key = crypto.randomUUID();
+      const closed = await data<SalesLossResult>(await loseAgain(next, year, undefined, key));
+      expect(await data(await loseAgain(next, year, undefined, key))).toEqual(closed);
+      next = closed.followup!;
+    }
+    const found = (await listNext()).items.filter((i) => i.id === s.renewalId);
+    expect(found).toMatchObject([
+      {
+        nextFollowup: {
+          caseId: next.caseId,
+          dueAt: next.dueAt,
+          cycleDate: next.cycleDate,
+          dateBasis: 'KNOWN_END_DATE',
+        },
+      },
+    ]);
+    expect((await listNext('', 'cycle-other')).items.some((i) => i.id === s.renewalId)).toBe(false);
+    expect(
+      (await f.request('/api/sales-cases/' + next.caseId, 'GET', cookies['cycle-staff'])).status,
+    ).toBe(200);
+  }
+  expect(new Set([...history, next.taskId]).size).toBe(6);
+  for (const id of history)
+    expect(await f.db.prepare('SELECT status FROM tasks WHERE id=?').bind(id).first()).toEqual({
+      status: 'COMPLETED',
+    });
+  expect(
+    (
+      await listNext('&from=2032-01-29&to=2032-01-29&q=' + s.policyId.replaceAll('-', ''))
+    ).items.map((i) => i.id),
+  ).toEqual([s.renewalId]);
+  expect((await listNext('&to=2031-12-31')).items.some((i) => i.id === s.renewalId)).toBe(false);
+});
+it('rejects follow-ups on or after the next Istanbul expiry without closing the current case', async () => {
+  const s = await firstLoss();
+  const before = await counts();
+  for (const due of ['2029-02-27T21:00:00.000Z', '2029-03-01T06:00:00.000Z']) {
+    const result = await loseAgain(s.next, 2029, due);
+    expect(result.status).toBe(400);
+    expect(await result.json()).toMatchObject({ error: { code: 'NEXT_CYCLE_DATE_INVALID' } });
+    expect(await counts()).toEqual(before);
+  }
+  await data(await loseAgain(s.next, 2029, '2029-02-27T20:59:59.000Z'));
+});
+
+it('restores the correct period after a correction and protects its remaining pre-expiry window', async () => {
+  const s = await firstLoss();
+  const base = '/api/sales-cases/' + s.next.caseId;
+  const call = (path: string, payload: unknown) =>
+    post(base + path, payload, crypto.randomUUID(), 'cycle-staff');
+  const late = '2028-02-28T21:00:00.000Z';
+  const rejected = await call('/followup', {
+    expectedCaseVersion: 1,
+    expectedTaskId: s.next.taskId,
+    expectedTaskVersion: 1,
+    dueAt: late,
+    reasonCode: 'CALL_AGAIN',
+    notes: null,
+  });
+  expect(rejected.status).toBe(400);
+  const closed = await data<SalesLossResult>(await loseAgain(s.next, 2029));
+  const child = closed.followup!;
+  const reopen = {
+    expectedCaseVersion: closed.caseVersion,
+    expectedResultRevisionId: closed.resultRevisionId,
+    expectedTaskId: closed.taskId,
+    expectedTaskVersion: closed.taskVersion,
+    expectedSuccessor: {
+      caseId: child.caseId,
+      caseVersion: 1,
+      taskId: child.taskId,
+      taskVersion: 1,
+    },
+    replacementDueAt: late,
+    reasonCode: 'WRONG_OUTCOME',
+    notes: 'Yanlış sonuç seçildi.',
+  };
+  expect((await call('/reopen', reopen)).status).toBe(400);
+  const due = '2028-02-14T06:00:00.000Z';
+  await data(await call('/reopen', { ...reopen, replacementDueAt: due }));
+  expect((await listNext()).items.filter((i) => i.id === s.renewalId)).toMatchObject([
+    { nextFollowup: { caseId: s.next.caseId, dueAt: due } },
+  ]);
+});
+it('paginates equal reminders by renewal id and does not accept a cursor with different filters', async () => {
+  const day = '2033-01-30';
+  const q = '&from=' + day + '&to=' + day;
+  const ids = [];
+  for (let i = 0; i < 21; i++) {
+    const s = await firstLoss();
+    await data(await loseAgain(s.next, 2033, '2033-01-29T21:00:00.000Z'));
+    ids.push(s.renewalId);
+  }
+  const first = await listNext(q);
+  expect(first.items).toHaveLength(20);
+  expect(first.nextCursor).toBeTruthy();
+  const cursor = '&cursor=' + encodeURIComponent(first.nextCursor!);
+  const second = await listNext(q + cursor);
+  expect([...first.items, ...second.items].map((i) => i.id)).toEqual(ids.sort());
+  expect(second.nextCursor).toBeNull();
+  const range = '&from=2033-02-28&to=2033-02-28';
+  const shared = await portfolio(range);
+  expect(shared.items).toHaveLength(20);
+  const nextPage = '&cursor=' + encodeURIComponent(shared.nextCursor!);
+  const rest = await portfolio(range + nextPage);
+  expect([...shared.items, ...rest.items].map((i) => i.id)).toEqual(ids.sort());
+  expect(
+    (await f.request('/api/renewals?view=NEXT' + range + nextPage, 'GET', cookies['cycle-owner']))
+      .status,
+  ).toBe(400);
+  expect(
+    (
+      await f.request(
+        '/api/renewals?view=PORTFOLIO' + range + nextPage,
+        'GET',
+        cookies['cycle-staff'],
+      )
+    ).status,
+  ).toBe(400);
+  expect(
+    (await f.request('/api/renewals?view=NEXT' + cursor, 'GET', cookies['cycle-staff'])).status,
+  ).toBe(400);
+});
+it('checks the original risk in later periods and suppresses only the covered vehicle across both queues', async () => {
+  const a = await firstLoss(),
+    b = await firstLoss();
+  const attach = async (policyId: string, vehicleId: string, plate: string) => {
+    const details = JSON.stringify({ plate });
+    await f.db
+      .prepare(
+        "INSERT OR IGNORE INTO customer_vehicles(id,agency_id,customer_id,details_json,normalized_plate) VALUES(?,'agency-auth-test','cycle-c',?,?)",
+      )
+      .bind(vehicleId, details, plate)
+      .run();
+    await f.db
+      .prepare(
+        "INSERT INTO policy_vehicle_snapshots(policy_id,agency_id,customer_id,vehicle_id,vehicle_version,details_json) VALUES(?,'agency-auth-test','cycle-c',?,1,?)",
+      )
+      .bind(policyId, vehicleId, details)
+      .run();
+  };
+  await attach(a.policyId, 'vehicle-a', '34CAA111');
+  await attach(b.policyId, 'vehicle-b', '34CBB222');
+  const active = (await data<SalesLossResult>(await loseAgain(a.next, 2029))).followup!;
+  const other = (await data<SalesLossResult>(await loseAgain(b.next, 2029))).followup!;
+  const queue = async () => {
+    const res = await f.request(
+      '/api/tasks/today?unified=true&limit=50',
+      'GET',
+      cookies['cycle-staff'],
+    );
+    expect(res.status).toBe(200);
+    return res.text();
+  };
+  expect(await queue()).toContain(active.taskId);
+  const upcoming = async () =>
+    (
+      await data<{ summary: { upcoming: number } }>(
+        await f.request('/api/tasks/statistics?view=team', 'GET', cookies['cycle-owner']),
+      )
+    ).summary.upcoming;
+  const pending = await upcoming();
+  const replacement = crypto.randomUUID();
+  await f.db
+    .prepare(
+      "INSERT INTO policies(id,agency_id,customer_id,insurer_id,product_id,branch_id,payment_method_id,assignee_membership_id,policy_number,normalized_policy_number,start_date,end_date,gross_premium_minor,currency) VALUES(?,'agency-auth-test','cycle-c','cycle-i','cycle-p','cycle-b','cycle-pay','membership-cycle-owner',?,?,'2029-02-28','2030-02-28',12345,'TRY')",
+    )
+    .bind(replacement, replacement, replacement)
+    .run();
+  // A matching customer, period and branch without a vehicle cannot retire either follow-up.
+  const unresolved = (await listNext()).items.map((i) => i.nextFollowup.caseId);
+  expect(unresolved).toEqual(expect.arrayContaining([active.caseId, other.caseId]));
+  expect(await upcoming()).toBe(pending);
+  await f.db
+    .prepare(
+      "UPDATE insurance_branches SET supports_vehicle_details=1,version=version+1 WHERE id='cycle-b' AND supports_vehicle_details=0",
+    )
+    .run();
+  const owner = cookies['cycle-owner']!;
+  const repair = await f.request(
+    '/api/policies/' + replacement + '/vehicle',
+    'PUT',
+    owner,
+    { expectedVersion: 1, vehicleId: 'vehicle-a', vehicleVersion: 1 },
+    await f.csrf(owner),
+    { 'idempotency-key': crypto.randomUUID() },
+  );
+  expect(repair.status).toBe(200);
+  const cases = (await listNext()).items.map((i) => i.nextFollowup.caseId);
+  expect(cases).not.toContain(active.caseId);
+  expect(cases).toContain(other.caseId);
+  const shared = (await portfolio('&from=2029-02-28&to=2029-02-28')).items.map(
+    (i) => i.opportunity.caseId,
+  );
+  expect(shared).not.toContain(active.caseId);
+  expect(shared).toContain(other.caseId);
+  const tasks = await queue();
+  expect(tasks).not.toContain(active.taskId);
+  expect(tasks).toContain(other.taskId);
+  expect(await upcoming()).toBe(pending - 1);
+  const before = await counts();
+  const duplicate = await loseAgain(active, 2030);
+  expect(duplicate.status).toBe(409);
+  expect(await duplicate.json()).toMatchObject({ error: { code: 'NEXT_CYCLE_ALREADY_COVERED' } });
+  expect(await counts()).toEqual(before);
 });
 
 it('does not open a duplicate successor when the same vehicle already has next-period coverage', async () => {

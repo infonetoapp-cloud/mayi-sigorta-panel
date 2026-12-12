@@ -192,6 +192,80 @@ it('allows every vehicle field to be omitted and multiple unknown plates without
       .first(),
   ).toEqual({ n: 2 });
 });
+it('reviews only scoped vehicle policies, with period-specific reasons and a stable cursor across repairs', async () => {
+  const customerId = await customer('review-customer');
+  const first = await policy(customerId, 'REVIEW-A'),
+    second = await policy(customerId, 'REVIEW-B');
+  const other = await customer('review-other', 'membership-vehicle-owner');
+  await policy(other, 'REVIEW-PRIVATE');
+  const v = await createVehicle(customerId);
+  const list = async (cookie = member, extra = '') => {
+    const response = await f.request(
+      '/api/policies?vehicleReview=required&includeLabels=true&search=REVIEW&searchMode=prefix&sort=end_date_asc' +
+        extra,
+      'GET',
+      cookie,
+    );
+    expect(response.status).toBe(200);
+    const { data } = (await response.json()) as {
+      data: {
+        items: { id: string; labels: { vehicleIssue: string } }[];
+        nextCursor: string | null;
+      };
+    };
+    expect(JSON.stringify(data)).not.toMatch(/vehicleId|engineNumber|registrationSerial|W-000123/);
+    return data;
+  };
+  expect((await list(foreign)).items).toEqual([]);
+  expect((await list(owner)).items).toHaveLength(3);
+  const page = await list(member, '&pageSize=1');
+  expect(page.items[0]?.labels.vehicleIssue).toBe('MISSING');
+  expect(page.nextCursor).toBeTruthy();
+  const selected = page.items[0]!.id,
+    sibling = selected === first ? second : first;
+  const set = { expectedVersion: 1, vehicleId: v.id, vehicleVersion: 1 };
+  const path = 'policies/' + selected + '/vehicle';
+  expect((await write(path, set, member)).status).toBe(200);
+  expect((await write(path, { ...set, vehicleId: null, vehicleVersion: null }, owner)).status).toBe(
+    409,
+  );
+  expect(
+    (await list(member, '&cursor=' + encodeURIComponent(page.nextCursor!))).items.map((i) => i.id),
+  ).toEqual([sibling]);
+  expect((await list()).items.map((i) => i.id)).toEqual([sibling]);
+  expect(
+    (
+      await write('customers/' + customerId + '/vehicles/' + v.id, {
+        expectedVersion: 2,
+        expectedVehicleVersion: 1,
+        details: { ...details, plate: '06 YY 220' },
+        status: 'ACTIVE',
+      })
+    ).status,
+  ).toBe(200);
+  expect((await list()).items.find((i) => i.id === selected)?.labels.vehicleIssue).toBe('CHANGED');
+  expect(await readPolicy(selected)).toMatchObject({
+    vehicleIssue: 'CHANGED',
+    vehicle: { details: { plate: details.plate } },
+  });
+  expect(
+    (await write(path, { ...set, expectedVersion: 2, vehicleVersion: 2 }, member)).status,
+  ).toBe(200);
+  expect((await list()).items.map((i) => i.id)).toEqual([sibling]);
+  expect((await readPolicy(selected)).vehicle?.details.plate).toBe('06 YY 220');
+  expect(
+    (
+      await write('customers/' + customerId + '/vehicles/' + v.id, {
+        expectedVersion: 3,
+        expectedVehicleVersion: 2,
+        details,
+        status: 'INACTIVE',
+      })
+    ).status,
+  ).toBe(200);
+  expect((await list()).items.find((i) => i.id === selected)?.labels.vehicleIssue).toBe('INACTIVE');
+  expect((await readPolicy(sibling)).vehicleIssue).toBe('MISSING');
+});
 it('copies only the selected customer vehicle and freezes old policy details across later vehicle edits', async () => {
   const id = await customer('vehicle-history'),
     other = await customer('vehicle-history-other');

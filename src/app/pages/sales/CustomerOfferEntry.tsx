@@ -6,6 +6,8 @@ import { Button } from '../../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
 import { CustomerNumberGuard } from '../customers/CustomerNumberGuard';
 import { readCustomerResource, useCustomerResource } from '../customers/customer-resource';
+import { registrationInsurer } from '../customers/customer-creation';
+import { FollowupTimeChoices } from '../today-work/FollowupTimeChoices';
 import { canonicalOccurrence } from '../today-work/interaction-model';
 import { OfferAmountForm } from './OfferAmountForm';
 import { SalesWriteError, verifySalesCommand, type SalesAttempt } from './sales-write';
@@ -21,7 +23,9 @@ export function CustomerOfferEntry({
   const heading = useRef<HTMLHeadingElement>(null);
   const customerUrl = '/customers/' + encodeURIComponent(customer.id);
   const branches = useCustomerResource<InsuranceBranchDto[]>('/api/catalogs/branches');
-  const [branchId, setBranchId] = useState('');
+  const [branchChoice, setBranchChoice] = useState('');
+  const choices = branches.data?.filter((branch) => branch.status === 'ACTIVE') ?? [];
+  const branchId = branchChoice || (choices.length === 1 ? choices[0]!.id : '');
   const [due, setDue] = useState('');
   const [similar, setSimilar] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
@@ -83,18 +87,17 @@ export function CustomerOfferEntry({
   }
 
   return (
-    <Card>
+    <Card className="customer-quick-offer">
       <CustomerNumberGuard
         label="Teklif"
         protectSearch
-        dirty={risk.dirty || (!savedId && !!(branchId || due))}
+        dirty={risk.dirty || (!savedId && !!(branchChoice || due))}
         unresolved={risk.unresolved}
       />
       <CardHeader>
         <CardTitle ref={heading} tabIndex={-1}>
           Yeni teklif
         </CardTitle>
-        <p>{customer.displayName}</p>
       </CardHeader>
       <CardContent>
         {branches.loading && <p role="status">Branşlar yükleniyor…</p>}
@@ -111,47 +114,46 @@ export function CustomerOfferEntry({
         )}
         <OfferAmountForm
           customerId={customer.id}
+          registrationCompany={registrationInsurer(route.state, customer.id, 'offer')}
           enabled={!savedId}
           canOperate={() => true}
           resolveCase={resolveCase}
           onRisk={setRisk}
           onSaved={setSavedId}
+          branchField={
+            <div className="customer-offer-branch">
+              <label htmlFor={id + '-branch'}>Branş</label>
+              <select
+                id={id + '-branch'}
+                value={branchId}
+                required
+                disabled={!!workId}
+                onChange={(event) => {
+                  setBranchChoice(event.target.value);
+                  setSimilar(false);
+                  setConfirmed(false);
+                }}
+              >
+                {choices.length !== 1 && <option value="">Branş seçin</option>}
+                {choices.map((branch) => (
+                  <option key={branch.id} value={branch.id}>
+                    {branch.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          }
           setup={
-            <div className="customer-form-grid">
-              <div>
-                <label htmlFor={id + '-branch'}>Branş</label>
-                <select
-                  id={id + '-branch'}
-                  value={branchId}
-                  required
-                  disabled={!!workId}
-                  onChange={(event) => {
-                    setBranchId(event.target.value);
-                    setSimilar(false);
-                    setConfirmed(false);
-                  }}
-                >
-                  <option value="">Branş seçin</option>
-                  {branches.data
-                    ?.filter((branch) => branch.status === 'ACTIVE')
-                    .map((branch) => (
-                      <option key={branch.id} value={branch.id}>
-                        {branch.name}
-                      </option>
-                    ))}
-                </select>
-              </div>
-              <div>
-                <label htmlFor={id + '-due'}>Takip zamanı (İstanbul)</label>
-                <input
-                  id={id + '-due'}
-                  type="datetime-local"
-                  value={due}
-                  required
-                  disabled={!!workId}
-                  onChange={(event) => setDue(event.target.value)}
-                />
-              </div>
+            <div className="customer-offer-setup">
+              <FollowupTimeChoices
+                id={id + '-due'}
+                label="Ne zaman arayacaksınız?"
+                fieldLabel="Takip zamanı (İstanbul)"
+                value={due}
+                required
+                disabled={!!workId}
+                onChange={setDue}
+              />
               {similar && (
                 <label className="company-primary-choice customer-form-wide">
                   <input

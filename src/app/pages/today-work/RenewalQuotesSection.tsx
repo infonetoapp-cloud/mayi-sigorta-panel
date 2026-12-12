@@ -336,7 +336,7 @@ function QuoteWorkspace(props: Props) {
                 eligible,
                 comparison: eligible
                   ? `Güncel yenileme v${version}${target ? `, teklif v${target.version}` : ''} okundu. Taslak korunur; alanları karşılaştırıp yeniden onaylayın.`
-                  : 'Hedef veya yetkili görev artık uygun değil. Başka teklife geçilmez; yeni yazım kapalıdır.',
+                  : 'Teklif veya işlem yetkiniz değişti. Taslağınız başka bir teklife aktarılmadı. Güncel teklifi kontrol edin.',
               }
             : null,
         );
@@ -475,7 +475,7 @@ function QuoteWorkspace(props: Props) {
     } catch {
       if (e === epoch.current && !c.signal.aborted)
         setError(
-          'Teklif yazımının sonucu belirsiz. Prim, son geçerlilik, URL/body/anahtar donduruldu; yalnız aynı isteği yeniden deneyin. Ayrılmak işlemi iptal etmez.',
+          'Teklifin kaydedildiğini doğrulayamadık. Bilgileriniz duruyor. Yeni teklif açmadan aynı işlemi tekrar deneyin. Bu sayfadan çıkmak işlemi iptal etmez.',
         );
     } finally {
       controllers.current.delete(c);
@@ -698,7 +698,7 @@ function QuoteWorkspace(props: Props) {
       )}
       {saved && (
         <Button disabled={busy} onClick={() => void load(saved)}>
-          Yalnız teklif geçmişini yeniden oku
+          Teklif geçmişini kontrol et
         </Button>
       )}
       {form && (
@@ -707,9 +707,8 @@ function QuoteWorkspace(props: Props) {
             <p>
               Taslak yalnız bellektedir.{' '}
               {form.kind === 'create'
-                ? `İlk yenileme v${form.openingRenewalVersion}; gönderim kayıt sürümü ${form.renewalVersion}`
-                : `Aynı teklif düzenleniyor; ilk kayıt sürümü ${form.openingQuoteVersion}, güncel kayıt sürümü ${form.quoteVersion}; yeni teklif sürümü ${form.nextNumber}`}
-              . Kayıtlı sürümler düzenlenmez.
+                ? 'Bu yenilemeye yeni bir teklif eklenecek.'
+                : `Teklifin ${form.nextNumber}. sürümü kaydedilecek. Önceki fiyatlar geçmişte kalacak.`}
               {form.kind === 'version' &&
                 ' Şirket/ürün kimliği sabittir; farklı alternatif için ayrı yeni teklif oluşturun.'}
             </p>

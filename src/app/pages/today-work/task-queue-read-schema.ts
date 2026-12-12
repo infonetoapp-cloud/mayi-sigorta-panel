@@ -53,6 +53,7 @@ const row = z.union([
     policyNumber: nullableText,
     policyEndDate: nullableText,
     policyBranchName: nullableText.optional(),
+    policyVehicleLabel: id.optional(),
     policyInsurerName: nullableText.optional(),
     policyInsurerCustomerNumber: nullableText.optional(),
     renewalAssigneeMembershipId: id.nullable(),

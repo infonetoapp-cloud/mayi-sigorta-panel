@@ -470,9 +470,6 @@
   max-inline-size: 100%;
   white-space: normal;
 }
-.renewal-interactions .interaction-history [data-size='icon'] {
-  inline-size: var(--target-touch);
-}
 .renewal-interactions .interaction-history {
   margin-block-start: var(--space-4);
   padding-block-start: var(--space-2);
@@ -1355,6 +1352,31 @@
 }
 .record-editor-view .today-outcome-form [data-slot='button'] {
   justify-self: start;
+}
+.renewal-conflict {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+  scroll-margin-block: 6rem;
+}
+.renewal-conflict p {
+  margin: 0;
+}
+.renewal-conflict [role='alert'] {
+  background: var(--warning-surface);
+  color: var(--warning-text);
+  border-left-color: var(--warning-text);
+}
+.renewal-conflict a {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  min-block-size: var(--target-touch);
+  text-decoration: underline;
 }
 .record-editor-view .today-outcome-form [type='submit'] {
   justify-self: end;

@@ -1,3 +1,4 @@
+import { vehicleLabelSql } from './vehicle-label';
 import { evaluateAuthorization, type RenewalReadAuthorization } from '../auth/authorization';
 import { z } from 'zod';
 import type { AuthenticatedUserContext } from '../auth/identity';
@@ -1269,7 +1270,8 @@ export async function listCustomerRenewals(
   }
   const result = await db
     .prepare(
-      `SELECT r.id,r.state,r.version,p.policy_number AS policyNumber,p.end_date AS policyEndDate
+      `SELECT r.id,r.state,r.version,p.policy_number AS policyNumber,p.end_date AS policyEndDate,
+      b.name AS branchName,${vehicleLabelSql} AS vehicleLabel
     FROM renewal_opportunities r
     JOIN policies p ON p.agency_id=r.agency_id AND p.id=r.expiring_policy_id
     JOIN customers c ON c.agency_id=p.agency_id AND c.id=p.customer_id
@@ -1285,6 +1287,8 @@ export async function listCustomerRenewals(
       version: number;
       policyNumber: string;
       policyEndDate: string;
+      branchName: string;
+      vehicleLabel: string | null;
     }>();
   if (!result.success) throw new RenewalCommandError('QUERY_FAILED', 500);
   const items = result.results.slice(0, limit);

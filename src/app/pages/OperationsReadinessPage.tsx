@@ -66,7 +66,7 @@ const istanbulDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanb
 function writeBudgetCheck(budget: NonNullable<Status['writeBudget']>) {
   if (budget.status === 'UNKNOWN')
     return {
-      title: 'Arka plan yazma bütçesi',
+      title: 'Otomatik işlem sınırı',
       icon: Gauge,
       tone: 'waiting' as const,
       label: 'Doğrulanamadı',
@@ -74,21 +74,22 @@ function writeBudgetCheck(budget: NonNullable<Status['writeBudget']>) {
     };
   const resets = clock.format(new Date(budget.resetsAt));
   return {
-    title: 'Arka plan yazma bütçesi',
+    title: 'Otomatik işlem sınırı',
     icon: Gauge,
     tone: budget.status === 'OK' ? ('success' as const) : ('info' as const),
     label: { OK: 'Yeterli', LOW: 'Azalıyor', EXHAUSTED: 'Bugünlük doldu' }[budget.status],
     detail: (
       <>
         <span className="block">
-          Bugün {count.format(budget.used)} / {count.format(budget.cap)} yazım kullanıldı (yenileme{' '}
-          {count.format(budget.renewalGeneration)}, içe aktarma {count.format(budget.import)}).
+          Bugün {count.format(budget.used)} / {count.format(budget.cap)} kayıt işlemi kullanıldı
+          (yenileme {count.format(budget.renewalGeneration)}, içe aktarma{' '}
+          {count.format(budget.import)}).
         </span>
         <span className="block">
           {budget.status === 'EXHAUSTED'
             ? `Kalan yenileme ve içe aktarma işleri ${resets}'te devam eder.`
-            : `Bütçe her gün ${resets}'te yenilenir.`}{' '}
-          Çalışanların işlemleri bu bütçeden etkilenmez.
+            : `Sınır her gün ${resets}'te yenilenir.`}{' '}
+          Bu sınır çalışanların işlemlerini etkilemez.
         </span>
       </>
     ),
@@ -207,9 +208,9 @@ function ReadinessReport({ data }: { data: Status }) {
         data.renewals === 'PENDING'
           ? 'Devamı bekliyor'
           : renewalVerified
-            ? 'Bekleyen yok'
+            ? 'Bugün tamamlandı'
             : data.renewalLastCompletedDate
-              ? 'Bugünkü kayıt yok'
+              ? 'Bugün henüz doğrulanmadı'
               : 'Doğrulanamadı',
       detail: data.renewalLastCompletedDate ? (
         <>
@@ -260,6 +261,14 @@ function ReadinessReport({ data }: { data: Status }) {
           <time dateTime={data.checkedAt}>{dateTime.format(new Date(data.checkedAt))}</time>
         </span>
       </div>
+      {needsAttention && (
+        <p className="ops-message">
+          Yeniden kontrol edin. Uyarı sürerse aşağıdaki durumu ve son kontrol saatini teknik desteğe
+          iletin.
+          {!renewalVerified &&
+            ' Bugünkü tarama doğrulanana kadar yaklaşan vadeleri Poliçeler bölümünden de kontrol edin.'}
+        </p>
+      )}
       <ul className="ops-checks" aria-label="İşletim kontrolleri">
         {checks.map(({ title, icon: Icon, tone, label, detail }) => (
           <li key={title} className="ops-check">
@@ -275,6 +284,12 @@ function ReadinessReport({ data }: { data: Status }) {
         <summary>
           Belge ayarları <ChevronDown size={16} aria-hidden="true" />
         </summary>
+        {!data.documentAccessEnabled && (
+          <p>
+            Dosya yükleme ve indirme şu anda kapalı. Personel izinlerini değiştirmek bu özelliği
+            açmaz. Otomatik yedekleme ve denetimler ayrı çalışır.
+          </p>
+        )}
         <dl>
           {[
             ['Çalışan belge erişimi', data.documentAccessEnabled],
@@ -319,7 +334,7 @@ export default function OperationsReadinessPage() {
     <div className="ops-page" aria-busy={checking}>
       <BackLink to="/agency-settings">Acente Ayarları’na dön</BackLink>
       <PageHeader
-        title="İşletim Durumu"
+        title="Sistem Durumu"
         action={
           <Button variant="outline" disabled={checking} onClick={() => setRevision(revision + 1)}>
             <RefreshCw aria-hidden="true" /> Yeniden kontrol et

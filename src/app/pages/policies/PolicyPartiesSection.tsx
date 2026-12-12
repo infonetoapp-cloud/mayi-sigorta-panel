@@ -1,3 +1,4 @@
+import { usePolicyAccess } from './use-policy-access';
 import { useEffect, useRef, useState } from 'react';
 import type {
   ApiResponse,
@@ -62,6 +63,7 @@ export function PolicyPartiesSection({
   const current = snapshot?.policy ?? policy,
     parties = snapshot?.parties ?? initial.data;
   const archived = policy.archivedAt != null || current.archivedAt != null;
+  const { update } = usePolicyAccess(current);
   const hidden = blocked || !!initial.error;
   const locked =
     busy ||
@@ -70,6 +72,7 @@ export function PolicyPartiesSection({
     needsRead ||
     needsComparison ||
     archived ||
+    !update ||
     !parties ||
     !!initial.error;
   const target =
@@ -295,7 +298,7 @@ export function PolicyPartiesSection({
         )}
         {needsRead && (
           <Button disabled={busy} variant="outline" onClick={() => void refresh()}>
-            Kaydedilen tarafları yeniden oku
+            Kayıtlı tarafları kontrol et
           </Button>
         )}
         {needsComparison && !needsRead && !blocked && (
@@ -305,7 +308,7 @@ export function PolicyPartiesSection({
         )}
         {!hidden && (
           <>
-            {!archived && !mode && (
+            {update && !archived && !mode && (
               <Button disabled={locked} onClick={() => open({ kind: 'create' })}>
                 Sigortalı veya lehtar ekle
               </Button>
@@ -413,7 +416,7 @@ export function PolicyPartiesSection({
                       {p.role === 'INSURED' ? 'Sigortalı' : 'Lehtar'} ·{' '}
                       {p.status === 'ACTIVE' ? 'Aktif' : 'Pasif'}
                     </p>
-                    {p.status === 'ACTIVE' && !archived && (
+                    {update && p.status === 'ACTIVE' && !archived && (
                       <Button
                         size="sm"
                         variant="outline"

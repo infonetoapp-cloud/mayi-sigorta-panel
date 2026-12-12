@@ -1,4 +1,6 @@
 import { Link, useLocation } from 'react-router';
+import { useListReturn } from '../../components/layout/use-list-return';
+import { customerHistoryLinkState } from './customer-history-navigation';
 import type { CustomerCoverageSummary } from '../../../shared/customer-coverage';
 import { useCustomerResource } from './customer-resource';
 import { customerCoverageSchema } from './customer-read-schemas';
@@ -63,15 +65,22 @@ export function CustomerCoverage({
   state,
   showAllLink,
   countsOnly = false,
+  positionReady = true,
 }: {
   state: ReturnType<typeof useCustomerCoverage>;
   showAllLink: boolean;
   countsOnly?: boolean;
+  positionReady?: boolean;
 }) {
   const route = useLocation();
   const summary = state.data;
+  const { tableRegion, listUrl, listPositionKey, rememberPosition } = useListReturn(
+    !!summary && showAllLink && positionReady,
+    route.pathname + route.search + '#coverage',
+  );
   return (
     <section
+      ref={tableRegion}
       className={countsOnly ? 'coverage-summary customer-coverage-counts' : 'coverage-summary'}
       aria-label="Sigorta özeti"
     >
@@ -122,7 +131,9 @@ export function CustomerCoverage({
                       <Link
                         className="customer-name"
                         to={`/policies/${encodeURIComponent(policy.policyId)}`}
-                        state={route.state}
+                        state={customerHistoryLinkState(route.state, listUrl, listPositionKey)}
+                        data-list-return-target={'coverage:' + policy.policyId}
+                        onClick={rememberPosition}
                       >
                         <strong>{policy.productName}</strong>
                         <span>

@@ -20,6 +20,7 @@ import {
 } from '../../../shared/customer-history';
 import type { TodayTaskDto } from '../../../shared/types';
 import { useListReturn } from '../../components/layout/use-list-return';
+import { customerHistoryLinkState } from './customer-history-navigation';
 import { Button } from '../../components/ui/button';
 import { RecordStatus, type RecordTone } from '../../components/ui/record-status';
 import { formatMoneyMinor } from '../../lib/monetary';
@@ -135,13 +136,7 @@ export function CustomerHistory({
       focusRequest.current = null;
     }
   }, [data, editor, tableRegion]);
-  const returnState = {
-    customerHistoryUrl: listUrl,
-    listPositionKey,
-    customerProfileListPositionKey:
-      location.state?.customerProfileListPositionKey ?? location.state?.listPositionKey,
-    workReturn: location.state?.workReturn,
-  };
+  const returnState = customerHistoryLinkState(location.state, listUrl, listPositionKey);
   function page(after: string | null) {
     const next = new URLSearchParams(params);
     if (after) next.set('historyAfter', after);

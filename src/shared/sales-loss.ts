@@ -1,6 +1,20 @@
 import { z } from 'zod';
 import { utcDate } from './sales';
-import { validBirthDate } from './customer-profile';
+import { istanbulToday, validBirthDate } from './customer-profile';
+
+// Validate new scheduling decisions only. Historical receipts must remain readable.
+export function beforeCycleDate(dueAt: string, cycleDate: string | null) {
+  return !cycleDate || istanbulToday(new Date(dueAt)) < cycleDate;
+}
+
+// A missed deadline must not prevent the agent from contacting an overdue customer.
+export function remainingCycleDeadline(
+  cycleDate: string | null,
+  predecessorCaseId?: string | null,
+  now = new Date(),
+) {
+  return predecessorCaseId && cycleDate && cycleDate > istanbulToday(now) ? cycleDate : null;
+}
 const id = z.string().min(1).max(128),
   version = z.number().int().positive().safe();
 export const salesNextCycleSchema = z.discriminatedUnion('mode', [

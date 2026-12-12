@@ -252,7 +252,7 @@ it('retries only GET after assignment commits but authorized readback fails', as
       name: 'Atamayı kaydet',
     }),
   );
-  fireEvent.click(await screen.findByRole('button', { name: 'Kaydedilen poliçeyi yeniden oku' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Kaydı kontrol et' }));
   await screen.findByText('Poliçe sorumlusu güncellendi.');
   expect(fetcher.mock.calls.filter(([, i]) => i?.method)).toHaveLength(1);
 });

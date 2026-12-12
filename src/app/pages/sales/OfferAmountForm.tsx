@@ -47,8 +47,10 @@ export function OfferAmountForm({
   onSaved,
   onContinue,
   setup,
+  branchField,
   customerId,
   companyRow = false,
+  registrationCompany,
   defaultCompany = true,
 }: {
   enabled: boolean;
@@ -58,8 +60,10 @@ export function OfferAmountForm({
   onSaved: (caseId: string) => void;
   onContinue?: () => void;
   setup?: ReactNode;
+  branchField?: ReactNode;
   customerId?: string;
   companyRow?: boolean;
+  registrationCompany?: string;
   defaultCompany?: boolean;
 }) {
   const id = useId();
@@ -76,9 +80,11 @@ export function OfferAmountForm({
     priceInsurersSchema,
   );
   const active = insurers.data?.filter((insurer) => insurer.status === 'ACTIVE') ?? [];
-  const preferred = defaultCompany
-    ? (findAnadoluInsurer(active) ?? active.find((insurer) => insurer.isDefault))
-    : undefined;
+  const preferred = registrationCompany
+    ? active.find((insurer) => insurer.id === registrationCompany)
+    : defaultCompany
+      ? (findAnadoluInsurer(active) ?? active.find((insurer) => insurer.isDefault))
+      : undefined;
   const selected = active.find((insurer) => insurer.id === (choice || preferred?.id));
   const dirty = amount !== '';
   const locked = busy || pending !== null;
@@ -191,7 +197,7 @@ export function OfferAmountForm({
   );
   return (
     <form className="renewal-offer-form renewal-record-card" onSubmit={submit} aria-labelledby={id}>
-      <h3 id={id} className={companyRow ? 'sr-only' : undefined}>
+      <h3 id={id} className={companyRow || setup ? 'sr-only' : undefined}>
         Teklif kaydı
       </h3>
       {enabled && customerId && <CustomerFormContext customerId={customerId} />}
@@ -228,9 +234,14 @@ export function OfferAmountForm({
       {insurers.data && !active.length && <p>Katalogda aktif sigorta şirketi bulunamadı.</p>}
       {(!saved || enabled) && (
         <fieldset disabled={locked || !enabled || !canOperate()}>
-          {setup}
+          {registrationCompany && insurers.data && !selected && (
+            <p role="status">
+              Müşteri kaydındaki şirket kullanılamıyor. Teklif için sigorta şirketi seçin.
+            </p>
+          )}
           <div className="renewal-offer-entry">
-            {!companyRow && preferred && selected ? (
+            {branchField}
+            {!companyRow && preferred && selected && (!branchField || active.length === 1) ? (
               <div className="renewal-offer-default-company">
                 <span>Sigorta şirketi</span>
                 <p className="renewal-offer-insurer">{selected.name}</p>
@@ -260,7 +271,8 @@ export function OfferAmountForm({
               {moneyEcho(amount) ? 'Kaydedilecek: ' + moneyEcho(amount) : ''}
             </small>
           </div>
-          {!companyRow && preferred && active.length > 1 && (
+          {setup}
+          {!branchField && !companyRow && preferred && active.length > 1 && (
             <details>
               <summary>Sigorta şirketini değiştir</summary>
               {companyField}
@@ -269,6 +281,7 @@ export function OfferAmountForm({
           <div className="renewal-offer-actions">
             {dirty && (
               <Button
+                type="button"
                 variant="outline"
                 onClick={() => {
                   setAmount('');

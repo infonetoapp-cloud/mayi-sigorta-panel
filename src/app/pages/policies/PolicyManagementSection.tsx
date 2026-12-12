@@ -23,7 +23,7 @@ function Notices({ action }: { action: Action }) {
       )}
       {action.needsRead && (
         <Button variant="outline" disabled={action.busy} onClick={action.refresh}>
-          Kaydedilen poliçeyi yeniden oku
+          Kaydı kontrol et
         </Button>
       )}
       {action.needsComparison && !action.needsRead && !action.blocked && (

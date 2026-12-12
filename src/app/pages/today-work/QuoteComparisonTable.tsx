@@ -2,6 +2,7 @@ import type { QuoteHistory, QuoteRecord } from './quote-model';
 import { quoteStatuses } from './quote-model';
 import { policyDate, policyMoney } from '../policies/policy-display';
 import { Button } from '../../components/ui/button';
+import { RecordDocuments } from '../../components/RecordDocuments';
 import { QuotePriceHistory } from './QuotePriceHistory';
 
 export function QuoteComparisonTable({
@@ -98,6 +99,14 @@ export function QuoteComparisonTable({
                       >
                         Fiyatı güncelle
                       </Button>
+                    )}
+                    {current && (
+                      <RecordDocuments
+                        ownerType="QUOTE"
+                        ownerId={quote.id}
+                        label={names[current.insurer_id] ?? 'Teklif ' + (index + 1)}
+                        readOnly={disabled || quote.status === 'ACCEPTED'}
+                      />
                     )}
                     <QuotePriceHistory
                       quote={quote}
