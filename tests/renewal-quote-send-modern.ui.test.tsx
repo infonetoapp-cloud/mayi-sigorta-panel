@@ -10,6 +10,11 @@ import { invalidateCsrfToken } from '../src/app/csrf';
 import { MemoryRouter } from 'react-router';
 import { openWorkspaceSections, openWorkspaceSection } from './support/workspace-disclosures';
 import TodayWorkPage from '../src/app/pages/today-work/TodayWorkPage';
+// Legacy editor contract. Current read-only navigation is covered in renewal-price-workspace.
+vi.mock(
+  '../src/app/pages/today-work/TodayRenewalOffers',
+  () => import('./support/legacy-quote-editor'),
+);
 import { installQuotePopBoundary } from '../src/app/pages/today-work/quote-navigation';
 import type { TodayTaskDto, TodayTasksResponseData } from '../src/shared/types';
 

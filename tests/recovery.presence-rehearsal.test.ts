@@ -5,9 +5,10 @@ import { expect, it } from 'vitest';
 import { restoreMigrationFiles } from '../scripts/recovery/local-restore-proof';
 import { rehearsePresence } from '../scripts/recovery/rehearse-presence';
 
-function fixture(deployed = false) {
+import { rehearseAgency } from '../scripts/recovery/rehearse-agency';
+function fixture(deployed = false, version: '0047' | '0048' = '0047') {
   const db = new DatabaseSync(':memory:');
-  const files = restoreMigrationFiles('0047');
+  const files = restoreMigrationFiles(version);
   if (deployed) {
     const i = files.indexOf('0042_renewal_internal_note.sql');
     files.splice(i, 2, files[i + 1]!, files[i]!);
@@ -45,6 +46,45 @@ it.each([true, false])(
     }
   },
 );
+it.each([true, false])(
+  'validates each agency expansion then rolls all three back (deployed order %s)',
+  async (deployed) => {
+    const db = fixture(deployed, '0048');
+    try {
+      db.exec(
+        "INSERT INTO agencies(id,status) VALUES('synthetic','PROVISIONING');INSERT INTO insurers(id,agency_id,code,name) VALUES('a','synthetic','ANADOLU','Anadolu Sigorta')",
+      );
+      const report = await rehearseAgency(db);
+      expect(report.priorTables).toBe(71);
+      expect(report.results.map((r) => r.version)).toEqual(['0049', '0050', '0051']);
+      expect(report.results.at(-1)?.added.insurers).toBeGreaterThan(0);
+      expect(db.prepare('SELECT count(*) n FROM insurers').get()?.n).toBe(1);
+      expect(db.prepare('SELECT count(*) n FROM d1_migrations').get()?.n).toBe(50);
+      expect(
+        db
+          .prepare(
+            "SELECT 1 FROM pragma_table_info('membership_permissions') WHERE name='finance_approved'",
+          )
+          .get(),
+      ).toBeUndefined();
+    } finally {
+      db.close();
+    }
+  },
+);
+it('rejects new rehearsal on an attached database or incomplete source history', async () => {
+  const db = fixture(false, '0048');
+  try {
+    db.exec("ATTACH DATABASE ':memory:' AS other");
+    await expect(rehearseAgency(db)).rejects.toThrow('DRILL_MEMORY_REQUIRED');
+    db.exec(
+      "DETACH DATABASE other;DELETE FROM d1_migrations WHERE name='0048_customer_presence.sql'",
+    );
+    await expect(rehearseAgency(db)).rejects.toThrow('DRILL_HISTORY_MISMATCH');
+  } finally {
+    db.close();
+  }
+});
 it('rejects a missing internal note migration even with a matching table shape', async () => {
   const db = fixture();
   try {

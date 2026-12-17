@@ -32,6 +32,7 @@ const record: FinanceDetail = {
   entries: [],
   revisions: [],
   canManage: true,
+  canCorrect: true,
   today: '2026-11-13',
 };
 const payment: FinanceEntry = {
@@ -82,20 +83,18 @@ function mount(kind: 'COLLECT' | 'REVERSE' | 'ADJUST' = 'COLLECT', onDone = vi.f
   return onDone;
 }
 function fill() {
+  fireEvent.change(screen.getByLabelText('Tahsilat yöntemi *'), { target: { value: 'BANK' } });
   fireEvent.change(screen.getByLabelText('Tutar (TRY) *'), { target: { value: '30.00' } });
   fireEvent.input(screen.getByLabelText('Tahsilat tarihi *'), { target: { value: '2026-11-12' } });
   fireEvent.click(screen.getByLabelText('Bu tutarı acentenin aldığını onaylıyorum'));
 }
-it('preserves the creation draft and only submits a matching second receivable after explicit confirmation', async () => {
+it('keeps a duplicate draft but never offers an override', async () => {
   const fetcher = vi.fn(async (_path: string, init?: RequestInit) => {
     if (init?.method === 'POST') {
-      const command = JSON.parse(String(init.body));
-      return command.allowDuplicate
-        ? reply({ receivableId: 'f1', version: 1, entryId: null })
-        : new Response(
-            JSON.stringify({ success: false, error: { code: 'FINANCE_DUPLICATE_RECEIVABLE' } }),
-            { status: 409 },
-          );
+      return new Response(
+        JSON.stringify({ success: false, error: { code: 'FINANCE_DUPLICATE_RECEIVABLE' } }),
+        { status: 409 },
+      );
     }
     return reply({
       ...record,
@@ -122,23 +121,18 @@ it('preserves the creation draft and only submits a matching second receivable a
       />
     </MemoryRouter>,
   );
-  const amount = screen.getByLabelText<HTMLInputElement>('Tutar (TRY) *');
+  const amount = screen.getByLabelText<HTMLInputElement>('Toplam borç (TRY) *');
   fireEvent.change(amount, { target: { value: '100' } });
-  fireEvent.input(screen.getByLabelText('Ödeme vadesi *'), {
+  fireEvent.input(screen.getByLabelText('Ödeme vadesi (isteğe bağlı)'), {
     target: { value: record.receivable.dueDate },
   });
-  fireEvent.click(screen.getByLabelText('Acentenin bu müşteriden alacağı olduğunu onaylıyorum'));
+  fireEvent.click(screen.getByLabelText('Borç tutarını onaylıyorum'));
   fireEvent.click(screen.getByRole('button', { name: 'Alacağı kaydet' }));
-  await screen.findByText(/aynı tutar, vade ve ödeme yöntemiyle bir alacak var/);
-  expect(fetcher).toHaveBeenCalledTimes(1);
-  fireEvent.click(screen.getByRole('button', { name: 'Alacağı düzenle' }));
+  await screen.findByText(/zaten bir borç kaydı var/);
   expect(amount.value).toBe('100');
-  fireEvent.click(screen.getByRole('button', { name: 'Alacağı kaydet' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Ayrı alacak olarak kaydet' }));
-  await waitFor(() => expect(done).toHaveBeenCalledOnce());
-  expect(JSON.parse(String(fetcher.mock.calls[2]?.[1]?.body))).toMatchObject({
-    allowDuplicate: true,
-  });
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(done).not.toHaveBeenCalled();
+  expect(screen.queryByText('Ayrı alacak olarak kaydet')).toBeNull();
 });
 it('requires actual agency receipt confirmation and verifies the immutable payment before showing success', async () => {
   const fetcher = vi.fn(async (_u: string, init?: RequestInit) =>
@@ -183,7 +177,7 @@ it('keeps the other worker’s due date when resubmitting a translated amount', 
   });
   vi.stubGlobal('fetch', fetcher);
   const done = mount('ADJUST');
-  fireEvent.change(screen.getByLabelText('Tutar (TRY) *'), { target: { value: '1.250,50' } });
+  fireEvent.change(screen.getByLabelText('Toplam borç (TRY) *'), { target: { value: '1.250,50' } });
   fireEvent.change(screen.getByLabelText('Düzeltme nedeni *'), { target: { value: 'DATA_ERROR' } });
   const confirm = screen.getByLabelText('Düzeltmeyi ve nedenini onaylıyorum');
   fireEvent.click(confirm);
@@ -211,6 +205,9 @@ it('fills the current balance and agency date without submitting a collection', 
   fireEvent.click(screen.getByRole('button', { name: /^Bugün$/ }));
   expect((screen.getByLabelText('Tutar (TRY) *') as HTMLInputElement).value).toBe('100,00');
   expect((screen.getByLabelText('Tahsilat tarihi *') as HTMLInputElement).value).toBe(record.today);
+  const select = screen.getByLabelText('Tahsilat yöntemi *');
+  expect(select).toHaveProperty('value', '');
+  fireEvent.change(select, { target: { value: 'BANK' } });
   expect(screen.getByText(/100,00 ₺ .*Havale/)).toBeTruthy();
   expect(fetcher).not.toHaveBeenCalled();
 });
@@ -352,7 +349,7 @@ it('uses server totals for the filtered collection and does not offer writes to 
     </MemoryRouter>,
   );
   await screen.findByRole('rowheader', { name: /Örnek Müşteri/ });
-  expect(screen.queryByRole('button', { name: 'Yeni acente alacağı' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Borç ekle' })).toBeNull();
   expect(screen.getByLabelText('Filtrelenmiş kayıtların toplamı').textContent).toContain('700,00');
 });
 
@@ -394,7 +391,7 @@ it('isolates malformed list and detail responses and retries the same filters an
   });
   vi.stubGlobal('fetch', fetcher);
   render(
-    <MemoryRouter initialEntries={['/finance?view=ALL&due=TODAY&q=Ornek&cursor=page-2']}>
+    <MemoryRouter initialEntries={['/finance?view=ALL&due=TODAY&cursor=page-2']}>
       <FinancePage />
       <HistoryBack />
     </MemoryRouter>,
@@ -408,22 +405,22 @@ it('isolates malformed list and detail responses and retries the same filters an
   expect(screen.queryByText('Başka alacak')).toBeNull();
   fireEvent.click(await screen.findByRole('button', { name: 'Önceki tahsilatlar' }));
   const retryHistory = await screen.findByRole('button', { name: 'Alacağı yeniden yükle' });
-  expect(screen.getByRole('button', { name: 'Muhasebe listesine dön' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Tahsilat listesine dön' })).toBeTruthy();
   fireEvent.click(retryHistory);
   await screen.findByText(/Tahsilat · 30,00 ₺/);
-  fireEvent.click(screen.getByRole('button', { name: 'Muhasebe listesine dön' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Tahsilat listesine dön' }));
   await waitFor(() =>
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Detayı aç' })),
   );
   expect(screen.getByRole('button', { name: 'İlk sayfa' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Detayı aç' }));
-  await screen.findByRole('button', { name: 'Muhasebe listesine dön' });
+  await screen.findByRole('button', { name: 'Tahsilat listesine dön' });
   fireEvent.click(screen.getByRole('button', { name: 'Tarayıcı geri' }));
   await waitFor(() =>
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Detayı aç' })),
   );
   const requests = fetcher.mock.calls.map(([path]) => path);
-  const listUrl = '/api/finance/receivables?view=ALL&due=TODAY&q=Ornek&cursor=page-2';
+  const listUrl = '/api/finance/receivables?view=ALL&due=TODAY&cursor=page-2';
   expect(requests.filter((path) => path.startsWith('/api/finance/receivables?'))).toEqual([
     listUrl,
     listUrl,
@@ -435,6 +432,23 @@ it('isolates malformed list and detail responses and retries the same filters an
   expect(fetcher.mock.calls.every(([, init]) => !init?.method)).toBe(true);
 });
 
+it('never opens quick pay when the customer link belongs to another person', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string) =>
+      path.includes('/receivables/f1')
+        ? reply(record)
+        : reply({ items: [], nextCursor: null, canManage: true, totals: [], today: record.today }),
+    ),
+  );
+  render(
+    <MemoryRouter initialEntries={['/finance?receivable=f1&collect=1&customerId=someone-else']}>
+      <FinancePage />
+    </MemoryRouter>,
+  );
+  await screen.findByText(/seçilen müşteri veya poliçeyle eşleşmiyor/);
+  expect(screen.queryByRole('button', { name: 'Tahsilatı kaydet' })).toBeNull();
+});
 it('shows one creation heading and keeps collection ahead of balance corrections', async () => {
   vi.stubGlobal(
     'fetch',
@@ -443,7 +457,7 @@ it('shows one creation heading and keeps collection ahead of balance corrections
       if (url.pathname === '/api/finance/receivables/f1') return reply(record);
       if (url.pathname === '/api/finance/receivables')
         return reply({
-          items: [record.receivable],
+          items: url.searchParams.has('policyId') ? [] : [record.receivable],
           nextCursor: null,
           canManage: true,
           totals: [],
@@ -455,12 +469,12 @@ it('shows one creation heading and keeps collection ahead of balance corrections
       throw Error(path);
     }),
   );
-  render(
-    <MemoryRouter initialEntries={['/finance?policyId=p1']}>
+  const creation = render(
+    <MemoryRouter initialEntries={['/finance?policyId=p1&view=OPEN']}>
       <FinancePage />
     </MemoryRouter>,
   );
-  fireEvent.click(await screen.findByRole('button', { name: 'Yeni acente alacağı' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Borç ekle' }));
   const form = await screen.findByRole('form', { name: 'Acente alacağı oluştur' });
   expect(
     screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
@@ -468,6 +482,12 @@ it('shows one creation heading and keeps collection ahead of balance corrections
   expect(form.contains(screen.getByRole('button', { name: 'Alacağı kaydet' }))).toBe(true);
   expect(form.contains(screen.getByRole('button', { name: 'Vazgeç' }))).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+  creation.unmount();
+  render(
+    <MemoryRouter initialEntries={['/finance']}>
+      <FinancePage />
+    </MemoryRouter>,
+  );
   const detail = await screen.findByRole<HTMLButtonElement>('button', { name: 'Detayı aç' });
   await waitFor(() => expect(detail.disabled).toBe(false));
   fireEvent.click(detail);

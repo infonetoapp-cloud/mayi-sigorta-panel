@@ -128,7 +128,7 @@ export function CustomerMatches({
 }: {
   result?: Result;
   reading: boolean;
-  review?: 'profile' | 'offer' | 'policy';
+  review?: 'profile' | 'policy' | 'tracking';
   confirm: () => void;
   retry: () => void;
   disabled: boolean;
@@ -210,8 +210,8 @@ export function CustomerMatches({
               : 'Mevcut müşterileri doğrulamadan devam edebilirsiniz.'}
           </span>
           <Button type="button" disabled={disabled} onClick={confirm}>
-            {review === 'offer'
-              ? 'Yeni müşteri oluştur ve teklife geç'
+            {review === 'tracking'
+              ? 'Yeni müşteri oluştur ve vade takibine geç'
               : review === 'policy'
                 ? 'Yeni müşteri oluştur ve poliçeye geç'
                 : 'Yeni müşteri olarak kaydet'}

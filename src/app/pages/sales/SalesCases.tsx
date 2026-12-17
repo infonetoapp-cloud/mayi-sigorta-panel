@@ -33,10 +33,10 @@ import { CustomerOfferEntry } from './CustomerOfferEntry';
 type Page = { items: SalesCaseDto[]; hasMore: boolean; nextCursor: string | null };
 type Task = { taskId: string; taskVersion: number; dueAt: string; assigneeMembershipId: string };
 const caseSections = [
-  ['prices', 'Fiyat geçmişi'],
   ['followup', 'Takip'],
   ['policy', 'Poliçelendirme'],
   ['operations', 'Diğer işlemler'],
+  ['prices', 'Fiyat geçmişi'],
 ] as const;
 type CaseSection = (typeof caseSections)[number][0];
 const caseStatuses = {
@@ -250,19 +250,30 @@ export function SalesCasesSection({
   customer,
   profileSummaryReady = true,
   startQuickOffer = false,
+  historyOnly = false,
 }: {
   customer: { id: string; displayName: string; archivedAt: string | null };
   profileSummaryReady?: boolean;
   startQuickOffer?: boolean;
+  historyOnly?: boolean;
 }) {
-  if (startQuickOffer && !customer.archivedAt) return <CustomerOfferEntry customer={customer} />;
-  return <SalesCasesList customer={customer} profileSummaryReady={profileSummaryReady} />;
+  if (!historyOnly && startQuickOffer && !customer.archivedAt)
+    return <CustomerOfferEntry customer={customer} />;
+  return (
+    <SalesCasesList
+      historyOnly={historyOnly}
+      customer={customer}
+      profileSummaryReady={profileSummaryReady}
+    />
+  );
 }
 
 function SalesCasesList({
   customer,
   profileSummaryReady,
+  historyOnly,
 }: {
+  historyOnly: boolean;
   customer: { id: string; displayName: string; archivedAt: string | null };
   profileSummaryReady: boolean;
 }) {
@@ -348,7 +359,7 @@ function SalesCasesList({
           unresolved={state.locked}
           label="Teklif çalışması"
         />
-        {!opened && <p>Teklif tutarlarını ve sonraki aramayı kaydedin.</p>}
+        {!historyOnly && !opened && <p>Teklif tutarlarını ve sonraki aramayı kaydedin.</p>}
         {saved && (
           <p role="status">
             Çalışma ve takip kaydedildi.{' '}
@@ -363,7 +374,7 @@ function SalesCasesList({
           </p>
         )}
         <WriteNotice state={state} />
-        {!opened && !customer.archivedAt && (
+        {!historyOnly && !opened && !customer.archivedAt && (
           <Button
             ref={newTrigger}
             onClick={() => {
@@ -549,8 +560,8 @@ function SalesCase({ id }: { id: string }) {
     [notes, setNotes] = useState(''),
     [message, setMessage] = useState(''),
     [validation, setValidation] = useState('');
-  const [section, setSection] = useState<CaseSection>(
-    route.state?.salesReturnSection === 'followup' ? 'followup' : 'prices',
+  const [requestedSection, setSection] = useState<CaseSection | undefined>(
+    route.state?.salesReturnSection === 'followup' ? 'followup' : undefined,
   );
   const followupEditorId = useId();
   const [priceRisk, setPriceRisk] = useState<PriceRisk>({ dirty: false, unresolved: false });
@@ -579,12 +590,18 @@ function SalesCase({ id }: { id: string }) {
   const deadline = record && remainingCycleDeadline(record.cycleDate, record.predecessorCaseId);
   const latestFollowup = deadline ? shiftDeadlineDay(deadline, -1) + 'T23:59' : undefined;
   const newBusinessOpen = record?.context === 'NEW_BUSINESS' && record.result === 'OPEN';
+  const tracking = !!(record?.isExternal || record?.predecessorCaseId);
+  const section = requestedSection ?? (tracking && newBusinessOpen ? 'followup' : 'prices');
   useEffect(() => {
     if (record && !newBusinessOpen && (section === 'followup' || section === 'policy')) {
       setSection('prices');
     }
   }, [record, newBusinessOpen, section]);
-  const recordName = record ? `${record.customerName} · ${record.branchName}` : '';
+  const recordName = record
+    ? [record.customerName, record.branchName, record.trackedPlate, record.trackingLabel]
+        .filter(Boolean)
+        .join(' · ')
+    : '';
   const period = record?.cycleDate ? ` · Dönem sonu ${cycleLabel(record.cycleDate)}` : '';
   const followupTrigger = useRef<HTMLButtonElement>(null);
   const followupHeading = useRef<HTMLHeadingElement>(null);
@@ -687,7 +704,9 @@ function SalesCase({ id }: { id: string }) {
         label={priceRisk.dirty || priceRisk.unresolved ? 'Teklif kaydı' : 'Takip planı'}
         returnTarget={renewalQueue ?? historyReturn ?? workReturn ?? listReturn}
       />
-      {renewalQueue ? (
+      {customerId && route.state?.trackingCustomer === customerId ? (
+        <BackLink to={'/customers/' + encodeURIComponent(customerId)}>Müşteriye dön</BackLink>
+      ) : renewalQueue ? (
         <BackLink to={renewalQueue.to} state={renewalQueue.state}>
           Yenilemelere dön
         </BackLink>
@@ -708,9 +727,26 @@ function SalesCase({ id }: { id: string }) {
       )}
       <PageHeader
         title={summary.data?.customerName ?? 'Teklif çalışması'}
-        description={record ? `Teklif çalışması · ${record.branchName}${period}` : undefined}
+        description={
+          record && tracking
+            ? [
+                'Vade takibi',
+                record.branchName,
+                record.trackedPlate,
+                record.trackingLabel,
+                record.cycleDate ? cycleLabel(record.cycleDate) : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')
+            : record
+              ? `Teklif çalışması · ${record.branchName}${period}`
+              : undefined
+        }
         status={record && <SalesCaseStatus result={record.result} />}
       />
+      {record && tracking && route.state?.trackingCustomer !== record.customerId && (
+        <Link to={'/customers/' + encodeURIComponent(record.customerId)}>Müşteri kartı</Link>
+      )}
       {summary.data && <CustomerActivity customerId={summary.data.customerId} />}
       {message && <p role="status">{message}</p>}
       {voidVerified && <p role="status">Çalışma geçersiz kılındı ve bağlı takip kapatıldı.</p>}
@@ -745,7 +781,7 @@ function SalesCase({ id }: { id: string }) {
                   aria-pressed={section === key}
                   onClick={() => setSection(key)}
                 >
-                  {label}
+                  {tracking && key === 'operations' ? 'Sonuçlandır' : label}
                 </Button>
               ),
             )}
@@ -758,7 +794,8 @@ function SalesCase({ id }: { id: string }) {
               caseVersion={summary.data.version}
               onRisk={onPriceRisk}
               guardNavigation={false}
-              quickEntry
+              historyOnly
+              active={section === 'prices'}
               onIssue={
                 newBusinessOpen && task.data
                   ? (revisionId) => {
@@ -824,6 +861,13 @@ function SalesCase({ id }: { id: string }) {
               summary.data.result === 'OPEN' &&
               task.data && (
                 <SalesIssueSection
+                  tracking={{
+                    label: recordName,
+                    startDate:
+                      record?.dateBasis === 'KNOWN_END_DATE'
+                        ? (record.cycleDate ?? undefined)
+                        : undefined,
+                  }}
                   caseId={id}
                   expectedTaskId={task.data.taskId}
                   issueRequest={issueRequest}
@@ -857,7 +901,7 @@ function SalesCase({ id }: { id: string }) {
             {summary.data.context === 'NEW_BUSINESS' && summary.data.result === 'OPEN' && (
               <Card className="sales-followup-card">
                 <CardHeader>
-                  <CardTitle>Teklif takibi</CardTitle>
+                  <CardTitle>{tracking ? 'Vade takibi' : 'Teklif takibi'}</CardTitle>
                 </CardHeader>
                 <CardContent>
                   <WriteNotice state={state} />
@@ -928,9 +972,9 @@ function SalesCase({ id }: { id: string }) {
                       {opened && (
                         <RecordEditorLayout
                           id={followupEditorId}
-                          title="Teklif takip zamanını değiştir"
+                          title="Takip zamanını değiştir"
                           titleRef={followupHeading}
-                          back="Teklif takibine dön"
+                          back="Takibe dön"
                           onBack={closeFollowup}
                           locked={state.locked}
                           context={<p>{recordName}</p>}
@@ -1006,6 +1050,7 @@ function SalesCase({ id }: { id: string }) {
           <div className="sales-record-section" hidden={section !== 'operations'}>
             {summary.data.context === 'NEW_BUSINESS' && (
               <SalesLossSection
+                tracking={tracking}
                 caseId={id}
                 recordName={recordName}
                 result={summary.data.result ?? 'OPEN'}

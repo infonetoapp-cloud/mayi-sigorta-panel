@@ -351,6 +351,23 @@ async function planCommand(
             expectedChanges: 1,
             failureCode: 'INSURER_INSERT_FAILED',
           },
+          {
+            // Derive the set in the same batch. Zero branches is valid for a new agency.
+            statement: db
+              .prepare(
+                `INSERT INTO insurance_products (id, agency_id, insurer_id, branch_id, code, name)
+              SELECT lower(hex(randomblob(16))), b.agency_id, ?, b.id, 'ORTAK_' || upper(hex(randomblob(12))), b.name
+              FROM insurance_branches b
+              WHERE b.agency_id = ? AND b.status = 'ACTIVE' AND EXISTS (
+                SELECT 1 FROM insurers a JOIN insurance_products p
+                  ON p.agency_id = a.agency_id AND p.insurer_id = a.id
+                WHERE a.agency_id = b.agency_id AND a.code = 'ANADOLU' AND a.status = 'ACTIVE'
+                  AND p.branch_id = b.id AND p.status = 'ACTIVE'
+              )`,
+              )
+              .bind(command.insurerId, agencyId),
+            expectedChanges: -1,
+          },
         ],
       };
     }

@@ -24,6 +24,7 @@ import { RenewalStatus } from './RenewalStatus';
 import { RenewalDeadlineIcon, RenewalDeadlineStatus } from './RenewalDeadlineStatus';
 import { renewalBrowsePageSchema } from './renewal-browse-schemas';
 import { interactionTime } from '../today-work/interaction-model';
+import { TrackingPanel } from '../sales/TrackingPanel';
 import { FollowupQueueButton } from '../today-work/FollowupQueueButton';
 import type { RenewalBrowseItem } from '../../../shared/renewal-browsing';
 import { istanbulToday } from '../../../shared/customer-profile';
@@ -36,7 +37,7 @@ import {
   shiftDeadlineDay,
 } from './renewal-deadline';
 export default function RenewalListPage({ owner = false }: { owner?: boolean }) {
-  const canReadQuotes = useCan('quote.read');
+  const canRenew = useCan('renewal.close_won');
   const [params, setParams] = useSearchParams();
   const dateErrorId = useId();
   const dateStart = useRef<HTMLInputElement>(null);
@@ -79,6 +80,11 @@ export default function RenewalListPage({ owner = false }: { owner?: boolean }) 
     advanced: dateFields,
   } = useListReturn(!!data, undefined, undefined, undefined, true);
   const detailState = { renewalList: listUrl, listPositionKey };
+  const trackingFilters = new URLSearchParams();
+  for (const key of ['from', 'to', 'q', 'customerId']) {
+    const value = query.get(key);
+    if (value) trackingFilters.set(key, value);
+  }
   function switchView(mode: string) {
     const next = new URLSearchParams(params);
     for (const key of ['cursor', 'vade', 'from', 'to']) next.delete(key);
@@ -321,6 +327,17 @@ export default function RenewalListPage({ owner = false }: { owner?: boolean }) 
           Başlangıç tarihi bitiş tarihinden sonra olamaz.
         </p>
       )}
+      {!dateError &&
+        !disjoint &&
+        !params.has('policyId') &&
+        !params.has('cursor') &&
+        (!viewMode || viewMode === 'OPEN' || portfolio) && (
+          <TrackingPanel
+            filters={trackingFilters.toString()}
+            portfolio={portfolio}
+            back={detailState}
+          />
+        )}
       {loading && <p role="status">Yenilemeler yükleniyor…</p>}
       {disjoint && !invalidUrlRange && (
         <div className="renewal-empty">
@@ -504,20 +521,22 @@ export default function RenewalListPage({ owner = false }: { owner?: boolean }) 
                                 Görüşmeyi aç
                               </Link>
                             </Button>
-                            {canReadQuotes && !item.parentArchived && (
-                              <Button asChild variant="outline">
-                                <Link
-                                  to={
-                                    '/renewals/' + encodeURIComponent(item.id) + '?section=quotes'
-                                  }
-                                  state={detailState}
-                                  onClick={rememberPosition}
-                                  data-list-return-target={item.id + ':quotes'}
-                                >
-                                  Teklifler
-                                </Link>
-                              </Button>
-                            )}
+                            {canRenew &&
+                              !item.parentArchived &&
+                              !isEarlyForRenewal(item.renewalAvailableOn, today) && (
+                                <Button asChild variant="outline">
+                                  <Link
+                                    to={
+                                      '/renewals/' + encodeURIComponent(item.id) + '?section=renew'
+                                    }
+                                    state={detailState}
+                                    onClick={rememberPosition}
+                                    data-list-return-target={item.id + ':renew'}
+                                  >
+                                    Poliçeyi yenile
+                                  </Link>
+                                </Button>
+                              )}
                             <RenewalRowActions
                               renewalId={item.id}
                               renewalStartsLabel={
@@ -567,7 +586,7 @@ export default function RenewalListPage({ owner = false }: { owner?: boolean }) 
                 {filtered
                   ? 'Seçtiğiniz filtrelere uygun yenileme bulunamadı.'
                   : portfolio
-                    ? 'Sonraki dönem için bekleyen takip yok.'
+                    ? 'Bizden yenilenmeyen poliçeler için bekleyen takip yok.'
                     : viewMode === 'LOST'
                       ? 'Henüz yenilenmeyen poliçe kaydı yok.'
                       : viewMode === 'NEXT'

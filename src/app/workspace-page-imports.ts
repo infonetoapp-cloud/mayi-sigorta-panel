@@ -6,6 +6,7 @@ export const workspacePageImports = {
   '/renewals': () => import('./pages/renewals/RenewalListPage'),
   '/policies': () => import('./pages/policies/PolicyListPage'),
   '/catalogs': loadCompatibilityPage,
+  '/finance': () => import('./pages/finance/FinancePage'),
   '/claims': () => import('./pages/claims/ClaimsPage'),
   '/agency-settings': loadCompatibilityPage,
   '/personnel': () =>

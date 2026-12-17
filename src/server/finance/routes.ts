@@ -6,7 +6,15 @@ import { parseCsrfConfig } from '../config';
 import { verifyCsrfMutationGuard } from '../security/csrf';
 import { AuthHttpError } from '../auth/routes';
 import { readCommandJson } from '../security/command-json';
-import { FinanceError, financeDetail, listFinance, writeFinance } from './service';
+import { listPolicies } from '../policies/service';
+import {
+  FinanceError,
+  financeActivity,
+  financePending,
+  financeDetail,
+  listFinance,
+  writeFinance,
+} from './service';
 export function registerFinanceRoutes(app: Hono<{ Bindings: Env }>, deps: AppDependencies = {}) {
   const fail = (
     c: Context<{ Bindings: Env }>,
@@ -20,7 +28,7 @@ export function registerFinanceRoutes(app: Hono<{ Bindings: Env }>, deps: AppDep
           code,
           message:
             code === 'FINANCE_DUPLICATE_RECEIVABLE'
-              ? 'Bu poliçede aynı tutar, vade ve ödeme yöntemiyle bir alacak var.'
+              ? 'Bu poliçe için zaten bir borç kaydı var. Ödemeyi mevcut kayda ekleyin.'
               : status === 409
                 ? 'Kayıt değişti veya tutar kalan alacakla uyuşmuyor. Bilgileri yeniden kontrol edin.'
                 : status === 400
@@ -37,11 +45,58 @@ export function registerFinanceRoutes(app: Hono<{ Bindings: Env }>, deps: AppDep
   function error(c: Context<{ Bindings: Env }>, e: unknown) {
     if (e instanceof AuthHttpError)
       return c.json({ success: false, error: { code: e.code, message: e.message } }, e.status);
+    if (e instanceof FinanceError && e.duplicate)
+      return c.json(
+        {
+          success: false,
+          error: { code: e.code, duplicate: e.duplicate, message: 'Benzer tahsilat var.' },
+        },
+        409,
+      );
     if (e instanceof FinanceError) return fail(c, e.status, e.code);
     if (e instanceof z.ZodError || e instanceof SyntaxError)
       return fail(c, 400, 'VALIDATION_ERROR');
     return fail(c, 500, 'INTERNAL_ERROR');
   }
+  for (const name of ['activity', 'pending'] as const)
+    app.get('/api/finance/' + name, async (c) => {
+      c.header('Cache-Control', 'private, no-store');
+      try {
+        const a = await authenticateOperationalRequest(c.req.raw, c.env, deps);
+        return c.json({
+          success: true,
+          data: await (name === 'activity' ? financeActivity : financePending)(
+            c.env.DB,
+            a.context,
+            c.req.query(),
+          ),
+        });
+      } catch (e) {
+        return error(c, e);
+      }
+    });
+  for (const name of ['search', 'policy-search'] as const)
+    app.post('/api/finance/' + name, async (c) => {
+      c.header('Cache-Control', 'private, no-store');
+      try {
+        const a = await authenticateOperationalRequest(c.req.raw, c.env, deps);
+        const csrf = await verifyCsrfMutationGuard(c.req.raw, {
+          authenticatedSubject: a.principal.subject,
+          secret: parseCsrfConfig(c.env).CSRF_SECRET,
+        });
+        if (!csrf.allowed) return fail(c, 403, csrf.code);
+        const body = z.record(z.string(), z.string()).parse(await readCommandJson(c.req.raw));
+        return c.json({
+          success: true,
+          data:
+            name === 'search'
+              ? await listFinance(c.env.DB, a.context, body)
+              : await listPolicies(a.context, c.env.DB, body),
+        });
+      } catch (e) {
+        return error(c, e);
+      }
+    });
   app.get('/api/finance/receivables', async (c) => {
     c.header('Cache-Control', 'private, no-store');
     try {

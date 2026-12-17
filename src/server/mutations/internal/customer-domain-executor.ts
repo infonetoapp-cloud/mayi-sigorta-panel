@@ -1069,7 +1069,6 @@ async function planCommand(
     }
     case 'customer.create': {
       if (
-        !command.insurerNumber ||
         (command.type === 'COMPANY' && !command.identity) ||
         (command.type !== 'COMPANY' && command.identity)
       )
@@ -1083,7 +1082,7 @@ async function planCommand(
              birth_date, occupation, occupation_search_key, reference_membership_id, reference_name, reference_search_key,
              identity_type, identity_ciphertext, identity_iv, identity_tag, identity_search_hash, identity_key_version
            ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-             WHERE EXISTS(SELECT 1 FROM insurers WHERE agency_id=? AND id=? AND status='ACTIVE') AND (? IS NULL OR EXISTS(SELECT 1 FROM agency_memberships m JOIN users u ON u.id=m.user_id WHERE m.agency_id=? AND m.id=? AND m.status='ACTIVE' AND u.status='ACTIVE' AND u.display_name=?))`,
+             WHERE (? IS NULL OR EXISTS(SELECT 1 FROM insurers WHERE agency_id=? AND id=? AND status='ACTIVE')) AND (? IS NULL OR EXISTS(SELECT 1 FROM agency_memberships m JOIN users u ON u.id=m.user_id WHERE m.agency_id=? AND m.id=? AND m.status='ACTIVE' AND u.status='ACTIVE' AND u.display_name=?))`,
         )
         .bind(
           command.customerId,
@@ -1111,8 +1110,9 @@ async function planCommand(
           command.identity?.tag ?? null,
           command.identity?.searchHash ?? null,
           command.identity?.keyVersion ?? null,
+          command.insurerNumber?.insurerId ?? null,
           agencyId,
-          command.insurerNumber.insurerId,
+          command.insurerNumber?.insurerId ?? null,
           command.referenceMembershipId ?? null,
           agencyId,
           command.referenceMembershipId ?? null,
@@ -1137,23 +1137,27 @@ async function planCommand(
             expectedChanges: 1,
             failureCode: 'CUSTOMER_INSERT_FAILED',
           },
-          {
-            statement: db
-              .prepare(
-                `INSERT INTO external_customer_references
+          ...(command.insurerNumber
+            ? [
+                {
+                  statement: db
+                    .prepare(
+                      `INSERT INTO external_customer_references
               (id,agency_id,customer_id,source_namespace,external_key,created_at) VALUES(?,?,?,?,?,?)`,
-              )
-              .bind(
-                crypto.randomUUID(),
-                agencyId,
-                command.customerId,
-                'insurer:' + command.insurerNumber.insurerId,
-                command.insurerNumber.customerNumber,
-                now,
-              ),
-            expectedChanges: 1,
-            failureCode: 'DUPLICATE_EXTERNAL_REFERENCE',
-          },
+                    )
+                    .bind(
+                      crypto.randomUUID(),
+                      agencyId,
+                      command.customerId,
+                      'insurer:' + command.insurerNumber.insurerId,
+                      command.insurerNumber.customerNumber,
+                      now,
+                    ),
+                  expectedChanges: 1,
+                  failureCode: 'DUPLICATE_EXTERNAL_REFERENCE',
+                },
+              ]
+            : []),
         ],
       };
     }

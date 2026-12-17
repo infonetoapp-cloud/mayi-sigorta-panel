@@ -300,17 +300,20 @@ export async function listInsurers(
       updated_at: string;
     }>();
 
-  return (rows.results || []).map((r) => ({
-    id: r.id,
-    agencyId: r.agency_id,
-    code: r.code,
-    name: r.name,
-    status: r.status,
-    isDefault: r.is_default === 1,
-    version: r.version,
-    createdAt: r.created_at,
-    updatedAt: r.updated_at,
-  }));
+  const collator = new Intl.Collator('tr');
+  return (rows.results || [])
+    .sort((a, b) => b.is_default - a.is_default || collator.compare(a.name, b.name))
+    .map((r) => ({
+      id: r.id,
+      agencyId: r.agency_id,
+      code: r.code,
+      name: r.name,
+      status: r.status,
+      isDefault: r.is_default === 1,
+      version: r.version,
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+    }));
 }
 
 export async function getInsurer(

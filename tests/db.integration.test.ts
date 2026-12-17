@@ -698,6 +698,8 @@ describe('M1-T03 gerçek yerel D1 identity/agency sözleşmesi', () => {
       'sales_result_insert_guard',
       'sales_results_no_delete',
       'sales_results_no_update',
+      'sales_tracking_guard',
+      'sales_tracking_immutable',
       'sales_won_correction_apply',
       'sales_won_correction_history_guard',
     ];

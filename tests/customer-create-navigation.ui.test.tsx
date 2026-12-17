@@ -91,10 +91,10 @@ it('pins a pending request then retries the identical uncertain body/key once an
   mount();
   fill();
   await screen.findByRole('option', { name: 'Sentetik sigortacı' });
-  fireEvent.change(screen.getByLabelText('Sigorta şirketi (zorunlu)'), {
+  fireEvent.change(screen.getByLabelText('Sigorta şirketi'), {
     target: { value: 'test-insurer' },
   });
-  fireEvent.change(screen.getByLabelText('Şirket müşteri no (zorunlu)'), {
+  fireEvent.change(screen.getByLabelText('Şirket müşteri no (isteğe bağlı)'), {
     target: { value: '000-DRAFT-RETRY' },
   });
   const submit = screen.getByRole('button', { name: 'Müşteriyi kaydet' });

@@ -539,18 +539,16 @@ export async function createCustomer(
     throw new ValidationError('Kurumsal müşteride vergi no zorunludur.', {
       taxNumber: 'Vergi no zorunludur.',
     });
-  if (!data.insurerNumber)
-    throw new ValidationError('Sigorta şirketi ve müşteri no zorunludur.', {
-      insurerNumber: 'Sigorta şirketi ve müşteri no girin.',
-    });
-  const insurer = await db
-    .prepare("SELECT id FROM insurers WHERE id=? AND agency_id=? AND status='ACTIVE'")
-    .bind(data.insurerNumber.insurerId, agencyId)
-    .first();
-  if (!insurer)
-    throw new ValidationError('Geçerli ve aktif bir sigorta şirketi seçin.', {
-      insurerNumber: 'Sigorta şirketi kullanılamıyor.',
-    });
+  if (data.insurerNumber) {
+    const insurer = await db
+      .prepare("SELECT id FROM insurers WHERE id=? AND agency_id=? AND status='ACTIVE'")
+      .bind(data.insurerNumber.insurerId, agencyId)
+      .first();
+    if (!insurer)
+      throw new ValidationError('Geçerli ve aktif bir sigorta şirketi seçin.', {
+        insurerNumber: 'Sigorta şirketi kullanılamıyor.',
+      });
+  }
   const profile = await resolveProfileFields(db, agencyId, data.type, data);
   const resultDto: CustomerDto = {
     ...profile,

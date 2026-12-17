@@ -38,6 +38,7 @@ const endSession = () => {
 };
 
 export function SalesIssueSection({
+  tracking,
   caseId,
   expectedTaskId,
   issueRequest,
@@ -46,6 +47,7 @@ export function SalesIssueSection({
   onRisk,
   onChanged,
 }: {
+  tracking?: { label: string; startDate?: string };
   caseId: string;
   expectedTaskId: string;
   issueRequest?: { revisionId: string; taskId: string };
@@ -105,7 +107,7 @@ export function SalesIssueSection({
     handledRequest.current = issueRequest;
     void load();
   });
-  async function load() {
+  async function load(requested?: Mode) {
     if (working.current || pending || !canOperate()) return;
     working.current = true;
     setBusy(true);
@@ -127,6 +129,8 @@ export function SalesIssueSection({
       }
       setContext(fresh);
       if (!context && issueRequest && fresh.canCreate) setMode('CREATE_POLICY');
+      else if (!context && requested && (requested !== 'CREATE_POLICY' || fresh.canCreate))
+        setMode(requested);
       setMasked(mode === 'CREATE_POLICY' && !fresh.canCreate);
       setRefreshRequired(false);
       if (context) setRevision((value) => value + 1);
@@ -278,16 +282,37 @@ export function SalesIssueSection({
 
   return (
     <section className="today-outcome-form" aria-label="Yeni iş poliçelendirme">
-      {!context && (
-        <Button
-          ref={trigger}
-          variant="outline"
-          type="button"
-          disabled={unresolved || !canOperate()}
-          onClick={() => void load()}
-        >
-          {issueRequest ? 'Teklifi yeniden kontrol et' : 'Poliçelendir'}
-        </Button>
+      {!context && tracking && !issueRequest ? (
+        <div className="customer-form-actions">
+          <Button
+            ref={trigger}
+            type="button"
+            disabled={unresolved || !canOperate()}
+            onClick={() => void load('CREATE_POLICY')}
+          >
+            Yeni poliçe kaydet
+          </Button>
+          <Button
+            variant="outline"
+            type="button"
+            disabled={unresolved || !canOperate()}
+            onClick={() => void load('LINK_POLICY')}
+          >
+            Mevcut poliçeyi bağla
+          </Button>
+        </div>
+      ) : (
+        !context && (
+          <Button
+            ref={trigger}
+            variant="outline"
+            type="button"
+            disabled={unresolved || !canOperate()}
+            onClick={() => void load()}
+          >
+            {issueRequest ? 'Teklifi yeniden kontrol et' : 'Poliçelendir'}
+          </Button>
+        )
       )}
       {issueRequest && !context && !busy && (
         <Button variant="outline" onClick={closeEditor}>
@@ -299,16 +324,24 @@ export function SalesIssueSection({
           id={editorId}
           title={
             mode === 'CREATE_POLICY'
-              ? 'Tekliften poliçe oluştur'
+              ? tracking && !issueRequest
+                ? 'Vade takibinden poliçe oluştur'
+                : 'Tekliften poliçe oluştur'
               : mode === 'LINK_POLICY'
-                ? 'Teklife mevcut poliçeyi bağla'
+                ? tracking
+                  ? 'Mevcut poliçeyi takibe bağla'
+                  : 'Teklife mevcut poliçeyi bağla'
                 : 'Poliçelendir'
           }
           titleRef={heading}
           back={issueRequest ? 'Tekliflere dön' : 'Poliçelendirmeye dön'}
           onBack={exit.requestExit}
           locked={unresolved}
-          context={<p>{masked ? 'Kayıt ayrıntıları gizlendi.' : context.customerName}</p>}
+          context={
+            <p>
+              {masked ? 'Kayıt ayrıntıları gizlendi.' : (tracking?.label ?? context.customerName)}
+            </p>
+          }
         >
           {exit.prompt}
           {!masked && !mode && (
@@ -334,7 +367,8 @@ export function SalesIssueSection({
                 customerDisplayName: context.customerName,
                 assigneeMembershipId: null,
               }}
-              newBusiness={{ caseId, branchId: context.branchId }}
+              newBusiness={{ caseId, branchId: context.branchId, tracking: !!tracking }}
+              suggestedStartDate={tracking?.startDate}
               preferredPriceRevisionId={issueRequest?.revisionId}
               onEdit={exit.markEdited}
               disabled={busy || !!pending || refreshRequired}
@@ -348,6 +382,7 @@ export function SalesIssueSection({
           )}
           {!masked && mode === 'LINK_POLICY' && (
             <SalesLinkPolicyForm
+              tracking={!!tracking}
               context={context}
               disabled={busy || !!pending || refreshRequired}
               revision={revision}

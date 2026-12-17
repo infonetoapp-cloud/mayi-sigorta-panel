@@ -5,9 +5,10 @@ import { evaluateAuthorization } from '../auth/authorization';
 import type { AuthenticatedUserContext } from '../auth/identity';
 import { computePayloadHash } from '../mutations/canonical';
 import { buildSafeAuditRecord } from '../mutations/audit';
-import { renewalSourceJoins, renewalSourceReadGate } from './renewal-source';
+import { renewalReadGate, renewalSourceJoins, renewalSourceReadGate } from './renewal-source';
 import {
   salesCreateSchema,
+  trackingKey,
   salesFollowupSchema,
   salesResultSchema,
   salesReceiptSchema,
@@ -83,7 +84,7 @@ export function salesGate(
 }
 const joins = `JOIN customers c ON c.agency_id=s.agency_id AND c.id=s.customer_id JOIN insurance_branches b ON b.agency_id=s.agency_id AND b.id=s.branch_id JOIN agency_memberships m ON m.agency_id=s.agency_id JOIN users u ON u.id=m.user_id JOIN agencies a ON a.id=s.agency_id`;
 const readJoins = `${joins} ${renewalSourceJoins}`;
-const columns = `s.id,s.customer_id customerId,c.display_name customerName,s.branch_id branchId,b.name branchName,s.data_classification dataClassification,s.context_kind context,CASE WHEN s.context_kind='RENEWAL' THEN r.state ELSE s.result END result,s.renewal_id renewalId,s.source_policy_id sourcePolicyId,s.cycle_date cycleDate,s.date_basis dateBasis,s.version,s.created_at createdAt,s.predecessor_case_id predecessorCaseId`;
+const columns = `s.tracking_key IS NOT NULL isExternal,s.tracking_label trackingLabel,(SELECT json_extract(v.details_json,'$.plate') FROM customer_vehicles v WHERE v.agency_id=s.agency_id AND v.customer_id=s.customer_id AND v.id=s.tracking_vehicle_id) trackedPlate,s.id,s.customer_id customerId,c.display_name customerName,s.branch_id branchId,b.name branchName,s.data_classification dataClassification,s.context_kind context,CASE WHEN s.context_kind='RENEWAL' THEN r.state ELSE s.result END result,s.renewal_id renewalId,s.source_policy_id sourcePolicyId,s.cycle_date cycleDate,s.date_basis dateBasis,s.version,s.created_at createdAt,s.predecessor_case_id predecessorCaseId`;
 export async function listSales(db: D1Database, ctx: Ctx, raw: unknown) {
   const active = member(ctx);
   for (const action of ['customer.read', 'quote.read']) {
@@ -381,7 +382,11 @@ export async function writeSales(
   const p = await parent(db, ctx, customerId, branchId, true);
   if (p.c.archived_at || (kind === 'create' && p.b.status !== 'ACTIVE'))
     throw new SalesError('PARENT_NOT_ACTIVE');
-  if (kind === 'create' && !salesCreateSchema.parse(input).confirmSimilar) {
+  if (
+    kind === 'create' &&
+    !salesCreateSchema.parse(input).tracking &&
+    !salesCreateSchema.parse(input).confirmSimilar
+  ) {
     const similar = await listSales(db, ctx, { customerId, branchId, limit: 10 });
     if (similar.items.length) throw new SalesError('SIMILAR_OPEN_CASES');
   }
@@ -415,17 +420,56 @@ export async function writeSales(
   );
   if (kind === 'create') {
     const c = salesCreateSchema.parse(input);
+    const tracking = c.tracking;
+    if (tracking?.renewalId) {
+      // Bind the source and the chosen vehicle in the same transaction as creation.
+      statements.push(
+        assertion(
+          db,
+          `SELECT 1 FROM (SELECT ? agency_id,? customer_id,? branch_id,? data_classification) s ${joins}
+        JOIN renewal_opportunities r ON r.agency_id=s.agency_id AND r.id=?
+        JOIN policies p ON p.agency_id=r.agency_id AND p.id=r.expiring_policy_id AND p.branch_id=s.branch_id
+        JOIN insurance_branches pb ON pb.agency_id=p.agency_id AND pb.id=p.branch_id
+        LEFT JOIN policy_vehicle_snapshots pv ON pv.agency_id=p.agency_id AND pv.policy_id=p.id
+        WHERE r.state='LOST' AND p.archived_at IS NULL AND p.status='ACTIVE' AND pv.vehicle_id IS ?
+        AND ${renewalReadGate} AND m.id=?
+        AND NOT EXISTS(SELECT 1 FROM sales_cases d WHERE d.agency_id=s.agency_id AND
+        ((d.renewal_id=r.id AND d.current_result_id IS NOT NULL) OR (d.tracking_key='renewal:'||r.id AND d.result<>'VOIDED')))`,
+          [
+            m.agencyId,
+            customerId,
+            branchId,
+            p.b.data_classification,
+            tracking.renewalId,
+            tracking.vehicleId ?? null,
+            m.id,
+          ],
+          'OPTIMISTIC_CONCURRENCY_CONFLICT',
+        ),
+      );
+    }
     statements.push(
       db
         .prepare(
-          "INSERT INTO tasks(id,agency_id,customer_id,kind,title,due_at,assignee_membership_id,actor_kind,created_by_user_id,created_by_membership_id,created_at,updated_at) VALUES(?,?,?,'GENERAL','Teklif çalışması',?,?,'USER',?,?,?,?)",
+          "INSERT INTO tasks(id,agency_id,customer_id,kind,title,due_at,assignee_membership_id,actor_kind,created_by_user_id,created_by_membership_id,created_at,updated_at) VALUES(?,?,?,'GENERAL',?,?,?,'USER',?,?,?,?)",
         )
-        .bind(taskId, m.agencyId, customerId, dueAt, m.id, ctx.userId, m.id, now, now),
+        .bind(
+          taskId,
+          m.agencyId,
+          customerId,
+          tracking ? 'Vade takibi' : 'Teklif çalışması',
+          dueAt,
+          m.id,
+          ctx.userId,
+          m.id,
+          now,
+          now,
+        ),
     );
     statements.push(
       db
         .prepare(
-          "INSERT INTO sales_cases(id,agency_id,customer_id,branch_id,data_classification,context_kind,cycle_date,date_basis,result,active_task_id,created_by_user_id,created_by_membership_id,created_at,updated_at) VALUES(?,?,?,?,?,'NEW_BUSINESS',?,?,'OPEN',?,?,?,?,?)",
+          "INSERT INTO sales_cases(id,agency_id,customer_id,branch_id,data_classification,context_kind,cycle_date,date_basis,result,active_task_id,created_by_user_id,created_by_membership_id,created_at,updated_at,tracking_key,tracking_label,tracking_vehicle_id,tracking_insurer_id) VALUES(?,?,?,?,?,'NEW_BUSINESS',?,?,'OPEN',?,?,?,?,?,?,?,?,?)",
         )
         .bind(
           caseId,
@@ -440,6 +484,10 @@ export async function writeSales(
           m.id,
           now,
           now,
+          trackingKey(tracking),
+          tracking?.label ?? null,
+          tracking?.vehicleId ?? null,
+          tracking?.insurerId ?? null,
         ),
     );
     statements.push(
@@ -552,7 +600,8 @@ export async function writeSales(
     if (msg.includes('operation_receipts') && msg.includes('UNIQUE'))
       return writeSales(db, ctx, targetId, kind, raw, key);
     if (/MEMBERSHIP_PERMISSION|LOCAL_SESSION/.test(msg)) throw new SalesError('FORBIDDEN', 403);
-    if (/OPTIMISTIC|SALES_CASE_INVALID/.test(msg)) {
+    if (msg.includes('SALES_TRACKING_INVALID')) throw new SalesError('TRACKING_INVALID', 400);
+    if (/OPTIMISTIC|SALES_CASE_INVALID|sales_cases.tracking_key|sales_tracking_open/.test(msg)) {
       if (
         await db
           .prepare(
@@ -563,6 +612,8 @@ export async function writeSales(
       )
         return writeSales(db, ctx, targetId, kind, raw, key);
       await parent(db, ctx, customerId, branchId, true);
+      if (/sales_cases.tracking_key|sales_tracking_open/.test(msg))
+        throw new SalesError('TRACKING_EXISTS');
       throw new SalesError('CONFLICT');
     }
     throw e;

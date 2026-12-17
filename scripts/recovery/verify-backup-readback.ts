@@ -9,15 +9,18 @@ import { readLatestBackup, safeErrorCode } from './backup-source';
 const args = new Set(process.argv.slice(2));
 const restoration = args.has('--restore-in-memory');
 const rehearsal = args.has('--rehearse-presence');
+const agency = args.has('--rehearse-agency');
 
 async function main() {
   if (
-    (rehearsal && (!restoration || !args.has('--daily'))) ||
+    (agency && rehearsal) ||
+    ((agency || rehearsal) && (!restoration || !args.has('--daily'))) ||
     [...args].some(
       (arg) =>
         arg !== '--restore-in-memory' &&
         arg !== '--existing-read-profile' &&
         arg !== '--daily' &&
+        arg !== '--rehearse-agency' &&
         arg !== '--rehearse-presence',
     )
   )
@@ -59,6 +62,9 @@ async function main() {
       JSON.stringify({
         ...summary,
         presence,
+        agency: agency
+          ? await (await import('./rehearse-agency')).rehearseAgency(database)
+          : undefined,
         localProof: 'SQLITE_SEALED',
         bytes: original.byteLength,
         elapsedMs: Math.round(performance.now() - started),

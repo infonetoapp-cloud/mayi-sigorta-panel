@@ -52,7 +52,9 @@ it('defaults to full worker grants and keeps an editable restricted draft', asyn
   expect(screen.queryByRole('checkbox')).toBeNull();
   fireEvent.click(restricted);
   expect(restricted.checked).toBe(true);
-  expect(screen.queryByRole('checkbox', { name: /Acente Alacak/ })).toBeNull();
+  const finance = screen.getAllByRole<HTMLInputElement>('checkbox', { name: /Acente Alacak/ });
+  expect(finance).toHaveLength(2);
+  expect(finance.every((box) => !box.checked)).toBe(true);
   expect(
     createFullPersonnelGrants().some((grant) => grant.permission_code.startsWith('finance.')),
   ).toBe(false);

@@ -101,9 +101,9 @@ describe('new customer form', () => {
     insurersAnd(() => undefined);
     mount('/customers/new');
     await waitFor(() =>
-      expect(
-        (screen.getByLabelText('Sigorta şirketi (zorunlu)') as unknown as HTMLSelectElement).value,
-      ).toBe('usual'),
+      expect((screen.getByLabelText('Sigorta şirketi') as unknown as HTMLSelectElement).value).toBe(
+        'usual',
+      ),
     );
   });
   it('points to an existing customer with the same phone instead of blocking', async () => {

@@ -223,6 +223,7 @@ export function RenewalPriceWorkspace({
               }}
               onRisk={setHistoryRisk}
               renewalHistory
+              historyOnly={readOnly}
               guardNavigation={false}
             />
           )}

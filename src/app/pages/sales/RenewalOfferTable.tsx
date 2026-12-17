@@ -356,7 +356,7 @@ export function RenewalOfferTable({
                       )}
                     </td>
                     <td className="renewal-offer-row-actions">
-                      {price && state === 'CUSTOMER_ACCEPTED' && onIssue && !readOnly && (
+                      {price && state === 'CUSTOMER_ACCEPTED' && onIssue && (
                         <Button
                           type="button"
                           disabled={locked || dirty || !canOperate()}

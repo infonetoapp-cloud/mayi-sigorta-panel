@@ -143,7 +143,14 @@ export function policyPaymentChoices(rows: readonly Payment[], existingId?: stri
     return active;
   const existing = active.find((row) => row.id === existingId);
   return existing && !choices.some((row) => row.id === existing.id)
-    ? [existing, ...choices]
+    ? [
+        existing,
+        ...choices.filter(
+          (row) =>
+            row.name.trim().toLocaleLowerCase('tr-TR') !==
+            existing.name.trim().toLocaleLowerCase('tr-TR'),
+        ),
+      ]
     : choices;
 }
 

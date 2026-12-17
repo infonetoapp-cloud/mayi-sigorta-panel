@@ -30,6 +30,7 @@ import { verifyCsrfMutationGuard } from '../security/csrf';
 import { parseCsrfConfig } from '../config';
 import { AuthHttpError } from '../auth/routes';
 import { readCommandJson } from '../security/command-json';
+import { listTracking } from './tracking';
 import { adoptRenewalCase } from './adoption';
 import {
   readSalesPrices,
@@ -59,29 +60,33 @@ export function registerSalesRoutes(app: Hono<{ Bindings: Env }>, deps: AppDepen
           c,
           e.status,
           e.code,
-          e.code === 'EVENT_DATE_INVALID'
-            ? 'İşlem zamanını gelecekte olmayacak şekilde girin.'
-            : e.code === 'EVENT_STATE_CONFLICT'
-              ? 'Bu fiyatın paylaşım veya onay durumu değişmiş. Önce güncel durumu kontrol edin.'
-              : e.code === 'INSURER_PRICE_EXISTS'
-                ? 'Bu şirketin fiyatı zaten kayıtlı. Yeni satır eklemek yerine Fiyatı güncelle işlemini kullanın.'
-                : e.code === 'INSURER_NOT_ACTIVE'
-                  ? 'Aktif bir sigorta şirketi seçin.'
-                  : e.code === 'RENEWAL_USE_EXISTING_WORKFLOW'
-                    ? 'Bu çalışmanın takibini yenileme ekranından güncelleyin.'
-                    : e.code === 'RENEWAL_CASE_EXISTS'
-                      ? 'Bu yenilemenin çalışması zaten var. Mevcut çalışmayı yeniden açın.'
-                      : e.code === 'SIMILAR_OPEN_CASES'
-                        ? 'Aynı müşteri ve branşta açık çalışma var. İnceleyin; ayrı ihtiyaçsa yeni çalışma açmayı onaylayın.'
-                        : e.status === 403
-                          ? 'Bu çalışma veya kişisel takip için yetkiniz yok.'
-                          : e.status === 404
-                            ? 'Çalışma veya takip kullanılamıyor.'
-                            : e.code === 'INVALID_CURSOR'
-                              ? 'Liste bağlantısı değişmiş. İlk sayfadan başlayın.'
-                              : e.code === 'CONFLICT'
-                                ? 'Çalışma veya takip değişmiş. Taslağınızı koruyarak güncel bilgileri kontrol edin.'
-                                : 'Çalışma bilgilerini ve aktif müşteri / branş seçimini kontrol edin.',
+          e.code === 'TRACKING_EXISTS'
+            ? 'Bu müşteri ve branş için aynı takip zaten açık. Başka bir araç veya farklı bir risk seçin.'
+            : e.code === 'TRACKING_INVALID'
+              ? 'Araç veya sigorta şirketi değişmiş. Seçimleri kontrol edin.'
+              : e.code === 'EVENT_DATE_INVALID'
+                ? 'İşlem zamanını gelecekte olmayacak şekilde girin.'
+                : e.code === 'EVENT_STATE_CONFLICT'
+                  ? 'Bu fiyatın paylaşım veya onay durumu değişmiş. Önce güncel durumu kontrol edin.'
+                  : e.code === 'INSURER_PRICE_EXISTS'
+                    ? 'Bu şirketin fiyatı zaten kayıtlı. Yeni satır eklemek yerine Fiyatı güncelle işlemini kullanın.'
+                    : e.code === 'INSURER_NOT_ACTIVE'
+                      ? 'Aktif bir sigorta şirketi seçin.'
+                      : e.code === 'RENEWAL_USE_EXISTING_WORKFLOW'
+                        ? 'Bu çalışmanın takibini yenileme ekranından güncelleyin.'
+                        : e.code === 'RENEWAL_CASE_EXISTS'
+                          ? 'Bu yenilemenin çalışması zaten var. Mevcut çalışmayı yeniden açın.'
+                          : e.code === 'SIMILAR_OPEN_CASES'
+                            ? 'Aynı müşteri ve branşta açık çalışma var. İnceleyin; ayrı ihtiyaçsa yeni çalışma açmayı onaylayın.'
+                            : e.status === 403
+                              ? 'Bu çalışma veya kişisel takip için yetkiniz yok.'
+                              : e.status === 404
+                                ? 'Çalışma veya takip kullanılamıyor.'
+                                : e.code === 'INVALID_CURSOR'
+                                  ? 'Liste bağlantısı değişmiş. İlk sayfadan başlayın.'
+                                  : e.code === 'CONFLICT'
+                                    ? 'Çalışma veya takip değişmiş. Taslağınızı koruyarak güncel bilgileri kontrol edin.'
+                                    : 'Çalışma bilgilerini ve aktif müşteri / branş seçimini kontrol edin.',
         )
       : e instanceof AuthHttpError
         ? fail(c, e.status, e.code, e.message)
@@ -448,7 +453,8 @@ export function registerSalesRoutes(app: Hono<{ Bindings: Env }>, deps: AppDepen
     const a = await auth(c);
     if (!a) return fail(c, 401, 'UNAUTHORIZED');
     try {
-      return c.json({ success: true, data: await listSales(c.env.DB, a.context, c.req.query()) });
+      const list = c.req.query('tracking') !== undefined ? listTracking : listSales;
+      return c.json({ success: true, data: await list(c.env.DB, a.context, c.req.query()) });
     } catch (e) {
       return error(c, e);
     }

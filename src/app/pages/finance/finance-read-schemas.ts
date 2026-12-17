@@ -28,7 +28,12 @@ const receivable = z
     customerName: id,
     policyNumber: id,
     branchName: id,
-    dueDate: date,
+    policyVersion: version.optional(),
+    review: z.enum(['PREMIUM', 'INACTIVE', 'BLOCKED', 'CREDIT']).nullish(),
+    premiumMinor: minor.optional(),
+    creditMinor: minor.optional(),
+    plate: z.string().nullish(),
+    dueDate: date.or(z.literal('')),
     method: z.enum(Object.keys(financeMethodLabels) as (keyof typeof financeMethodLabels)[]),
     status,
     version,
@@ -37,13 +42,15 @@ const receivable = z
   })
   .refine(
     (row) =>
-      row.collectedMinor <= row.amountMinor &&
+      (row.creditMinor ?? 0) === Math.max(0, row.collectedMinor - row.amountMinor) &&
       (row.status === 'VOIDED'
         ? row.state === 'VOIDED' && row.remainingMinor === 0
-        : row.state !== 'VOIDED' && row.remainingMinor === row.amountMinor - row.collectedMinor),
+        : row.state !== 'VOIDED' &&
+          row.remainingMinor === Math.max(0, row.amountMinor - row.collectedMinor)),
   );
 
 const entry = z.object({
+  actorName: z.string().nullish(),
   id,
   kind: z.enum(['PAYMENT', 'REVERSAL']),
   amountMinor: minor,
@@ -56,9 +63,10 @@ const entry = z.object({
 });
 
 const revision = z.object({
+  actorName: id.optional(),
   version,
   amountMinor: minor,
-  dueDate: date,
+  dueDate: date.or(z.literal('')),
   status,
   reasonCode: reason,
   createdAt: id,
@@ -66,16 +74,23 @@ const revision = z.object({
 
 const summary = {
   canManage: z.boolean(),
+  canCorrect: z.boolean().optional(),
   today: date,
 };
 
 export const financePageSchema = z.object({
+  hasPending: z.boolean().optional(),
   ...summary,
   items: z.array(receivable),
   nextCursor: id.nullable(),
   totals: z.array(
     z
-      .object(amounts)
+      .object({
+        ...amounts,
+        overdueMinor: minor.optional(),
+        todayMinor: minor.optional(),
+        undatedMinor: minor.optional(),
+      })
       .refine((total) => total.remainingMinor === total.amountMinor - total.collectedMinor),
   ),
 }) satisfies z.ZodType<FinancePage>;
@@ -91,6 +106,30 @@ const detail = z.object({
   verifiedRevision: revision.nullish(),
 }) satisfies z.ZodType<FinanceDetail>;
 
+const party = {
+  customerName: id,
+  customerId: id,
+  policyNumber: id,
+  branchName: id,
+  plate: z.string().nullish(),
+  currency: amounts.currency,
+};
+export const activityRead = z.object({
+  items: z.array(entry.extend({ ...party, receivableId: id, originalDate: date.nullable() })),
+  more: z.boolean(),
+  totals: z.array(
+    z.object({
+      method: entry.shape.method,
+      currency: amounts.currency,
+      paid: minor,
+      reversed: minor,
+    }),
+  ),
+});
+export const pendingRead = z.object({
+  items: z.array(z.object({ ...party, policyId: id, premiumMinor: minor, startDate: date })),
+  more: z.boolean(),
+});
 export function financeDetailFor(receivableId: string) {
   return detail.refine((value) => value.receivable.id === receivableId);
 }

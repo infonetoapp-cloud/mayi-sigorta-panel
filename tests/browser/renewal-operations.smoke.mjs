@@ -65,6 +65,22 @@ try {
     viewport: { width: 1440, height: 900 },
   });
   page.setDefaultTimeout(20000);
+  if (process.argv.includes('--finance')) {
+    await demo.db.batch(
+      ['finance.read', 'finance.manage'].map((permission) =>
+        demo.db
+          .prepare(
+            "INSERT INTO membership_permissions(id,membership_id,permission_code,scope,finance_approved) VALUES(?,'demo-member-ahmet',?,'UNSCOPED',1)",
+          )
+          .bind('test-' + permission, permission),
+      ),
+    );
+    await demo.db
+      .prepare(
+        "UPDATE policies SET gross_premium_minor=1200000,version=version+1 WHERE id='quick-policy'",
+      )
+      .run();
+  }
   stage = 'employee-login';
   await page.goto(origin);
   await page.getByLabel('E-posta', { exact: true }).fill(app.DEMO_USERS[1].email);
@@ -205,7 +221,267 @@ try {
     }
     return { scenarios, originId, evidence };
   };
-  if (process.argv.includes('--handoff')) {
+  if (process.argv.includes('--finance')) {
+    stage = 'finance-policy';
+    await demo.db
+      .prepare(
+        "UPDATE payment_methods SET code='OPEN_TERM',name='Açık vade' WHERE id='demo-payment'",
+      )
+      .run();
+    const btn = (name) => page.getByRole('button', { name, exact: true });
+    const link = (name) => page.getByRole('link', { name, exact: true });
+    const balance = async (text) => {
+      await page
+        .locator('.finance-record:visible .finance-balance-key dd')
+        .filter({ hasText: text })
+        .waitFor();
+      assert(await noOverflow());
+    };
+    await page.goto(origin + '/finance');
+    await btn('Kontrol gerekenler').click();
+    await page.locator('.finance-movement').filter({ hasText: 'TEST-QUICK' }).waitFor();
+    await page.goto(origin + '/policies/quick-policy');
+    await btn('Sonra tamamla').click();
+    await page.getByText('Kontrol gerekenler listesinde bekliyor.').waitFor();
+    await link('Borç ve ilk ödeme').click();
+    stage = 'finance-create';
+    assert.equal(await page.locator('input[name="amount"]').inputValue(), '12000,00');
+    await page.locator('input[name="first"]').fill('5000');
+    await page.locator('select[name="method"]').selectOption('CASH');
+    await page.locator('input[name="date"]').fill(date(-2));
+    await page.getByLabel('Borcu ve ilk tahsilatı onaylıyorum').check();
+    await btn('Alacağı kaydet').click();
+    await balance('7.000,00');
+    stage = 'finance-overdue';
+    await page.goto(origin + '/finance');
+    await btn('Gecikenler').click();
+    await page.locator('.finance-late dd').filter({ hasText: '7.000,00' }).waitFor();
+    await page.screenshot({ path: 'dist/finance-desktop.png' });
+    await page.setViewportSize({ width: 320, height: 820 });
+    assert(await noOverflow());
+    await page.screenshot({ path: 'dist/finance-phone.png', fullPage: true });
+    await btn('Tahsilat ekle').click();
+    const pay = async (amount, expected) => {
+      await page.locator('input[name="amount"]').fill(amount);
+      assert(await noOverflow());
+      await page.getByLabel('Bu tutarı acentenin aldığını onaylıyorum').check();
+      await btn('Tahsilatı kaydet').click();
+      await balance(expected);
+    };
+    stage = 'finance-second';
+    await page.locator('select[name="method"]').selectOption('CARD');
+    await pay('3000', '4.000,00');
+    await link('Müşteri kartı').click();
+    stage = 'finance-customer';
+    await link('Tahsilat ekle').click();
+    await btn('Kalan tutarı kullan').click();
+    assert.equal(await page.locator('input[name="amount"]').inputValue(), '4000,00');
+    assert.equal(await page.locator('select[name="method"]').inputValue(), '');
+    await page.locator('select[name="method"]').selectOption('BANK');
+    await pay('4000,00', '0,00');
+    await page.getByText('Tahsil edildi', { exact: true }).first().waitFor();
+    assert.equal(await btn('Hatalı kaydı düzelt').count(), 0);
+    await page.goto(origin + '/finance');
+    await btn('Gelen ödemeler').click();
+    await page.locator('.finance-balance-key dd').filter({ hasText: '12.000,00' }).waitFor();
+    assert.equal(await page.locator('.finance-movement').count(), 3);
+    assert(await noOverflow());
+    await page.screenshot({ path: 'dist/finance-activity.png', fullPage: true });
+    let ownerPage;
+    for (const index of [2, 0]) {
+      stage = 'finance-role-' + index;
+      const actor = await browser.newPage({
+        ignoreHTTPSErrors: true,
+        viewport: { width: 1280, height: 840 },
+      });
+      actor.setDefaultTimeout(15000);
+      await actor.goto(origin);
+      await actor.getByLabel('E-posta', { exact: true }).fill(app.DEMO_USERS[index].email);
+      await actor.getByLabel('Şifre', { exact: true }).fill(passwords[index]);
+      await actor.getByRole('button', { name: 'Giriş Yap', exact: true }).click();
+      await actor.getByRole('heading', { name: 'Yenilemeler', exact: true }).waitFor();
+      await actor.goto(origin + '/finance');
+      if (index === 2) {
+        await actor.getByText('Erişim izni gerekli', { exact: true }).waitFor();
+        assert.equal(await actor.getByText('Sentetik Kurum').count(), 0);
+      } else {
+        await actor.getByRole('button', { name: 'Ödenenler' }).click();
+        await actor.getByRole('button', { name: 'Detayı aç' }).click();
+        await actor.locator('.finance-history').filter({ hasText: 'Ahmet' }).waitFor();
+        stage = 'finance-owner-reverse';
+        await actor.setViewportSize({ width: 360, height: 840 });
+        await actor.getByRole('button', { name: 'Hatalı kaydı düzelt' }).first().click();
+        await actor.getByLabel('Düzeltme nedeni *').selectOption('DATA_ERROR');
+        await actor.getByLabel('Düzeltmeyi ve nedenini onaylıyorum').check();
+        await actor.getByRole('button', { name: 'Ters kaydı oluştur' }).click();
+        await actor
+          .locator('.finance-record .finance-balance-key dd')
+          .filter({ hasText: '4.000,00' })
+          .waitFor();
+        await actor.getByText('Diğer işlemler', { exact: true }).click();
+        await actor.getByRole('button', { name: 'Alacağı veya vadeyi düzelt' }).click();
+        await actor.locator('input[name="date"]').fill('');
+        await actor.locator('select[name="reason"]').selectOption('DUE_DATE_CHANGED');
+        await actor.getByLabel('Düzeltmeyi ve nedenini onaylıyorum').check();
+        await actor.getByRole('button', { name: 'Düzeltmeyi kaydet' }).click();
+        await actor
+          .locator('.finance-record .finance-balance dd')
+          .filter({ hasText: 'Vade belirlenmedi' })
+          .waitFor();
+      }
+      if (index === 0) ownerPage = actor;
+      else await actor.close();
+    }
+    assert.equal((await demo.db.prepare('SELECT COUNT(*) n FROM finance_entries').first()).n, 4);
+    assert.deepEqual(
+      (
+        await demo.db
+          .prepare("SELECT method FROM finance_entries WHERE kind='PAYMENT' ORDER BY amount_minor")
+          .all()
+      ).results.map((r) => r.method),
+      ['CARD', 'BANK', 'CASH'],
+    );
+    stage = 'finance-undated';
+    await page.goto(origin + '/finance');
+    await page.locator('input[name=q]').fill('Sentetik Kurum');
+    const seen = page.waitForRequest((req) => req.url().includes('/api/finance/search'));
+    await btn('Ara').click();
+    const privateSearch = await seen;
+    assert.equal(privateSearch.method(), 'POST');
+    assert(!privateSearch.url().includes('Sentetik'));
+    assert(!page.url().includes('Sentetik'));
+    await btn('Vade belirlenmedi').click();
+    await page.locator('.finance-table').filter({ hasText: 'Sentetik Kurum' }).waitFor();
+    await btn('Gecikenler').click();
+    await page.locator('.finance-empty').waitFor();
+    stage = 'finance-duplicate';
+    await btn('Vade belirlenmedi').click();
+    await btn('Tahsilat ekle').click();
+    await page.locator('input[name="amount"]').fill('3000');
+    await page.locator('select[name="method"]').selectOption('CARD');
+    await page.getByLabel('Bu tutarı acentenin aldığını onaylıyorum').check();
+    await btn('Tahsilatı kaydet').click();
+    await btn('Mevcut kaydı gör').waitFor();
+    assert(await noOverflow());
+    await btn('Mevcut kaydı gör').click();
+    await balance('4.000,00');
+    assert.equal((await demo.db.prepare('SELECT COUNT(*) n FROM finance_entries').first()).n, 4);
+    stage = 'finance-owner-review';
+    await demo.db
+      .prepare(
+        "UPDATE policies SET gross_premium_minor=800000,version=version+1 WHERE id='quick-policy'",
+      )
+      .run();
+    await ownerPage.goto(origin + '/finance');
+    const ownerBtn = (name) => ownerPage.getByRole('button', { name, exact: true });
+    await ownerBtn('Kontrol gerekenler').click();
+    await ownerBtn('Detayı aç').click();
+    await ownerBtn('Borcu kesinleştir').click();
+    await ownerPage.locator('input[name="amount"]').fill('8000');
+    await ownerPage.locator('select[name="reason"]').selectOption('CUSTOMER_AGREED');
+    await ownerPage.getByLabel('Düzeltmeyi ve nedenini onaylıyorum').check();
+    await ownerBtn('Düzeltmeyi kaydet').click();
+    await ownerPage
+      .locator('.finance-record:visible .finance-balance-key dd')
+      .filter({ hasText: /^0,00/ })
+      .waitFor();
+    await ownerPage.goto(origin + '/finance');
+    await ownerBtn('Gelen ödemeler').click();
+    await ownerPage.locator('.finance-balance-key dd').filter({ hasText: '8.000,00' }).waitFor();
+    assert.equal(await ownerPage.locator('.finance-movement').count(), 4);
+    await ownerPage.close();
+    console.info(
+      'FINANCE PASS employee, owner, unauthorized member, policy, installments, overdue, customer, reversal, undated, 320 and 1440',
+    );
+  } else if (process.argv.includes('--tracking')) {
+    stage = 'external-tracking';
+    await seedRenewalMatrix();
+    const btn = (name) => page.getByRole('button', { name, exact: true });
+    await page.setViewportSize({ width: 375, height: 844 });
+    await page.goto(origin + '/customers/new');
+    await page.getByLabel('Ad', { exact: true }).fill('Vade');
+    await page.getByLabel('Soyad', { exact: true }).fill('Denemesi');
+    await btn('Kaydet ve vade takibi ekle').click();
+    const form = page.locator('.tracking-form');
+    await form.waitFor();
+    await form.getByLabel('Branş').selectOption('renew-home');
+    await form.getByLabel('Poliçenin bitiş tarihi').fill(date(4));
+    await form.getByLabel(/Ayırt edici/).fill('Yazlık ev');
+    await form.locator('summary').click();
+    await form.getByLabel(/Sigorta şirketi/).selectOption('company-2');
+    await form.getByText(/Bugün Yenilemeler/).waitFor();
+    assert(await noOverflow());
+    await page.screenshot({ path: 'dist/tracking-mobile.png' });
+    await btn('Takibi kaydet').click();
+    await page.getByText(/Takip kaydedildi/).waitFor();
+    const panel = page.getByRole('region', { name: 'Vade takipleri' });
+    await panel.getByText(/Yazlık ev/).waitFor();
+    await btn('Vade takibi ekle').click();
+    await form.getByLabel('Branş').selectOption('renew-home');
+    await form.getByLabel(/Vade belli değil/).check();
+    await form.getByLabel('Aranacak tarih').fill(date(350));
+    await form.getByLabel(/Ayırt edici/).fill('Diğer ev');
+    await btn('Takibi kaydet').click();
+    await panel.getByText(/Diğer ev/).waitFor();
+    await page.goto(origin + '/renewals');
+    await panel.getByText(/Yazlık ev/).waitFor();
+    assert.equal(await panel.getByText(/Diğer ev/).count(), 0);
+    assert(await noOverflow());
+    await page.screenshot({ path: 'dist/tracking-list.png' });
+    await page.setViewportSize({ width: 1366, height: 850 });
+    await page.goto(origin + '/renewals?view=PORTFOLIO');
+    await panel.getByText(/Diğer ev/).waitFor();
+    assert.equal(await panel.getByRole('link', { name: 'Takibi aç' }).count(), 2);
+    assert.equal(await page.locator('.renewal-empty:visible').count(), 0);
+    assert.equal(await page.locator('.renewal-table-wrapper:visible').count(), 0);
+    await page.screenshot({ path: 'dist/tracking-portfolio.png' });
+    await panel.getByRole('link', { name: 'Takibi aç' }).first().click();
+    await page.getByRole('heading', { name: 'Vade takibi', exact: true }).waitFor();
+    assert(await noOverflow());
+    stage = 'tracking-issue';
+    await btn('Poliçelendirme').click();
+    await btn('Yeni poliçe kaydet').click();
+    const issue = page.locator('.issue-policy-form:visible');
+    await issue.getByLabel(/^Poliçe numarası/).fill('VAD-TAK-100');
+    assert.equal(await issue.getByLabel(/Kayıtlı teklif/).count(), 0);
+    assert.equal(await issue.getByLabel(/^Branş/).inputValue(), 'renew-home');
+    assert.equal(await issue.getByLabel(/^Başlangıç tarihi/).inputValue(), date(4));
+    await issue.getByLabel(/^Brüt prim/).fill('2350');
+    await issue.getByLabel(/^Ödeme yöntemi/).selectOption('demo-payment');
+    await issue.getByRole('button', { name: 'Devam et', exact: true }).click();
+    await issue.getByRole('button', { name: 'Poliçeyi kaydet', exact: true }).click();
+    await page
+      .getByText('Poliçe kaydı doğrulandı ve takip kapatıldı.', { exact: true })
+      .first()
+      .waitFor();
+    await page.goto(origin + '/renewals?view=PORTFOLIO');
+    await panel.getByText(/Diğer ev/).waitFor();
+    assert.equal(await panel.getByText(/Yazlık ev/).count(), 0);
+    stage = 'tracking-next-year';
+    await panel.getByRole('link', { name: 'Takibi aç' }).click();
+    await btn('Sonuçlandır').click();
+    await btn('Bu yıl bizden almadı').click();
+    const loss = page.locator('.sales-loss form:visible');
+    await loss.getByLabel(/Poliçelendirilmedi nedeni/).selectOption({ index: 1 });
+    assert(await loss.getByLabel('Gelecek yıl tekrar ara').isChecked());
+    await loss.getByLabel('Özeti kontrol ettim, kaydet').check();
+    await loss.getByRole('button', { name: 'Sonucu ve takibi kaydet' }).click();
+    await page.getByText('Sonuç kaydedildi.', { exact: true }).first().waitFor();
+    await page.goto(origin + '/renewals?view=PORTFOLIO');
+    await panel.getByText(/Diğer ev/).waitFor();
+    assert.equal(await panel.getByRole('link', { name: 'Takibi aç' }).count(), 1);
+    const anniversary = new Date(date(350) + 'T00:00:00Z');
+    const month = anniversary.getUTCMonth();
+    anniversary.setUTCFullYear(anniversary.getUTCFullYear() + 1);
+    if (month !== anniversary.getUTCMonth()) anniversary.setUTCDate(0);
+    assert.equal(
+      await panel.locator('time').getAttribute('datetime'),
+      anniversary.toISOString().slice(0, 10),
+    );
+    console.info(
+      'TRACKING PASS registration, two risks, current vs future, direct policy and next year followup',
+    );
+  } else if (process.argv.includes('--handoff')) {
     const { scenarios, originId } = await seedRenewalMatrix();
     stage = 'agency-handoff';
     const { checkHandoff } = await import('./agency-handoff.mjs');
@@ -325,7 +601,7 @@ try {
       }
       const menuButton = row.getByRole('button', { name: 'İşlem', exact: true });
       await menuButton.scrollIntoViewIfNeeded();
-      if (fromList) await menuButton.click();
+      assert.equal(await row.getByRole('link', { name: 'Teklifler' }).count(), 0);
       await row
         .getByRole('link', { name: fromList ? 'Poliçeyi yenile' : 'Görüşmeyi aç', exact: true })
         .click();
@@ -345,9 +621,8 @@ try {
       };
       page.on('request', recordWon);
       const form = page.getByRole('form', { name: 'Poliçelendirme adımları', exact: true });
-      const offer = form.getByLabel('Kayıtlı teklif', { exact: false });
-      await offer.selectOption('NONE');
-      await form.getByRole('button', { name: 'Devam et', exact: true }).click();
+      assert.equal(await form.getByLabel('Poliçe numarası').inputValue(), entry.old);
+      assert.equal(await form.getByLabel('Kayıtlı teklif').count(), 0);
       assert.equal(await form.getByLabel('Branş', { exact: false }).inputValue(), entry.branch);
       assert.equal(
         await form.getByLabel('Sigorta şirketi', { exact: false }).inputValue(),
@@ -355,7 +630,7 @@ try {
       );
       assert.equal(await form.getByLabel('Ürün', { exact: true }).count(), 0);
       assert.equal(await noOverflow(), true);
-      await form.getByLabel('Yeni poliçe numarası', { exact: false }).fill(entry.old + '-YENI');
+      await form.getByLabel('Poliçe numarası', { exact: false }).fill(entry.old + '-YENI');
       await form.getByLabel('Başlangıç tarihi', { exact: false }).fill(date(entry.days));
       await form.getByLabel('Bitiş tarihi', { exact: false }).fill(date(365 + entry.days));
       await form.getByLabel('Brüt prim', { exact: false }).fill('1500,50');
@@ -617,46 +892,19 @@ try {
     console.info('RENEWAL_OPERATIONS PASS floating menu and stable row heights at 1440, 390, 320');
 
     if (!process.argv.includes('--finish')) {
-      stage = 'multiple-company-quotes';
+      stage = 'direct-renewal-without-offers';
       await page.goto(origin + '/renewals');
-      await firstRow.getByRole('link', { name: 'Teklifler', exact: true }).click();
-      await page.waitForURL('**/renewals/*?section=quotes');
-      await page.getByRole('heading', { name: 'Deniz Yılmaz', exact: true }).waitFor();
-      const offers = page.getByRole('form', { name: 'Teklif tutarları', exact: true });
-      const companies = ['Anadolu Sigorta', ...[2, 3, 4, 5].map((n) => 'Sentetik Sigorta ' + n)];
-      for (const [index, company] of companies.entries()) {
-        if (index === 1) await page.setViewportSize({ width: 390, height: 900 });
-        await offers.getByLabel(company, { exact: true }).fill(String((index + 1) * 10000 + 100));
-      }
-      await offers.getByRole('button', { name: 'Tutarları kaydet', exact: true }).click();
-      await offers.getByText('5 teklif tutarı kaydedildi.', { exact: true }).waitFor();
-      assert.equal(new URL(page.url()).searchParams.get('section'), 'quotes');
-      await page.reload();
-      for (const company of companies) {
-        const row = offers.getByRole('row').filter({ hasText: company });
-        await row.getByText('Tutar kaydedildi', { exact: true }).waitFor();
-      }
-      assert.equal(await noOverflow(), true);
-      const selected = offers.getByRole('row').filter({ hasText: companies[3] });
-      await selected.getByRole('button', { name: 'Müşteri bunu seçti' }).click();
-      await selected.getByRole('button', { name: 'Poliçeleştir' }).click();
-      await page
-        .getByRole('heading', { name: 'Yenilemeden yeni poliçe oluştur', exact: true })
-        .waitFor();
-      const issue = page.getByRole('form', { name: 'Poliçelendirme adımları' });
-      // A quoted insurer can be missing a product. Refreshing the catalog must keep the choice.
-      await issue.getByText(/bu branşta aktif ürünü yok/i).waitFor();
-      assert.equal(await issue.getByLabel(/^Yeni poliçe numarası/).count(), 0);
+      await firstRow.getByRole('link', { name: 'Görüşmeyi aç' }).click();
+      assert.equal(await page.getByRole('form', { name: 'Teklif tutarları' }).count(), 0);
+      await page.getByRole('button', { name: 'Teklif geçmişi' }).click();
+      await page.getByText('Eski teklif belgeleri').waitFor();
+      assert.equal(await page.getByRole('button', { name: 'Tutarları kaydet' }).count(), 0);
       await demo.db
         .prepare(
           "INSERT INTO insurance_products(id,agency_id,insurer_id,branch_id,code,name) VALUES('product-4','demo-agency','company-4','demo-branch','KASKO4','Kasko 4')",
         )
         .run();
-      await issue.getByRole('button', { name: 'Poliçe seçeneklerini yenile', exact: true }).click();
-      await issue.getByRole('button', { name: 'Devam et', exact: true }).click();
-      assert.equal(await issue.getByLabel(/^Sigorta şirketi/).inputValue(), 'company-4');
-      assert.equal(await issue.getByLabel(/^Brüt prim/).inputValue(), '40100.00');
-      console.info('RENEWAL_OPERATIONS PASS five insurers and direct policy form');
+      console.info('RENEWAL_OPERATIONS PASS history separated from renewal');
     }
 
     stage = 'quick-company-note';
@@ -762,21 +1010,19 @@ try {
     );
 
     if (!process.argv.includes('--finish')) {
-      for (const destination of ['offer', 'policy']) {
-        stage = 'registration-company-' + destination;
-        const offer = destination === 'offer';
-        await page.setViewportSize({ width: offer ? 320 : 390, height: 860 });
+      {
+        stage = 'customer-to-policy';
+        await page.setViewportSize({ width: 390, height: 860 });
         await page.goto(origin + '/customers/new');
         const field = (name) => page.getByLabel(name, { exact: true });
         const button = (name) => page.getByRole('button', { name, exact: true });
         await field('Ad').fill('Yeni');
-        await field('Soyad').fill(offer ? 'Teklif' : 'Poliçe');
-        await field('Sigorta şirketi (zorunlu)').selectOption('company-4');
-        await field('Şirket müşteri no (zorunlu)').fill(offer ? '004001' : '004002');
-        await button(offer ? 'Kaydet ve teklif tutarı gir' : 'Kaydet ve poliçe ekle').click();
-        await page.waitForURL(
-          offer ? '**/customers/*?section=sales&offer=new' : '**/policies/new?customerId=*',
-        );
+        await field('Soyad').fill('Poliçe');
+        await field('Sigorta şirketi').selectOption('company-4');
+        await field('Şirket müşteri no (isteğe bağlı)').fill('004002');
+        assert.equal(await button('Kaydet ve teklif tutarı gir').count(), 0);
+        await button('Kaydet ve poliçe ekle').click();
+        await page.waitForURL('**/policies/new?customerId=*');
         await field('Sigorta şirketi')
           .getByRole('option', { name: 'Sentetik Sigorta 4' })
           .waitFor({ state: 'attached' });
@@ -786,19 +1032,9 @@ try {
           .waitFor({ state: 'attached' });
         assert.equal(await field('Branş').inputValue(), 'demo-branch');
         assert.equal(await noOverflow(), true);
-        if (offer) {
-          const due = field('Takip zamanı (İstanbul)');
-          assert.equal(await due.inputValue(), '');
-          await page.getByRole('button', { name: /^Yarın/ }).click();
-          assert.match(await due.inputValue(), /T10:00$/);
-          await field('Teklif tutarı (TL)').fill('4250,50');
-          await button('Tutarı kaydet').click();
-          await page.getByText('Teklif tutarı kaydedildi.', { exact: true }).waitFor();
-          await page.getByRole('link', { name: 'Teklifi aç', exact: true }).click();
-          await page.getByText('Sentetik Sigorta 4', { exact: true }).first().waitFor();
-        } else {
+        {
+          assert.equal(await field('Başlangıç tarihi').inputValue(), date(0));
           await field('Poliçe numarası').fill('STAFF-FOUR');
-          await button('Bugün').click();
           await field('Brüt prim').fill('4250,50');
           const created = page.waitForResponse(
             (r) => r.url().endsWith('/api/policies') && r.request().method() === 'POST',
@@ -811,7 +1047,7 @@ try {
           assert.equal(saved.productId, 'product-4');
           await page.getByRole('heading', { name: 'STAFF-FOUR', exact: true }).waitFor();
         }
-        console.info('RENEWAL_OPERATIONS PASS registration company and single branch', destination);
+        console.info('RENEWAL_OPERATIONS PASS registration company and single branch', stage);
       }
     }
   }

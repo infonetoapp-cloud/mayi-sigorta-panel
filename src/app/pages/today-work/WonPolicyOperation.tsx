@@ -29,6 +29,7 @@ import {
 interface Props {
   mode?: 'LINK_POLICY' | 'CREATE_POLICY';
   autoStart?: boolean;
+  useSourceDefaults?: boolean;
   startWith?: { revisionId: string; n: number };
   completedFollowup?: boolean;
   onDismiss?: () => void;
@@ -953,7 +954,7 @@ export function WonPolicyOperation(props: Props) {
                 onEdit={exit.markEdited}
                 task={target}
                 sourcePolicyId={target.policyId ?? undefined}
-                useSourceDefaults={!!props.autoStart}
+                useSourceDefaults={props.useSourceDefaults ?? !!props.autoStart}
                 preferredPriceRevisionId={props.startWith?.revisionId}
                 suggestedStartDate={target.policyEndDate ?? undefined}
                 masked={masked}
@@ -1178,140 +1179,138 @@ export function WonPolicyOperation(props: Props) {
                         tahsis edilir. Önceki tahsis varsa kayıt reddedilir; kısmi/paylaşımlı tahsis
                         desteklenmez.
                       </p>
-                      <Button type="button" onClick={() => void loadQuotes()}>
-                        İsteğe bağlı gönderildi kayıtlı teklifleri oku
-                      </Button>
-                      {(quoteCursor || quoteNext) && (
-                        <div className="customer-form-actions">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            disabled={busy || !!pending || !!accepted}
-                            onClick={() => void loadQuotes(null)}
-                          >
-                            İlk teklif sayfası
-                          </Button>
-                          {quoteNext && (
+                      <details open={!!quote || !!price}>
+                        <summary>Geçmiş bir teklifi bağla (isteğe bağlı)</summary>
+                        <Button type="button" onClick={() => void loadQuotes()}>
+                          İsteğe bağlı gönderildi kayıtlı teklifleri oku
+                        </Button>
+                        {(quoteCursor || quoteNext) && (
+                          <div className="customer-form-actions">
                             <Button
                               type="button"
                               variant="outline"
                               disabled={busy || !!pending || !!accepted}
-                              onClick={() => void loadQuotes(quoteNext)}
+                              onClick={() => void loadQuotes(null)}
                             >
-                              Diğer teklifler
+                              İlk teklif sayfası
                             </Button>
-                          )}
-                        </div>
-                      )}
-                      <WonPriceOptionStatus
-                        prices={prices}
-                        reload={() => {
-                          if (price) setRequiresSourceChoice(true);
-                          setPrice(null);
-                          setConfirmed(false);
-                          setReason('');
-                          prices.reload();
-                        }}
-                      />
-                      {(quotes || matchingPrices.length > 0 || requiresSourceChoice) && (
-                        <label>
-                          İsteğe bağlı kabul edilecek teklif
-                          <select
-                            value={price ? priceOptionKey(price) : (quote?.version.id ?? '')}
-                            onChange={(e) => {
-                              const q = quotes?.find(
-                                (q) => q.current_version_id === e.target.value,
-                              );
-                              setQuote(q ? eligible(q) : null);
-                              setPrice(
-                                matchingPrices.find(
-                                  (option) => priceOptionKey(option) === e.target.value,
-                                ) ?? null,
-                              );
-                              setRequiresSourceChoice(false);
-                              setReason('');
-                              setConfirmed(false);
-                            }}
-                          >
-                            {requiresSourceChoice && (
-                              <option value="" disabled>
-                                Teklifi yeniden seçin
-                              </option>
+                            {quoteNext && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                disabled={busy || !!pending || !!accepted}
+                                onClick={() => void loadQuotes(quoteNext)}
+                              >
+                                Diğer teklifler
+                              </Button>
                             )}
-                            <option value={requiresSourceChoice ? 'NONE' : ''}>
-                              Teklif kaydı olmadan devam et
-                            </option>
-                            <WonPriceChoices options={matchingPrices} />
-                            {quotes?.map((q) => {
-                              const v = eligible(q);
-                              return v ? (
-                                <option key={q.id} value={v.version.id}>
-                                  {q.id} / v{v.version.version_number} —{' '}
-                                  {completionMoney(
-                                    v.version.gross_premium_minor,
-                                    v.version.currency,
-                                  )}
+                          </div>
+                        )}
+                        <WonPriceOptionStatus
+                          prices={prices}
+                          reload={() => {
+                            if (price) setRequiresSourceChoice(true);
+                            setPrice(null);
+                            setConfirmed(false);
+                            setReason('');
+                            prices.reload();
+                          }}
+                        />
+                        {(quotes || matchingPrices.length > 0 || requiresSourceChoice) && (
+                          <label>
+                            İsteğe bağlı kabul edilecek teklif
+                            <select
+                              value={price ? priceOptionKey(price) : (quote?.version.id ?? '')}
+                              onChange={(e) => {
+                                const q = quotes?.find(
+                                  (q) => q.current_version_id === e.target.value,
+                                );
+                                setQuote(q ? eligible(q) : null);
+                                setPrice(
+                                  matchingPrices.find(
+                                    (option) => priceOptionKey(option) === e.target.value,
+                                  ) ?? null,
+                                );
+                                setRequiresSourceChoice(false);
+                                setReason('');
+                                setConfirmed(false);
+                              }}
+                            >
+                              {requiresSourceChoice && (
+                                <option value="" disabled>
+                                  Teklifi yeniden seçin
                                 </option>
-                              ) : null;
-                            })}
-                          </select>
-                        </label>
-                      )}
-                      {quote || price ? (
-                        <>
-                          {price && (
-                            <p>
-                              Müşteri kabulü · {price.insurerName} ·{' '}
-                              {completionMoney(price.amountMinor, price.currency)}
-                            </p>
-                          )}
-                          {quote && (
-                            <p>
-                              Seçili gönderildi kayıtlı teklif sürümü: {quote.version.id}; ürün:{' '}
-                              {quote.version.product_id}; prim:{' '}
-                              {completionMoney(
-                                quote.version.gross_premium_minor,
-                                quote.version.currency,
                               )}
-                              ; geçerlilik: {quote.version.valid_until}. Gönderildi kaydı gerçek
-                              mesaj teslimi kanıtı değildir.
-                            </p>
-                          )}
-                          {diff.length > 0 && (
-                            <>
-                              <p>Teklif/poliçe farkı: {diff.join(' · ')}</p>
-                              <label>
-                                Teklif farkının nedeni
-                                <select
-                                  value={reason}
-                                  onChange={(e) => {
-                                    setReason(e.target.value);
-                                    setConfirmed(false);
-                                  }}
-                                >
-                                  <option value="">Neden seçin</option>
-                                  <option value="CUSTOMER_CONFIRMED">
-                                    Müşterinin onayladığı son poliçe bilgileri farklı
+                              <option value={requiresSourceChoice ? 'NONE' : ''}>
+                                Teklif kaydı olmadan devam et
+                              </option>
+                              <WonPriceChoices options={matchingPrices} />
+                              {quotes?.map((q) => {
+                                const v = eligible(q);
+                                return v ? (
+                                  <option key={q.id} value={v.version.id}>
+                                    {q.id} / v{v.version.version_number} —{' '}
+                                    {completionMoney(
+                                      v.version.gross_premium_minor,
+                                      v.version.currency,
+                                    )}
                                   </option>
-                                  <option value="PREMIUM_CHANGED">Prim değişti</option>
-                                  <option value="CURRENCY_CHANGED">Para birimi değişti</option>
-                                  <option value="PRODUCT_CHANGED">Ürün / teminat değişti</option>
-                                  <option value="PERIOD_CHANGED">Poliçe dönemi değişti</option>
-                                </select>
-                              </label>
+                                ) : null;
+                              })}
+                            </select>
+                          </label>
+                        )}
+                        {quote || price ? (
+                          <>
+                            {price && (
                               <p>
-                                Seçtiğiniz neden poliçe ile teklif arasındaki farkla birlikte
-                                kaydedilir.
+                                Müşteri kabulü · {price.insurerName} ·{' '}
+                                {completionMoney(price.amountMinor, price.currency)}
                               </p>
-                            </>
-                          )}
-                        </>
-                      ) : (
-                        <p>
-                          Teklif seçilmedi; kazanıldı sonucu hiçbir teklifin kabul edildiği anlamına
-                          gelmez.
-                        </p>
-                      )}
+                            )}
+                            {quote && (
+                              <p>
+                                Seçili gönderildi kayıtlı teklif sürümü: {quote.version.id}; ürün:{' '}
+                                {quote.version.product_id}; prim:{' '}
+                                {completionMoney(
+                                  quote.version.gross_premium_minor,
+                                  quote.version.currency,
+                                )}
+                                ; geçerlilik: {quote.version.valid_until}. Gönderildi kaydı gerçek
+                                mesaj teslimi kanıtı değildir.
+                              </p>
+                            )}
+                            {diff.length > 0 && (
+                              <>
+                                <p>Teklif/poliçe farkı: {diff.join(' · ')}</p>
+                                <label>
+                                  Teklif farkının nedeni
+                                  <select
+                                    value={reason}
+                                    onChange={(e) => {
+                                      setReason(e.target.value);
+                                      setConfirmed(false);
+                                    }}
+                                  >
+                                    <option value="">Neden seçin</option>
+                                    <option value="CUSTOMER_CONFIRMED">
+                                      Müşterinin onayladığı son poliçe bilgileri farklı
+                                    </option>
+                                    <option value="PREMIUM_CHANGED">Prim değişti</option>
+                                    <option value="CURRENCY_CHANGED">Para birimi değişti</option>
+                                    <option value="PRODUCT_CHANGED">Ürün / teminat değişti</option>
+                                    <option value="PERIOD_CHANGED">Poliçe dönemi değişti</option>
+                                  </select>
+                                </label>
+                                <p>
+                                  Seçtiğiniz neden poliçe ile teklif arasındaki farkla birlikte
+                                  kaydedilir.
+                                </p>
+                              </>
+                            )}
+                          </>
+                        ) : null}
+                      </details>
                       <label>
                         <input
                           type="checkbox"

@@ -40,6 +40,7 @@ const outcomeSchema = z.strictObject({
 export function SalesLossSection({
   caseId,
   recordName,
+  tracking = false,
   result,
   canOperate,
   onRisk,
@@ -47,6 +48,7 @@ export function SalesLossSection({
 }: {
   caseId: string;
   recordName?: string;
+  tracking?: boolean;
   result: string;
   canOperate: () => boolean;
   onRisk: (risk: Risk) => void;
@@ -326,8 +328,9 @@ export function SalesLossSection({
             {!editing && (
               <>
                 <p>
-                  Müşteri hâlâ karar veriyorsa takip zamanını güncelleyin. Kesin olarak
-                  yaptırmadıysa gerekçesiyle kapatın.
+                  {tracking
+                    ? 'Müşteri başka yerden aldıysa gelecek yılın takibi hazır gelir. Bitiş tarihini biliyorsanız düzeltebilirsiniz.'
+                    : 'Müşteri hâlâ karar veriyorsa takip zamanını güncelleyin. Kesin olarak yaptırmadıysa gerekçesiyle kapatın.'}
                 </p>
                 <Button
                   ref={trigger}
@@ -338,16 +341,16 @@ export function SalesLossSection({
                   aria-controls={`${id}-form`}
                   onClick={() => void load()}
                 >
-                  Poliçelendirilmedi
+                  {tracking ? 'Bu yıl bizden almadı' : 'Poliçelendirilmedi'}
                 </Button>
               </>
             )}
             {editing && context && !denied && (
               <RecordEditorLayout
                 id={`${id}-heading`}
-                title="Teklif çalışmasını kapat"
+                title={tracking ? 'Bu yıl bizden almadı' : 'Teklif çalışmasını kapat'}
                 titleRef={heading}
-                back="Teklif çalışmasına dön"
+                back={tracking ? 'Takibe dön' : 'Teklif çalışmasına dön'}
                 onBack={closeEditor}
                 locked={locked}
                 context={<p>{recordName ?? 'Teklif çalışması'}</p>}
@@ -402,7 +405,9 @@ export function SalesLossSection({
                         checked={mode === 'FOLLOW_UP'}
                         onChange={() => setMode('FOLLOW_UP')}
                       />
-                      <label htmlFor={`${id}-yes`}>Sonraki dönem tekrar takip et</label>
+                      <label htmlFor={`${id}-yes`}>
+                        {tracking ? 'Gelecek yıl tekrar ara' : 'Sonraki dönem tekrar takip et'}
+                      </label>
                     </div>
                     <div className="sales-loss-choice">
                       <input

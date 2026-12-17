@@ -1399,6 +1399,7 @@ function Workspace({ owner }: { owner: boolean }) {
                       >
                         <RenewalOutcomesSection
                           cycleEnabled
+                          lossCycleFrom={selected.policyEndDate ?? undefined}
                           key={'outcomes:' + interactionKey}
                           task={selected}
                           issueRequest={

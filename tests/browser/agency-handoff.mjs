@@ -96,8 +96,8 @@ export async function checkHandoff({
       await shot(writer, 'communication' + turn);
       await tap(role(writer, 'button', 'Poliçeyi yenile'));
       const form = role(writer, 'form', 'Poliçelendirme adımları');
-      await form.getByLabel('Kayıtlı teklif').selectOption('NONE');
-      await tap(role(form, 'button', 'Devam et'));
+      assert.equal(await form.getByLabel('Poliçe numarası').inputValue(), entry.old);
+      assert.equal(await form.getByLabel('Kayıtlı teklif').count(), 0);
       at('form');
       const start = form.getByLabel('Başlangıç tarihi');
       const end = form.getByLabel('Bitiş tarihi');
@@ -108,7 +108,8 @@ export async function checkHandoff({
         await form.getByLabel('Sigorta şirketi').inputValue(),
       );
       await shot(writer, 'form' + turn);
-      await form.getByLabel('Yeni poliçe numarası').fill(entry.old + '-YENI');
+      const renewedNumber = turn === 0 ? entry.old : entry.old + '-YENI';
+      if (turn !== 0) await form.getByLabel('Poliçe numarası').fill(renewedNumber);
       assert.equal(await form.getByLabel('Sigorta şirketi').inputValue(), 'demo-insurer');
       assert.equal(await start.inputValue(), startDay);
       assert.equal(await end.inputValue(), endDay);
@@ -119,7 +120,7 @@ export async function checkHandoff({
       await shot(writer, 'check' + turn);
       await tap(role(form, 'button', 'Poliçeyi kaydet'));
       const receipt = role(writer, 'region', 'Kaydedilen poliçe');
-      await receipt.getByText(entry.old + '-YENI', { exact: true }).waitFor();
+      await receipt.getByText(renewedNumber, { exact: true }).waitFor();
       await receipt.getByText(entry.plate, { exact: true }).waitFor();
       await receipt.locator('time[datetime="' + endDay + '"]').waitFor();
       await shot(writer, 'saved' + turn);
@@ -154,13 +155,14 @@ export async function checkHandoff({
       at('profile to selected policy and back');
       const policyLink = writer
         .locator('.customer-section-record')
-        .filter({ hasText: entry.old + '-YENI' });
+        .filter({ hasText: renewedNumber })
+        .filter({ has: writer.locator('time[datetime="' + opens + '"]') });
       await policyLink.getByText(entry.plate, { exact: true }).waitFor();
       await policyLink.locator('time[datetime="' + opens + '"]').waitFor();
       await policyLink.scrollIntoViewIfNeeded();
       await shot(writer, 'profile' + turn);
       await tap(policyLink);
-      await role(writer, 'heading', entry.old + '-YENI').waitFor();
+      await role(writer, 'heading', renewedNumber).waitFor();
       await shot(writer, 'policy' + turn);
       await tap(role(writer, 'link', 'Müşterinin poliçelerine dön'));
       await policyLink.waitFor();

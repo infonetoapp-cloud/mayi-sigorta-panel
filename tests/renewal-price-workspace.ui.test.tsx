@@ -1,13 +1,14 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
+import { RenewalPriceWorkspace } from '../src/app/pages/sales/RenewalPriceWorkspace';
 import SalesCasePage from '../src/app/pages/sales/SalesCases';
 import TodayWorkPage from '../src/app/pages/today-work/TodayWorkPage';
 import RenewalDetailPage from '../src/app/pages/renewals/RenewalDetailPage';
 const legacy = vi.hoisted(() => vi.fn());
 vi.mock('../src/app/pages/today-work/RenewalQuotesSection', () => ({
-  RenewalQuotesSection: () => {
-    legacy();
+  RenewalQuotesSection: (props: unknown) => {
+    legacy(props);
     return <p>Önceki teklif işlemleri</p>;
   },
 }));
@@ -40,7 +41,7 @@ function setup(
   malformed = false,
   empty = false,
   interruptProof = false,
-  startingPath = '/renewals/r1',
+  startingPath = '/legacy-editor',
   currentTaskId = () => 'task1',
   caseDetailGate?: Promise<void>,
 ) {
@@ -210,6 +211,18 @@ function setup(
   render(
     <MemoryRouter initialEntries={[startingPath]}>
       <Routes>
+        <Route
+          path="/legacy-editor"
+          element={
+            <RenewalPriceWorkspace
+              customerId="c1"
+              renewalId="r1"
+              active
+              canOperate={() => true}
+              onRisk={() => {}}
+            />
+          }
+        />
         <Route path="/today-work" element={<TodayWorkPage owner />} />
         <Route path="/sales-cases/:caseId" element={<SalesCasePage />} />
         <Route path="/renewals/:renewalId" element={<RenewalDetailPage />} />
@@ -227,29 +240,20 @@ afterEach(() => {
 const anadolu = () => screen.findByLabelText<HTMLInputElement>('Anadolu Sigorta');
 const posts = (requests: ReturnType<typeof setup>) =>
   requests.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => url);
-it('shows every company as a row with its saved amount, keeps a typed amount across sections and guards leaving', async () => {
-  const fetcher = setup();
-  const table = within(await screen.findByRole('form', { name: 'Teklif tutarları' }));
-  await table.findByText('Kayıtlı: 12.500,50 ₺');
-  expect(table.getByText('Tutar kaydedildi')).toBeTruthy();
-  expect(table.getByLabelText('Örnek Sigorta')).toBeTruthy();
+it('keeps previously entered prices readable without opening an editor from a renewal', async () => {
+  const fetcher = setup(false, false, false, false, '/renewals/r1?section=quotes');
+  await screen.findByText('12.500,50 ₺');
+  expect(screen.queryByLabelText('Anadolu Sigorta')).toBeNull();
+  expect(screen.queryByRole('button', { name: /Tutar.*kaydet|Müşteri bunu seçti/ })).toBeNull();
   expect(fetcher.mock.calls.some(([url]) => String(url).includes('operation-context'))).toBe(false);
-  fireEvent.change(await anadolu(), { target: { value: '14.200,50' } });
-  expect(table.getByText('Kaydedilecek: 14.200,50 ₺')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Görüşmeler' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Teklifler' }));
-  expect((await anadolu()).value).toBe('14.200,50');
-  expect(legacy).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('link', { name: 'Yenilemelere dön' }));
-  await screen.findByRole('button', { name: 'Bu ekranda kal' });
-  expect(screen.queryByText('Yenilemeler listesi')).toBeNull();
+  expect(posts(fetcher)).toEqual([]);
 });
 it('reads the saved amounts without waiting for the case detail', async () => {
   let releaseDetail!: () => void;
   const detailGate = new Promise<void>((resolve) => {
     releaseDetail = resolve;
   });
-  const fetcher = setup(false, false, false, false, '/renewals/r1', () => 'task1', detailGate);
+  const fetcher = setup(false, false, false, false, '/legacy-editor', () => 'task1', detailGate);
   try {
     await screen.findByText('Kayıtlı: 12.500,50 ₺');
     const urls = fetcher.mock.calls.map(([url]) => String(url));
@@ -292,7 +296,7 @@ it('refuses an amount that can be read two ways and says how to write it', async
   expect(posts(requests)).toEqual([]);
 });
 it('keeps cancelled/archived renewal price history readable and exposes no create or update controls', async () => {
-  const fetcher = setup(true);
+  const fetcher = setup(true, false, false, false, '/renewals/r1?section=quotes');
   await screen.findByText('12.500,50 ₺');
   expect(screen.queryByRole('textbox', { name: 'Anadolu Sigorta' })).toBeNull();
   expect(screen.queryByRole('button', { name: /Tutar.* kaydet|Müşteri bunu seçti/ })).toBeNull();
@@ -314,65 +318,29 @@ it('does not create a case or request a private Task when the case-list DTO is m
   expect(fetcher.mock.calls.some(([url]) => String(url).includes('operation-context'))).toBe(false);
 });
 
-async function openOfferFromCall() {
+it('opens a selected call without an offer table and loads history only on request', async () => {
+  const requests = setup(false, false, false, false, '/today-work');
   fireEvent.click(await screen.findByRole('button', { name: /Görüşmeyi aç.*Örnek Müşteri/ }));
-  // Offer amounts are part of the call panel that opens first.
-  expect(screen.getByRole('button', { name: 'Görüşme sonrası' }).getAttribute('aria-pressed')).toBe(
-    'true',
-  );
-  return anadolu();
-}
-it('saves an offer amount from a selected call, keeps it across sections and returns to work', async () => {
-  const requests = setup(false, false, true, false, '/today-work');
-  const input = await openOfferFromCall();
-  expect(legacy).not.toHaveBeenCalled();
-  fireEvent.change(input, { target: { value: '15.620,50' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Sonuç' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Görüşme sonrası' }));
-  expect((await anadolu()).value).toBe('15.620,50');
-  fireEvent.click(screen.getByRole('button', { name: 'Tutarı kaydet' }));
-  await screen.findByText('Teklif tutarı kaydedildi.');
-  await screen.findByText('Kayıtlı: 15.620,50 ₺');
-  expect(posts(requests)).toEqual([
-    '/api/customers/c1/sales-cases',
-    '/api/sales-cases/case1/prices',
-  ]);
-  // The cleared state passes through the offer, workspace and page layers before leaving is free.
-  await waitFor(() =>
-    expect(screen.getByRole('button', { name: 'Tutarı kaydet' }).hasAttribute('disabled')).toBe(
-      true,
-    ),
-  );
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  const details = (await screen.findByText('Teklif geçmişi')).closest('details')!;
+  expect(details.open).toBe(false);
+  expect(requests.mock.calls.some(([url]) => String(url).includes('/prices?'))).toBe(false);
+  details.open = true;
+  fireEvent(details, new Event('toggle'));
+  await screen.findByText('12.500,50 ₺');
+  expect(screen.queryByLabelText('Anadolu Sigorta')).toBeNull();
+  expect(posts(requests)).toEqual([]);
+  const documents = screen.getByText('Eski teklif belgeleri').closest('details')!;
+  documents.open = true;
+  fireEvent(documents, new Event('toggle'));
+  await screen.findByText('Önceki teklif işlemleri');
+  expect(legacy.mock.calls.at(-1)?.[0]).toMatchObject({ renewalOpen: false });
   fireEvent.click(screen.getByRole('button', { name: 'Görev listesine dön' }));
   await screen.findByRole('heading', { name: 'Takip listesi' });
 });
-it('does not start a first offer against a different task that replaced the selected one', async () => {
-  let currentTask = 'task1';
-  const requests = setup(false, false, true, false, '/today-work', () => currentTask);
-  const input = await openOfferFromCall();
-  currentTask = 'successor';
-  fireEvent.change(input, { target: { value: '15.620,50' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Tutarı kaydet' }));
-  await screen.findByText(/Teklif kaydı için bu yenilemenin açık takibine erişim gerekiyor/);
-  expect((await anadolu()).value).toBe('15.620,50');
-  expect(requests.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
-});
-
-it('uses the shared amount form in the main sales case and keeps confirmation after refreshing the record', async () => {
+it('opens an existing case with history but no new price entry', async () => {
   const requests = setup(false, false, false, false, '/sales-cases/case1');
-  const add = await screen.findByRole('button', { name: 'Yeni teklif tutarı gir' });
-  expect(screen.queryByRole('form', { name: 'Teklif kaydı' })).toBeNull();
-  fireEvent.click(add);
-  const form = within(await screen.findByRole('form', { name: 'Teklif kaydı' }));
-  await form.findByText('Anadolu Sigorta', { selector: 'p' });
-  expect(screen.queryByRole('heading', { name: 'Şirket fiyatları' })).toBeNull();
-  fireEvent.change(form.getByLabelText('Teklif tutarı (TL)'), { target: { value: '15.620,50' } });
-  fireEvent.click(form.getByRole('button', { name: 'Tutarı kaydet' }));
-  await screen.findByText('15.620,50 ₺', { selector: '.sales-price-amount' });
-  expect(screen.getByText('Teklif tutarı kaydedildi.')).toBeTruthy();
-  expect(screen.queryByRole('form', { name: 'Teklif kaydı' })).toBeNull();
-  expect(
-    requests.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => url),
-  ).toEqual(['/api/sales-cases/case1/prices/price1/revisions']);
+  await screen.findByText('12.500,50 ₺');
+  expect(screen.queryByRole('button', { name: 'Yeni teklif tutarı gir' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Fiyat gir' })).toBeNull();
+  expect(posts(requests)).toEqual([]);
 });

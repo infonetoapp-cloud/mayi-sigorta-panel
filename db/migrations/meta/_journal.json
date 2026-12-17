@@ -344,6 +344,27 @@
       "when": 1797076800000,
       "tag": "0048_customer_presence",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "6",
+      "when": 1797494400000,
+      "tag": "0049_insurer_branch_catalog",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "6",
+      "when": 1797501600000,
+      "tag": "0050_external_tracking",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "6",
+      "when": 1797505200000,
+      "tag": "0051_finance_tracking",
+      "breakpoints": true
     }
   ]
 }

@@ -356,7 +356,7 @@ export function registerLocalAuthRoutes(
       const grants =
         row.kind === 'NORMAL' && member?.type !== 'OWNER'
           ? await c.env.DB.prepare(
-              'SELECT DISTINCT permission_code AS code FROM membership_permissions WHERE membership_id=? ORDER BY permission_code',
+              "SELECT DISTINCT permission_code AS code FROM membership_permissions WHERE membership_id=? AND (permission_code NOT IN ('finance.read','finance.manage','finance.correct') OR finance_approved=1) ORDER BY permission_code",
             )
               .bind(row.membership_id)
               .all<{ code: string }>()

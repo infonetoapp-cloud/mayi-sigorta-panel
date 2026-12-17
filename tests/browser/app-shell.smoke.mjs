@@ -114,8 +114,7 @@ async function checkDelivery(page, index) {
     await page.getByRole('heading', { name: 'Deniz Yılmaz', exact: true }).waitFor();
     for (const action of ['Poliçeyi yenile', 'Yenilenmedi olarak kaydet', 'Takip', 'Not ekle'])
       assert.equal(await button(action).count(), 0);
-    await button('Teklifler').click();
-    await page.getByText('Teklifleri görüntüleme yetkiniz yok.', { exact: true }).waitFor();
+    assert.equal(await button('Teklif geçmişi').count(), 0);
     await fit();
     stage = 'read-only-create';
     await page.goto(host + '/customers/new');
@@ -980,8 +979,8 @@ async function checkCustomerDemographics(page, index) {
   page.on('request', countWrites);
   const evidence = resolve('dist/release-audit/customer-create');
   await mkdir(evidence, { recursive: true });
-  await form.getByLabel('Sigorta şirketi (zorunlu)').selectOption('demo-insurer');
-  await form.getByLabel('Şirket müşteri no (zorunlu)').fill('CHECK-' + width);
+  await form.getByLabel('Sigorta şirketi').selectOption('demo-insurer');
+  await form.getByLabel('Şirket müşteri no (isteğe bağlı)').fill('CHECK-' + width);
   await form.getByLabel('Ad', { exact: true }).fill('Deniz');
   await form.getByLabel('Soyad', { exact: true }).fill('Yılmaz');
   await form.getByRole('button', { name: 'Müşteriyi kaydet', exact: true }).click();
@@ -999,14 +998,17 @@ async function checkCustomerDemographics(page, index) {
   const card = await popup;
   await card.getByRole('heading', { name: 'Deniz Yılmaz', exact: true }).waitFor();
   await card.close();
-  assert.equal(await form.getByLabel('Şirket müşteri no (zorunlu)').inputValue(), 'CHECK-' + width);
+  assert.equal(
+    await form.getByLabel('Şirket müşteri no (isteğe bağlı)').inputValue(),
+    'CHECK-' + width,
+  );
   assert.equal(writes, 0);
   page.off('request', countWrites);
   stage = 'customer-demographics-create-' + width;
   await form.getByLabel('Ad', { exact: true }).fill('Sentetik');
   await form.getByLabel('Soyad', { exact: true }).fill(lastName);
   assert.equal(await form.getByText('Henüz kayıt oluşturulmadı.', { exact: true }).count(), 0);
-  await form.getByLabel('Şirket müşteri no (zorunlu)').fill('DEMO-D-' + width);
+  await form.getByLabel('Şirket müşteri no (isteğe bağlı)').fill('DEMO-D-' + width);
   await page.evaluate(() => globalThis.scrollTo({ top: 0, behavior: 'instant' }));
   await page.screenshot({ path: join(evidence, 'create-' + width + '.png'), fullPage: true });
   await form.locator('.customer-extra summary').click();
@@ -1152,19 +1154,8 @@ async function issueSavedOffer(page, width, customerId, renewal) {
   stage = 'choose-' + kind + '-' + width;
   const button = (name) => page.getByRole('button', { name, exact: true });
   const revise = !renewal && width === 1440;
-  if (!renewal) {
-    await button('Yeni teklif tutarı gir').click();
-    const quick = page.getByRole('form', { name: 'Teklif kaydı' });
-    await quick.waitFor();
-    if (revise) {
-      await quick.getByLabel('Teklif tutarı (TL)').fill('11975,25');
-      await quick.getByRole('button', { name: 'Tutarı kaydet' }).click();
-      await quick.waitFor({ state: 'hidden', timeout: 10000 });
-      await page.getByText('Teklif tutarı kaydedildi.', { exact: true }).waitFor();
-      await page.getByText('11.975,25 ₺', { exact: true }).waitFor();
-    } else await button('Tutar girişini kapat').click();
-  }
-  await button('Müşteri bunu seçti').click({ timeout: 10000 });
+  assert.equal(await button('Yeni teklif tutarı gir').count(), 0);
+  assert.equal(await button('Müşteri bunu seçti').count(), 0);
   await button('Poliçeleştir').waitFor({ timeout: 10000 });
   await snap('chosen');
   stage = 'transfer-' + kind + '-' + width;
@@ -1306,83 +1297,97 @@ async function checkCustomerOfferContext(page, index) {
   await page.goto(origin + '/customers/new');
   await page.getByLabel('Ad', { exact: true }).fill('Teklif');
   await page.getByLabel('Soyad', { exact: true }).fill(`Provası ${width}`);
-  await page.getByLabel('Sigorta şirketi (zorunlu)', { exact: true }).selectOption('demo-insurer');
-  await page.getByLabel('Şirket müşteri no (zorunlu)', { exact: true }).fill(`OFFER-${width}`);
-  await page.getByRole('button', { name: 'Kaydet ve teklif tutarı gir', exact: true }).click();
-  await page.getByRole('heading', { name: 'Yeni teklif', exact: true }).waitFor();
-  assert.match(page.url(), /\/customers\/[^/?]+\?section=sales&offer=new$/u);
-  await page.getByRole('heading', { name: `Teklif Provası ${width}`, exact: true }).waitFor();
-  const offer = page.getByRole('form', { name: 'Teklif kaydı' });
-  await offer.getByText('Anadolu Sigorta', { exact: true }).waitFor();
-  await offer.getByLabel('Branş', { exact: true }).selectOption('demo-branch');
-  const due = new Date(Date.now() + 86400000).toISOString().slice(0, 16);
-  await offer.getByLabel('Takip zamanı (İstanbul)', { exact: true }).fill(due);
-  const amount = offer.getByLabel('Teklif tutarı (TL)');
-  await amount.fill('12.500,50');
-
-  stage = `customer-offer-context-${width}`;
-  const trigger = offer.getByRole('button', { name: 'Poliçe ve görüşme özeti' });
-  await trigger.click();
+  await page.getByLabel('Sigorta şirketi', { exact: true }).selectOption('demo-insurer');
+  await page.getByLabel('Şirket müşteri no (isteğe bağlı)', { exact: true }).fill(`OFFER-${width}`);
+  assert.equal(await page.getByRole('button', { name: 'Kaydet ve teklif tutarı gir' }).count(), 0);
+  const saved = page.waitForResponse(
+    (res) => res.url().endsWith('/api/customers') && res.request().method() === 'POST',
+  );
+  await page.getByRole('button', { name: 'Müşteriyi kaydet', exact: true }).click();
+  const customerId = (await (await saved).json()).data.id;
+  await page.waitForURL('**/customers/' + customerId + '*');
   const panel = page.getByRole('dialog', { name: 'Poliçe ve görüşme özeti' });
-  await panel.getByText('Görüntülenebilen görüşme kaydı yok.', { exact: true }).waitFor();
-  await panel.getByText('Görüntülenebilen poliçe kaydı yok.', { exact: true }).waitFor();
-  await page.keyboard.press('Escape');
-  await panel.waitFor({ state: 'hidden' });
-  await page.waitForFunction(
-    () => globalThis.document.activeElement?.textContent?.trim() === 'Poliçe ve görüşme özeti',
-  );
-  assert.equal(await amount.inputValue(), '12.500,50');
-  assert.equal(await offer.getByLabel('Takip zamanı (İstanbul)').inputValue(), due);
-  assert.equal(await offer.getByLabel('Branş', { exact: true }).inputValue(), 'demo-branch');
-
-  stage = `customer-offer-save-${width}`;
-  const createCasePattern = '**/api/customers/*/sales-cases';
-  const attempts = [];
-  if (index === 0)
-    await page.route(createCasePattern, async (route) => {
-      const request = route.request();
-      if (request.method() !== 'POST') return route.continue();
-      attempts.push({ key: request.headers()['idempotency-key'], body: request.postData() });
-      if (attempts.length !== 1) return route.continue();
-      const committed = await route.fetch();
-      assert.equal(committed.status(), 201);
-      await route.fulfill({
-        status: 503,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          success: false,
-          error: { code: 'TEST_LOST_RESPONSE', message: 'Temsilî bağlantı kesintisi.' },
-        }),
-      });
-    });
-  await offer.getByRole('button', { name: 'Tutarı kaydet', exact: true }).click();
-  if (index === 0) await offer.getByRole('button', { name: 'Kaydı tekrar kontrol et' }).click();
-  await offer.getByText('Teklif tutarı kaydedildi.', { exact: true }).waitFor();
-  if (index === 0) {
-    assert.deepEqual(attempts, [attempts[0], attempts[0]]);
-    await page.unroute(createCasePattern);
-  }
-  const history = await page.request.get(
-    new URL('/api' + new URL(page.url()).pathname + '/history', origin).href,
-  );
-  assert.equal(history.status(), 200);
-  const { data } = await history.json();
-  assert.equal(data.items.filter((row) => row.kind === 'PRICE').length, 1);
-  assert.equal(data.items.find((row) => row.kind === 'PRICE').amountMinor, 1250050);
   if (offerOnly) {
-    const id = new URL(page.url()).pathname.split('/').at(-1);
-    await page.getByRole('link', { name: 'Teklifi aç', exact: true }).click();
-    await issueSavedOffer(page, width, id, false);
+    // Seed a previously accepted price in the local demo. The live UI only reads it.
+    const historicCase = (id, renewalId = null) =>
+      page.evaluate(
+        async ({ id, renewalId, width }) => {
+          if (globalThis.location.hostname !== 'localhost') throw Error('Local demo only');
+          const csrf = (await (await globalThis.fetch('/api/csrf-token')).json()).data.token;
+          async function post(path, body) {
+            const res = await globalThis.fetch('/api/' + path, {
+              method: 'POST',
+              headers: {
+                'content-type': 'application/json',
+                'x-csrf-token': csrf,
+                'idempotency-key': globalThis.crypto.randomUUID(),
+              },
+              body: JSON.stringify(body),
+            });
+            const data = await res.json();
+            if (!data.success) throw Error(path + ' ' + data.error.code);
+            return data.data;
+          }
+          const task = renewalId
+            ? (
+                await (
+                  await globalThis.fetch('/api/renewals/' + renewalId + '/operation-context')
+                ).json()
+              ).data
+            : null;
+          const c = await post(
+            'customers/' + id + '/sales-cases',
+            renewalId
+              ? {
+                  context: 'RENEWAL',
+                  renewalId,
+                  expectedVersion: task.renewalVersion,
+                  expectedPrimaryTaskId: task.taskId,
+                  expectedPrimaryTaskVersion: task.taskVersion,
+                }
+              : {
+                  context: 'NEW_BUSINESS',
+                  branchId: 'demo-branch',
+                  cycleDate: null,
+                  dateBasis: 'MANUAL',
+                  followup: { dueAt: new Date(Date.now() + 86400000).toISOString() },
+                },
+          );
+          const base = 'sales-cases/' + c.caseId;
+          const p = await post(base + '/prices', {
+            expectedCaseVersion: c.caseVersion,
+            insurerId: 'demo-insurer',
+            amountMinor: !renewalId && width === 1440 ? 1197525 : 1250050,
+            currency: 'TRY',
+            termsNote: null,
+            offeredPeriod: null,
+          });
+          let version = p.caseVersion;
+          for (const event of ['SHARED', 'CUSTOMER_ACCEPTED']) {
+            const e = await post(base + '/price-events', {
+              expectedCaseVersion: version,
+              revisionId: p.revisionId,
+              event,
+              occurredAt: new Date().toISOString(),
+              expectedTaskId: c.taskId,
+              expectedTaskVersion: c.taskVersion,
+            });
+            version = e.caseVersion;
+          }
+          return c.caseId;
+        },
+        { id, renewalId, width },
+      );
+    const sale = await historicCase(customerId);
+    await page.goto(origin + '/sales-cases/' + sale);
+    await issueSavedOffer(page, width, customerId, false);
     const sample = [2, 4, 3][index];
     const renewal = await demo.db
       .prepare('SELECT id FROM renewal_opportunities WHERE expiring_policy_id=?')
       .bind('demo-policy-' + sample)
       .first();
-    stage = 'renewal-offer-create-' + width;
+    await historicCase('demo-customer-' + sample, renewal.id);
     await page.goto(origin + '/renewals/' + renewal.id + '?section=quotes');
-    const table = page.getByRole('form', { name: 'Teklif tutarları' });
-    await table.getByLabel('Anadolu Sigorta', { exact: true }).fill('12500,50', { timeout: 9000 });
-    await table.getByRole('button', { name: 'Tutarı kaydet' }).click();
     await issueSavedOffer(page, width, 'demo-customer-' + sample, true);
   }
 
@@ -1447,10 +1452,10 @@ async function checkCustomerOfferContext(page, index) {
     await picker.getByRole('link', { name: 'Yeni müşteri ekle' }).click();
     await page.getByLabel('Ad', { exact: true }).fill('Poliçe');
     await page.getByLabel('Soyad', { exact: true }).fill('Denemesi ' + width);
+    await page.getByLabel('Sigorta şirketi', { exact: true }).selectOption('demo-insurer');
     await page
-      .getByLabel('Sigorta şirketi (zorunlu)', { exact: true })
-      .selectOption('demo-insurer');
-    await page.getByLabel('Şirket müşteri no (zorunlu)', { exact: true }).fill('POLICY-' + width);
+      .getByLabel('Şirket müşteri no (isteğe bağlı)', { exact: true })
+      .fill('POLICY-' + width);
     const customerResponse = page.waitForResponse(
       (res) => res.url().endsWith('/api/customers') && res.request().method() === 'POST',
     );
@@ -1760,7 +1765,7 @@ async function checkCustomerProfile(page) {
     İletişim: 'İletişim bilgileri',
     'Poliçeler ve yenilemeler': 'Poliçeler',
     Araçlar: 'Araçlar',
-    'Teklif çalışmaları': 'Teklif çalışmaları',
+    'Teklif geçmişi': 'Teklif çalışmaları',
   };
   const edge = (a, b) => {
     if (Math.abs(a - b) > 1) console.error('CUSTOMER_PROFILE_GEOMETRY', stage, a, b);
@@ -2078,6 +2083,13 @@ try {
       continue;
     }
     await page.goto('https://localhost:8443/finance?view=OPEN');
+    await page
+      .getByRole('heading', {
+        name: index === 0 ? 'Tahsilatlar' : 'Erişim izni gerekli',
+        exact: true,
+      })
+      .waitFor();
+    await page.goto('https://localhost:8443/renewals');
     await page.waitForURL('https://localhost:8443/renewals');
     await page.getByRole('heading', { name: 'Yenilemeler', exact: true }).waitFor();
     if (profileOnly) {
@@ -2189,11 +2201,9 @@ try {
         await page.getByLabel('Şirket unvanı', { exact: true }).fill(name);
         await page.getByLabel('Vergi no (zorunlu)', { exact: true }).fill(`900000000${index}`);
       }
+      await page.getByLabel('Sigorta şirketi', { exact: true }).selectOption('demo-insurer');
       await page
-        .getByLabel('Sigorta şirketi (zorunlu)', { exact: true })
-        .selectOption('demo-insurer');
-      await page
-        .getByLabel('Şirket müşteri no (zorunlu)', { exact: true })
+        .getByLabel('Şirket müşteri no (isteğe bağlı)', { exact: true })
         .fill(`00-smoke-${index}-${type}`);
       for (const width of [1440, 768, 360]) {
         await page.setViewportSize({ width, height: 900 });

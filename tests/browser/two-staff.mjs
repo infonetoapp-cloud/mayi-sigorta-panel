@@ -99,9 +99,8 @@ export async function checkTwoStaff({
   async function prepareWin(p, e) {
     await p.goto(path(e) + '?section=renew');
     const form = p.getByRole('form', { name: 'Poliçelendirme adımları', exact: true });
-    await form.getByLabel('Kayıtlı teklif').selectOption('NONE');
-    await button(form, 'Devam et').click();
-    await form.getByLabel('Yeni poliçe numarası').fill(e.old + '-YENI');
+    assert.equal(await form.getByLabel('Poliçe numarası').inputValue(), e.old);
+    await form.getByLabel('Poliçe numarası').fill(e.old + '-YENI');
     await form.getByLabel('Başlangıç tarihi').fill(date(e.days));
     await form.getByLabel('Bitiş tarihi').fill(date(365 + e.days));
     await form.getByLabel('Brüt prim').fill('1500,50');
@@ -223,7 +222,7 @@ export async function checkTwoStaff({
       assert.equal(await form.locator('select').first().inputValue(), 'demo-loss-price');
       assert.equal(await form.getByLabel(/sonucunu ve seçili nedeni/).isChecked(), false);
     } else {
-      const draft = stale.getByLabel('Yeni poliçe numarası');
+      const draft = stale.getByLabel('Poliçe numarası');
       assert.equal(await draft.inputValue(), e.old + '-YENI');
       assert(await draft.isDisabled());
     }

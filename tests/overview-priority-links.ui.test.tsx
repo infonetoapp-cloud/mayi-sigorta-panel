@@ -81,9 +81,7 @@ it('opens the existing authorized workflow for each priority task type', async (
   ).toBe('/tasks/general%2Fone');
 
   expect(
-    other
-      .getByRole('link', { name: /^Teklif çalışmasını aç: .*Teklif takibi/ })
-      .getAttribute('href'),
+    other.getByRole('link', { name: /^Takip detayını aç: .*Teklif takibi/ }).getAttribute('href'),
   ).toBe('/sales-cases/sale%2Fone');
   expect(
     other.getByRole('link', { name: /^Görüşmeyi aç: .*Yenileme takibi/ }).getAttribute('href'),

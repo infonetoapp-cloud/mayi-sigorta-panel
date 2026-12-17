@@ -6,6 +6,7 @@ import { Button } from '../../components/ui/button';
 
 const actions = [
   ['renew', 'Poliçeyi yenile'],
+  ['followup', 'Daha sonra ara'],
   ['note', 'Not ekle'],
   ['lost', 'Yenilenmedi olarak kaydet'],
 ] as const;
@@ -22,7 +23,9 @@ export function RenewalRowActions({
   rememberPosition: (event: MouseEvent<HTMLElement>, anchor?: HTMLElement) => void;
 }) {
   const allowed = useRenewalAccess();
-  const visible = actions.filter(([action]) => allowed[action]);
+  const visible = actions.filter(
+    ([action]) => allowed[action] && (action !== 'renew' || !!renewalStartsLabel),
+  );
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
