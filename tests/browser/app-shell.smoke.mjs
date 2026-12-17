@@ -1775,7 +1775,7 @@ async function checkCustomerProfile(page) {
   for (const width of [1440, 1024, 768, 390, 320]) {
     stage = `profile-overview-${width}`;
     await page.setViewportSize({ width, height: 900 });
-    await nav.getByRole('link', { name: 'Geçmiş' }).click();
+    await nav.getByRole('link', { name: 'Geçmiş', exact: true }).click();
     await page
       .getByRole('region', { name: 'Sigorta özeti' })
       .getByText(/yürürlükte poliçe/)
@@ -1827,13 +1827,13 @@ async function checkCustomerProfile(page) {
       edge(section.content.left, overview.content.left);
       edge(section.content.right, overview.content.right);
     }
-    await nav.getByRole('link', { name: 'Geçmiş' }).click();
+    await nav.getByRole('link', { name: 'Geçmiş', exact: true }).click();
     await page.getByRole('link', { name: 'Not ekle', exact: true }).click();
     await page.getByRole('heading', { name: 'Müşteri Notları', exact: true }).waitFor();
     await page.goBack();
     await nav
       .locator('a[aria-current="page"]')
-      .and(nav.getByRole('link', { name: 'Geçmiş' }))
+      .and(nav.getByRole('link', { name: 'Geçmiş', exact: true }))
       .waitFor();
     await nav.getByRole('link', { name: 'İletişim' }).click();
     stage = `profile-dialog-${width}`;
@@ -1869,7 +1869,7 @@ async function checkCustomerProfile(page) {
   await editVehicle.getByRole('button', { name: 'Vazgeç' }).click();
 
   stage = 'profile-insurer-number';
-  await nav.getByRole('link', { name: 'Geçmiş' }).click();
+  await nav.getByRole('link', { name: 'Geçmiş', exact: true }).click();
   await page.getByRole('button', { name: 'Müşteri numarası ekle / düzelt' }).click();
   const insurerNumber = page.getByRole('dialog', { name: 'Müşteri numarası ekle veya düzelt' });
   await insurerNumber
