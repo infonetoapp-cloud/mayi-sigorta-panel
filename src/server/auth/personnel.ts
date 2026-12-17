@@ -187,9 +187,19 @@ function replacePermissions(
     ...grants.map((g) =>
       db
         .prepare(
-          'INSERT INTO membership_permissions(id,membership_id,permission_code,scope) VALUES(?,?,?,?)',
+          'INSERT INTO membership_permissions(id,membership_id,permission_code,scope,finance_approved) VALUES(?,?,?,?,?)',
         )
-        .bind(crypto.randomUUID(), membershipId, g.permission_code, g.scope),
+        .bind(
+          crypto.randomUUID(),
+          membershipId,
+          g.permission_code,
+          g.scope,
+          Number(
+            g.permission_code === 'finance.read' ||
+              g.permission_code === 'finance.manage' ||
+              g.permission_code === 'finance.correct',
+          ),
+        ),
     ),
   ];
 }
@@ -413,7 +423,7 @@ async function memberGrants(db: D1Database, membershipId: string) {
   return (
     await db
       .prepare(
-        'SELECT permission_code,scope FROM membership_permissions WHERE membership_id=? ORDER BY permission_code',
+        "SELECT permission_code,scope FROM membership_permissions WHERE membership_id=? AND (permission_code NOT IN ('finance.read','finance.manage','finance.correct') OR finance_approved=1) ORDER BY permission_code",
       )
       .bind(membershipId)
       .all<{ permission_code: string; scope: string }>()
@@ -711,7 +721,7 @@ export function registerPersonnelRoutes(
       const page = rows.results.slice(0, query.data.page_size);
       const permissions = page.length
         ? await c.env.DB.prepare(
-            `SELECT p.membership_id,p.permission_code,p.scope FROM membership_permissions p JOIN agency_memberships m ON m.id=p.membership_id WHERE m.agency_id=? AND m.id IN (SELECT value FROM json_each(?))`,
+            `SELECT p.membership_id,p.permission_code,p.scope FROM membership_permissions p JOIN agency_memberships m ON m.id=p.membership_id WHERE m.agency_id=? AND (p.permission_code NOT IN ('finance.read','finance.manage','finance.correct') OR p.finance_approved=1) AND m.id IN (SELECT value FROM json_each(?))`,
           )
             .bind(row.agency_id, JSON.stringify(page.map((m) => m.id)))
             .all()

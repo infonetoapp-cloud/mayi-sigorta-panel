@@ -38,7 +38,7 @@ const initial = {
 type Fields = typeof initial;
 interface Attempt {
   insurerId: string;
-  next?: 'profile' | 'policy' | 'offer';
+  next?: 'profile' | 'policy' | 'tracking';
   body: string;
   key: string;
 }
@@ -65,6 +65,8 @@ function CustomerCreateForm() {
   });
   const canReadQuote = useCan('quote.read');
   const canManageQuote = useCan('quote.manage');
+  const canReadTask = useCan('task.read'),
+    canCreateTask = useCan('task.create');
   const { create: canCreatePolicy } = usePolicyAccess();
   const [type, setType] = useState<CustomerType>('INDIVIDUAL');
   const [draft, setDraft] = useState({ ...initial, phone: startingPhone });
@@ -103,11 +105,13 @@ function CustomerCreateForm() {
           setDraft((old) => (old.insurerId ? old : { ...old, insurerId: preferred }));
         }
         if (!result.data.length)
-          setInsurerError('Aktif sigorta şirketi yok. Katalogdan bir şirket eklenmesi gerekiyor.');
+          setInsurerError('Aktif şirket yok. Müşteriyi şirket numarası olmadan kaydedebilirsiniz.');
       })
       .catch(() => {
         if (!controller.signal.aborted)
-          setInsurerError('Sigorta şirketleri yüklenemedi. Yeniden deneyin.');
+          setInsurerError(
+            'Şirketler yüklenemedi. Müşteriyi şirket numarası olmadan kaydedebilirsiniz.',
+          );
       });
     return () => controller.abort();
   }, [insurerLoad]);
@@ -298,12 +302,12 @@ function CustomerCreateForm() {
       void navigate(
         current.next === 'policy'
           ? `/policies/new?customerId=${encodeURIComponent(envelope.data.id)}`
-          : `/customers/${encodeURIComponent(envelope.data.id)}${current.next === 'offer' ? '?section=sales&offer=new' : ''}`,
+          : `/customers/${encodeURIComponent(envelope.data.id)}${current.next === 'tracking' ? '?tracking=new' : ''}`,
         {
           replace: true,
           state: {
             customerCreated: true,
-            ...(current.next === 'offer' || current.next === 'policy'
+            ...(current.next === 'policy'
               ? {
                   registration: {
                     customerId: envelope.data.id,
@@ -347,9 +351,15 @@ function CustomerCreateForm() {
       invalid.taxNumber = values.taxNumber
         ? 'Vergi no 10 rakamdan oluşmalıdır.'
         : 'Vergi no zorunludur.';
-    if (!values.insurerId || !insurers.some((insurer) => insurer.id === values.insurerId))
+    if (
+      values.customerNumber &&
+      (!values.insurerId || !insurers.some((insurer) => insurer.id === values.insurerId))
+    )
       invalid.insurerId = 'Sigorta şirketi seçin.';
-    if (!manualCustomerNumberSchema.safeParse(values.customerNumber).success)
+    if (
+      values.customerNumber &&
+      !manualCustomerNumberSchema.safeParse(values.customerNumber).success
+    )
       invalid.customerNumber = 'Geçerli bir müşteri no girin (en fazla 100 karakter).';
     if (values.email && !z.email().safeParse(values.email).success)
       invalid.email = 'Geçerli bir e-posta adresi girin.';
@@ -376,7 +386,9 @@ function CustomerCreateForm() {
       ...(type === 'INDIVIDUAL'
         ? { firstName: values.firstName, lastName: values.lastName }
         : { companyTitle: values.companyTitle, taxNumber: values.taxNumber }),
-      insurerNumber: { insurerId: values.insurerId, customerNumber: values.customerNumber },
+      ...(values.customerNumber
+        ? { insurerNumber: { insurerId: values.insurerId, customerNumber: values.customerNumber } }
+        : {}),
       email: values.email || null,
       phone: values.phone || null,
       address: values.address || null,
@@ -393,7 +405,7 @@ function CustomerCreateForm() {
         : { body, insurerId: values.insurerId, key: crypto.randomUUID() };
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
     const next = submitter instanceof HTMLElement ? submitter.dataset.next : undefined;
-    snapshot.next = next === 'policy' || next === 'offer' ? next : 'profile';
+    snapshot.next = next === 'policy' || next === 'tracking' ? next : 'profile';
     attempt.current = snapshot;
     // A quick Enter must not bypass the delayed lookup while typing.
     setReview(null);
@@ -589,7 +601,7 @@ function CustomerCreateForm() {
               <legend>Sigorta şirketi bilgileri</legend>
               <div className="customer-form-grid">
                 <div>
-                  <label htmlFor="new-insurerId">Sigorta şirketi (zorunlu)</label>
+                  <label htmlFor="new-insurerId">Sigorta şirketi</label>
                   <select
                     id="new-insurerId"
                     name="insurerId"
@@ -624,10 +636,10 @@ function CustomerCreateForm() {
                     </p>
                   )}
                 </div>
-                {field('customerNumber', 'Şirket müşteri no (zorunlu)', 100)}
+                {field('customerNumber', 'Şirket müşteri no (isteğe bağlı)', 100)}
               </div>
               <small id="customer-number-hint">
-                Sigorta şirketinin verdiği numarayı başındaki sıfırlarla birlikte yazın.
+                Numara varsa başındaki sıfırlarla birlikte yazın. Daha sonra da ekleyebilirsiniz.
               </small>
             </fieldset>
             <details ref={optional} className="customer-extra">
@@ -683,9 +695,14 @@ function CustomerCreateForm() {
                     <Button type="submit" disabled={locked}>
                       Müşteriyi kaydet
                     </Button>
-                    {canReadQuote && canManageQuote && (
-                      <Button type="submit" data-next="offer" variant="outline" disabled={locked}>
-                        Kaydet ve teklif tutarı gir
+                    {canReadQuote && canManageQuote && canReadTask && canCreateTask && (
+                      <Button
+                        type="submit"
+                        data-next="tracking"
+                        variant="outline"
+                        disabled={locked}
+                      >
+                        Kaydet ve vade takibi ekle
                       </Button>
                     )}
                     {canCreatePolicy && (

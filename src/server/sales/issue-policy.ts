@@ -408,6 +408,48 @@ export async function issueSalesPolicy(
       wonPolicyVersionAssertion(db, actor.agencyId, target),
     );
   }
+  if (row.trackingVehicleId) {
+    const vehicle = await db
+      .prepare(
+        "SELECT version FROM customer_vehicles WHERE agency_id=? AND customer_id=? AND id=? AND status='ACTIVE'",
+      )
+      .bind(actor.agencyId, row.customerId, row.trackingVehicleId)
+      .first<number>('version');
+    if (!vehicle) throw new SalesError('TRACKING_INVALID', 400);
+    if (input.result.kind === 'CREATE_POLICY') {
+      statements.push(
+        db
+          .prepare(
+            `INSERT INTO policy_vehicle_snapshots
+      (policy_id,agency_id,customer_id,vehicle_id,vehicle_version,details_json,created_at,updated_at)
+      SELECT ?,v.agency_id,v.customer_id,v.id,v.version,v.details_json,?,? FROM customer_vehicles v
+      JOIN insurance_branches b ON b.agency_id=v.agency_id AND b.id=? AND b.supports_vehicle_details=1
+      WHERE v.agency_id=? AND v.customer_id=? AND v.id=? AND v.status='ACTIVE' AND v.version=?`,
+          )
+          .bind(
+            policyId,
+            now,
+            now,
+            row.branchId,
+            actor.agencyId,
+            row.customerId,
+            row.trackingVehicleId,
+            vehicle,
+          ),
+        db
+          .prepare('INSERT INTO d1_cas_assertions(id,expected,actual) VALUES(?,1,changes())')
+          .bind(crypto.randomUUID()),
+      );
+    } else {
+      statements.push(
+        assert(
+          'FROM policy_vehicle_snapshots WHERE agency_id=? AND customer_id=? AND policy_id=? AND vehicle_id=?',
+          [actor.agencyId, row.customerId, policyId, row.trackingVehicleId],
+          'OPTIMISTIC_CONCURRENCY_CONFLICT',
+        ),
+      );
+    }
+  }
   if (input.source.kind === 'PRICE_REVISION') {
     const price = priceQuery(ctx, caseId, input, input.source);
     const terms = await db

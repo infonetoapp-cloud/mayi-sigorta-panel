@@ -62,18 +62,18 @@ Kullanıcının son talimatıyla teknik ve ürün tasarımındaki açık seçene
 | Audit / kurtarma | İlk mutasyondan audit; ilk kalıcı ortamdan yedek ve restore |
 | Gerçek veri | Local/dev/staging'de yok; kontrollü üretim güvenlik sınırında migration/kurtarma |
 | Varsayılan zaman / para | UTC zaman damgası, Europe/Istanbul iş günü; tarih-only poliçe vadeleri; integer minor-unit + currency |
-| Kapsam dışı | Acente muhasebesi ve tahsilat kaydı, ödeme alma, kart sırları, otomatik WhatsApp/teklif/poliçe, müşteri portalı, klinik sağlık kaydı |
+| Kapsam dışı | Genel muhasebe, komisyon, elektronik ödeme çekme, kart sırları, otomatik WhatsApp/teklif/poliçe, müşteri portalı, klinik sağlık kaydı |
 
 Bu kararlar uygulayıcıya alternatif seçme ödevi bırakmaz. Bir karar güncel platformda çalışmıyorsa kanıtıyla uyumlu en küçük düzeltme yapılır ve 18. bölüme kaydedilir. İş davranışı veya güvenlik sınırı değişecekse değişiklik kullanıcıya açıkça sunulur; sessizce farklı ürün yapılmaz.
 
 ## 2. V1 kapsamı ve başarı ölçütü
 
-V1 şu modülleri içerir: Bugünkü İşler, Müşteriler, Poliçeler, Yenilemeler, Teklifler, Görüşmeler, Görevler, Bildirim Merkezi, Belgeler, Raporlar, Personel ve İzinler, Kataloglar ve Ayarlar. Görüşmeler müşteri/yenileme detayında yer alır; ayrıca kalabalık bir ana menü gerektirmez.
+V1 için §16.1 kapsamındaki hedef modüller Yenilemeler, Müşteriler, Poliçeler, Vade Takipleri, Tahsilatlar, Hasarlar, Görüşmeler, Görevler, Bildirim Merkezi, Belgeler, Raporlar, Personel ve İzinler, Kataloglar ve Ayarlar olarak belirlenmiştir. Görüşmeler müşteri/yenileme detayında yer alır; ayrıca kalabalık bir ana menü gerektirmez.
 
 Korunan iş davranışları:
 
 - Bir müşteri birden çok poliçeye, poliçeler farklı sigortacılara sahip olabilir.
-- Yeni poliçede ayarlardan gelen varsayılan sigortacı Anadolu Sigorta'dır; değiştirilebilir. Bu varsayılan legacy kaynağın sigortacısını tahmin etmekte kullanılmaz.
+- Yeni poliçede ayarlardan gelen varsayılan sigortacı Anadolu Sigorta'dır; değiştirilebilir. Türkiye’de kullanılan diğer sigorta şirketleri de §16.1 kapsamındaki seçime dahildir. Bu varsayılan legacy kaynağın sigortacısını tahmin etmekte kullanılmaz.
 - Bireysel ve şirket müşterileri, şirketin birden fazla iletişim kişisi desteklenir.
 - Ödeme yöntemi ve taksit sayısı saklanır. Kart numarası, CVV, PIN, ödeme parolası ve imzalı kart talimatı saklanmaz.
 - Her yenilemede sorumlu, durum, gerçek son temas, sonraki iş, teklifler ve sonuç anlaşılır.
@@ -152,6 +152,9 @@ Kapsamlı izinlerde değerler: `NONE` (yok), `ASSIGNED` (atanmış), `AGENCY` (a
 | quote.read | T | T | Ortak teklifler |
 | quote.manage | T | T | Ortak teklif oluşturma/düzeltme/pasifleştirme |
 | interaction.read | T | T | Ortak görüşme geçmişi |
+| finance.read | — | — | Yetkili müşteri, poliçe ve branşlardaki borç ve ödeme hareketlerini görme |
+| finance.manage | — | — | Prim tutarında borç açma, ödeme ekleme, vade belirleme ve açık vadeli bekleyenleri görme. finance.read gerekir |
+| finance.correct | — | — | Farklı ana borç, mutabakat, borç iptali ve gerekçeli ters kayıt. finance.manage gerekir |
 | interaction.create | T | T | Yeni ortak görüşme |
 | interaction.correct | — | T | Gerekçeli düzeltme; eski içerik korunur |
 | task.read | A | A | Kişisel listede kendi görevleri; müşteri ve yenileme bağlamında bağlı takip |
@@ -218,6 +221,8 @@ Pasifleştirme/askıya alma erişimi durdurur; açık işleri sessizce aktarmaz 
 OWNER ad+normalize email+şablon+explicit grant snapshot'ıyla çalışan oluşturur; email trim/lowercase ile kanoniktir ve bu dilimde değişmez. Stable issuer `urn:mayisigorta:local-auth:v1`, subject rastgele internal kimliktir, email değildir. Legacy `verified_email` adı additive `email_provenance=OWNER_PROVISIONED` ile dürüstçe kullanılır; owner-provisioned email cryptographically verified değildir. Signup/customer login/acente chooser/davet isteği/public forgotten-password-reset route'u yoktur. Access veya Bearer header tek başına authenticate etmez. Önceki Access başlangıcı F-27 ile yürürlükten kalkmıştır.
 
 Paylaşımlı hesap yasaktır; kurumsal mailbox ve cihaz kilidi onboarding kontrolüdür. Tarihsel Access/JWT doğrulayıcı kanıtları geçmiş checkpoint'lerde korunur, production import grafiğine giremez. Local/staging/production ayrı bindings ve session/CSRF configuration kullanır.
+
+§16.1 son adımında sahip ve çalışanların girişine e-posta ile ikinci doğrulama eklenir. O aşamaya kadar F-27 yürürlüktedir.
 
 ### 5.2 Hassas işlem alanı — F-27
 
@@ -303,6 +308,8 @@ Tek Customer tablosu kullanılır; V1'de Individual/Company profile tabloları y
 TCKN/VKN text; doğruluk format/checksum ile kanıtlanmış sayılmaz. Kimlik numarası gerekliyse AES-GCM gibi standart authenticated encryption ile şifreli, arama için anahtarlı HMAC ve key_version ile tutulur. Plain hash kullanılmaz. Anahtar Workers secret'ında, recovery kopyası ayrı yetkidedir. Maskeleme API DTO seviyesinde yapılır; client'a tam değeri gönderip yıldızlama yapılmaz. Search tam eşleşme ve ayrıca sensitive.identity.read gerektirir.
 
 Sağlık branşında klinik tanı, test sonucu, tedavi kaydı veya medikal rapor toplanmaz. Sağlık poliçesinin gerekli sözleşme/prim bilgileri ve PDF'i HEALTH sınıfıdır; sensitive.health izinleri gerekir. Kimlik ve sağlık bilgisi ihtiyaç olmadığı halde nota veya belgeye taşınmamalı. HEALTH dokümanını GENERAL'e indirme yalnız owner'ın secure, gerekçeli incelemesiyle mümkündür; personel kategori değiştirerek kontrolü aşamaz.
+
+§16.1 uyarınca müşteri kaydı şirket müşteri numarası olmadan açılabilir. Şirket bazında verilen numaralar korunur.
 
 ### 6.4 Poliçe kimliği, dönem, zeyil ve geçmiş
 
@@ -809,6 +816,18 @@ Günlük: başarısız backup/job ve belge investigation uyarıları. Haftalık:
 
 Planlama tamamdır. Sonraki ajan açık mimari soruları yeniden tartışmak yerine aşağıdaki fazları uygular. Her fazın kabul kanıtı `UYGULAMA_DURUMU.md` dosyasına yazılır; özellik görünmesi tek başına tamam değildir.
 
+### 16.1 Acente revizyonları ve kabul sırası · 17 Aralık 2026
+
+Bu bölüm hedef davranışı belirler. Gerçek tamamlanma ve yayın durumu UYGULAMA_DURUMU.md dosyasında izlenir. Önceki kararlarla çelişen teklif, numara zorunluluğu, tahsilat ve giriş kapsamlarında bu bölüm geçerlidir.
+
+1. **Şirket ve branşlar.** Anadolu Sigorta varsayılan kalır. [SEDDK şirket listesi](https://www.seddk.gov.tr/tr/kuruluslar/sigorta-reasurans-ve-bes-sirketleri) ve [kurul kararları](https://www.seddk.gov.tr/tr/mevzuat/kurul-kararlari) esas alınır. 0049 Türkiye kataloğu hayat ve hayat dışı şirketleri kapsar. Reasürörler ile Arex, Gri, Magdeburger (1693 sayılı karar), Mellce ve Prive yeni seçeneklere alınmaz. Aynı acentede ANADOLU kodlu aktif şirketin aktif ürün bulunan aktif branşlarını diğer aktif şirketlerde kullanılabilir yap. Yalnız eksik şirkete özgü bağlantıyı ekle. Mevcut ürünleri, poliçeleri, diğer branşları ve kasıtlı kapatılmış ürünleri koru. Şirketler arası ürün kimliği paylaşma. Yeni şirket oluşturma da bu kuralı izler. Acente içindeki bu tanım, şirketlerin ticari koşullarına dair bir iddia değildir. Kabul için eşleşmeler iki kez işlendiğinde yeni kopya oluşmamalı, MAPFRE Sağlık ve araç poliçesi gerçekçi örneklerle kaydedilebilmeli.
+2. **Müşteri.** Şirket müşteri numarası isteğe bağlıdır. Yalnız numara girildiğinde aktif şirket, biçim ve tekillik denetlenir. Başındaki sıfırlar saklanır. Numarasız kayıtta dış bağlantı oluşturulmaz. Kurumsal vergi no, hassas veri, mükerrer müşteri ve yetki kontrolleri korunur. Katalog sorunu numarasız müşteri kaydını engellemez.
+3. **Vade takibi.** Müşteri kartında Poliçe ekle ve Vade takibi ekle ayrılır. Harici takip için branş ve vade veya takip zamanı yeterlidir. Araç, biliniyorsa şirket ve not eklenebilir. Aynı müşteri ve branşta birden fazla araç veya risk açık biçimde ayrılır. Mevcut yeni iş ve görev altyapısı korunur. İlk kez dışarıdan izlenen kayıt, eski bir acente poliçesine gerek duymadan ortak listede görünür. Çalışanın özel görevi paylaşılmaz. Harici kayıt, kazanılana kadar üretim, prim, yenileme oranı ve alacak hesabına girmez. Bilinen vade acentenin yenileme süresi kadar önce, vade yerine seçilen arama günü o gün görünür. Geciken açık takip kaybolmaz. Eski yenilenmemiş aktif poliçede takip kararı ve aynı riski karşılayan poliçe yoksa son bitişin bir yıl sonrası tahmini vade olarak gösterilir. Tahmin çalışanın onayına kadar yeni kayıt oluşturmaz. 29 Şubat sonraki yıl 28 Şubat’a taşınır. Tarihsiz işler ve kapalı poliçeler Sonraki dönem’de incelemeye ayrılır. Açıkça takip istenmeyen kayıtlar kendiliğinden geri gelmez.
+4. **Yenileme.** Önce mevcut açık takipler sayılır ve eski kayıtlara erişim korunur. Teklif karşılaştırma ve seçim adımları günlük akıştan çıkarılır. Tek poliçe yenileme doğrudan poliçe bilgilerine açılır. Aynı şirkette önceki numara değiştirilebilir gelir. Şirket değişiminde eski şirkete ait numara ve ürün otomatik taşınmaz. Geçmiş dönem değişmez. Mevcut poliçeyi bağlama, doğru araç kontrolü, önceki tercihten yetkili veri aktarımı ve çoklu sözleşme istisnası korunur. Yenilenmediğinde varsayılan sonraki takip açık kalır. Yeni kazanım yalnız doğru riski kapatır. Geri açma, çift tıklama ve iki kişiyle eşzamanlı işlem denenir.
+5. **Tahsilatlar.** Tüm ödemeler acenteye gelir. Genel muhasebe, komisyon ve gelir gider defteri yoktur. Ödeme yöntemi ve ödeme durumu ayrı tutulur. Bir poliçe için onaylanan borç, varsa ilk tahsilat, kalan ve ödeme vadesi görünür. Açık vadede sıfır veya kısmi ilk ödeme, ardından birden çok parça desteklenir. Vadesi belirlenmemiş borç da listelenir. Her hareket tutar, para birimi, zaman, yöntem, işlemi yapan kişi ve tekrar önleyici anahtarla kaydedilir. Bakiye borçtan geçerli tahsilatlar düşülerek kuruş hassasiyetinde hesaplanır. Farklı para birimleri toplanmaz. Fazla tahsilat, yanlış müşteri, eşzamanlı çifte ödeme ve yetkisiz erişim sunucuda atomik olarak engellenir. Yanlış işlem gerekçeli ters kayıtla düzeltilir. İptal ve prim değişiklikleri için mutabakat gerekir. Eski poliçelerden otomatik borç veya ödeme üretilmez. Aynı etiketli ödeme yöntemleri referansları korunarak sadeleştirilir. 12.000 TL borçta 5.000 + 3.000 + 4.000 TL sonrası kalan sırasıyla 7.000, 4.000 ve 0 TL olmalıdır. Borç ve hareketler müşteri, poliçe ve tahsilatlar ekranında tutarlı olmalıdır. Çalışan izinleri ayrıca sahip onayı gerektirir. Önceki finans yetkileri kendiliğinden açılmaz. İptal, para birimi sorunu, arşiv, prim değişikliği ve açık eski borçta eksik prim onayı normal bakiyeden ayrılır. İptal veya değişen prim için yetkili kişi gerekçeyle kesin tutarı onaylar. Tahsilat fazlası müşteri lehine fark olarak izlenir. Gerçek para iadesi otomatik yapılmaz. Açık vadeli aktif poliçe borç kaydı yoksa kontrol listesinde bekler. Ödeme yöntemi bilinçli seçilir. Aynı borca aynı gün aynı yöntem ve tutarla gelen ikinci ödeme için ayrıca onay alınır. Girilmiş banka işlem referansının özeti acente içinde geçerli kayıtlarda tekrar kullanılamaz. Kısmi ödemede yeni vade aynı işlemde kaydedilir. Günlük hareketler, tahsilat tarihinde artı ve düzeltme gününde eksi kaydedilir. Ödeme yöntemi ve para birimi ayrı gösterilir. Arama metni adreslere eklenmez.
+6. **Son işlev olarak iki aşamalı giriş.** Sahip ve çalışanlar için parola sonrasında e-posta kodu doğrulanmadan tam oturum açılmaz. Deneme ve tekrar gönderim sınırı, kısa süre, tek kullanım, önceki kodu geçersiz kılma, teslim sorunu ve sahip kurtarması sınanır. Kodlar loglanmaz. E-posta altyapısı ve kurtarma doğrulanana kadar mevcut giriş davranışı korunur.
+7. **Her aşamada kontrol.** Yetki ve veri kapsamı, mobil ve masaüstü, eski kayıtların okunması, denetim geçmişi, tekrar deneme ve kesinti sınanır. Finansal yetkiler ayrı verilir. Yeni yetki otomatik dağıtılmaz. Üretim öncesi güncel yedek, dönüş provası, eski ve yeni satır karşılaştırması, tüm testler ve üç kullanıcı kabulü gerekir. Canlıda önceki verileri silerek geri alma yapılmaz. Belge erişimi ve yedek uyarısı için açık kontroller ayrıca izlenir.
+
 ### Faz 1 — Güvenli temel ve personel izinleri
 
 **Çıktı:** Repo/paket/CI, React/Vite/Hono shell, typed sözleşmeler, synthetic Agency/User/Membership/Permission, audit temeli; yerel password/opaque session/own-password reauth entegrasyonu; personel izin ekranının işleyen temeli; ilk sentetik backup/restore.
@@ -892,6 +911,8 @@ Bilinmeyen personel sayısı başlangıcı durdurmaz: kabul kapasitesi 20 eşzam
 16 Eylül 2026 salt okunur gözlem: Cloudflare zone aktif ve Free Website; Access API `not_enabled`; panel DNS/Worker Custom Domain kaydı ve zone Worker route görülmedi. Bu kurulum tamamlandı anlamına gelmez. Sonraki ajan setup öncesi güncel durumu tekrar okur. Bu dokümanla hiçbir Cloudflare ayarı değiştirilmemiştir.
 
 ## 18. Kararların kapanış kaydı
+
+17 Aralık 2026 — §4.2 ile §16.1 madde 5 güncellendi. Tahsilat okuma, günlük kayıt ve mali düzeltme izinleri ayrıldı. Borç vadesi, gerçekleşen hareket ve mutabakat bekleyenler ayrı izlenir. Bu karar otomatik yetki dağıtımı veya canlı yayın başlatmaz.
 
 12 Aralık 2026 — Kullanıcı kararıyla aynı müşteride bulunan acente sahibi ve çalışanlar birbirlerinin adlarını görür. 4.3 kapsamında yalnızca görüntüleme bilgisi paylaşılır. Arama kilidi, arama düğmeleri ve arama süresi takibi kaldırıldı.
 
@@ -1106,6 +1127,8 @@ Provider proof acceptance — 8 Ekim 2026; kullanıcı `b2fef53394d58d818de3088b
 12 Aralık 2026 — Bölüm 7.2'de tek poliçe yenilemesinde araç kimliği, sürüm ve branş doğrulaması ile araç bilgisi eksik eski kayıtların davranışı açıklandı. Çoklu tahsis akışı ve kişisel görev yetkileri değişmedi.
 
 12 Aralık 2026 — Bölüm 7.2'ye geçmiş dönemler dahil araç kontrolü görünümünün koşulları ve yalnız seçilen poliçenin yetkili düzeltmesi eklendi.
+
+17 Aralık 2026 — §16.1, §2, §5, §6 ve §7 için acente geri bildirimlerinin uygulama sırasını belirler. 28 Kasım kararının borç ve tahsilat kapsamı yeniden açıldı. Tüm ödemeler acenteye yapılır. Kısmi tahsilat şarttır. Türkiye şirketleri ortak branş listesine dahil edilir. Genel muhasebe kapsam dışıdır. Sahip ve çalışan için e-posta kodu son aşamadır. §16.1 madde 3, eski yenilenmeyenlerin ortak listede tahmini vade ile görünmesini ve belirsiz tarihlerin incelemeye ayrılmasını da kapsar. Bu karar geçmiş verileri değiştirmez ve tek başına yayına izin vermez.
 
 ## 19. Ajan çalışma ve devir sözleşmesi
 

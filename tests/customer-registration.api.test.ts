@@ -81,11 +81,27 @@ it('repairs missing legacy company identifiers through their existing authorized
     data: [expect.objectContaining({ insurerId: 'reg-i', customerNumber: '000LEGACY' })],
   });
 });
-it('requires a manual company customer number for both types and a 10-digit corporate tax number', async () => {
+it('registers both types without an insurer reference and replays without duplication', async () => {
+  const before = await count();
+  for (const payload of [individual, { ...company, taxNumber: '0098765432' }]) {
+    const key = crypto.randomUUID();
+    const created = await create(payload, key);
+    expect(created.status).toBe(201);
+    const { data } = (await created.json()) as { data: { id: string } };
+    expect(await (await create(payload, key)).json()).toMatchObject({ data: { id: data.id } });
+    expect(
+      await f.db
+        .prepare('SELECT id FROM external_customer_references WHERE customer_id=?')
+        .bind(data.id)
+        .first(),
+    ).toBeNull();
+  }
+  expect(await count()).toBe(before + 2);
+});
+it('checks explicit insurer numbers and requires a 10-digit corporate tax number', async () => {
   const before = await count();
   for (const payload of [
-    individual,
-    company,
+    { type: 'COMPANY', companyTitle: 'Eksik Vergi' },
     { ...individual, insurerNumber: number('') },
     { type: 'COMPANY', companyTitle: 'Eksik Vergi', insurerNumber: number('001') },
     { ...company, taxNumber: '', insurerNumber: number('001') },

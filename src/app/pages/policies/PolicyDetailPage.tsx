@@ -130,7 +130,7 @@ function PolicyPage({ id }: { id: string }) {
                   listPositionKey: undefined,
                   savedPolicyId: id,
                 }
-              : profileReturn?.state
+              : { ...profileReturn?.state, selectedPolicyId: id }
           }
         >
           Müşterinin poliçelerine dön

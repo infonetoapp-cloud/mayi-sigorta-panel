@@ -1,4 +1,5 @@
 import {
+  trackingKey,
   salesReceiptSchema,
   salesCreateSchema,
   salesFollowupSchema,
@@ -168,6 +169,18 @@ export async function verifySalesRecovery(
       ),
       ls = links.filter((l) => l.agency_id === s.agency_id && l.case_id === s.id),
       hs = allHistory.filter((h) => h.event_code === 'CREATED' || h.event_code === 'RESCHEDULED');
+    if (successor) {
+      const parent = cases.find(
+        (p) => p.agency_id === s.agency_id && p.id === s.predecessor_case_id,
+      );
+      if (
+        !parent ||
+        ['tracking_key', 'tracking_label', 'tracking_vehicle_id', 'tracking_insurer_id'].some(
+          (k) => (s[k] ?? null) !== (parent[k] ?? null),
+        )
+      )
+        reject();
+    }
     const firstTask = allHistory[0]?.task_id;
     const replacements = allHistory.filter((h) =>
       ['CASE_LOSS_REOPENED', 'CASE_WON_CORRECTED'].includes(String(h.event_code)),
@@ -247,6 +260,10 @@ export async function verifySalesRecovery(
         const c = salesCreateSchema.parse(saved.command);
         if (
           saved.targetId !== s.customer_id ||
+          trackingKey(c.tracking) !== (s.tracking_key ?? null) ||
+          (c.tracking?.label ?? null) !== (s.tracking_label ?? null) ||
+          (c.tracking?.vehicleId ?? null) !== (s.tracking_vehicle_id ?? null) ||
+          (c.tracking?.insurerId ?? null) !== (s.tracking_insurer_id ?? null) ||
           c.branchId !== s.branch_id ||
           c.cycleDate !== s.cycle_date ||
           c.dateBasis !== s.date_basis ||

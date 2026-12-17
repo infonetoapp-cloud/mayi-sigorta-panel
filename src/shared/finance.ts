@@ -26,17 +26,37 @@ export const financeMethodLabels = {
   DEFERRED: 'Açık vade',
   CASH: 'Nakit',
   BANK: 'Havale / EFT',
-  CARD: 'Kart — acentenin aldığı ödeme',
+  CARD: 'Kart',
 } as const;
 const method = z.enum(['DEFERRED', 'CASH', 'BANK', 'CARD']);
+const referenceHash = z
+  .string()
+  .regex(/^[0-9a-f]{64}$/)
+  .optional();
+export const activitySchema = z
+  .strictObject({
+    from: date,
+    to: date,
+    offset: z.coerce.number().int().min(0).max(1000000).default(0),
+  })
+  .refine((v) => v.from <= v.to);
 export const financeCommandSchema = z.discriminatedUnion('kind', [
   z
     .object({
       kind: z.literal('CREATE'),
       policyId: id,
       expectedPolicyVersion: version,
+      customerId: id.optional(),
+      initial: z
+        .strictObject({
+          referenceHash,
+          amount,
+          receivedDate: date,
+          method: z.enum(['CASH', 'BANK', 'CARD']),
+        })
+        .optional(),
       amount,
-      dueDate: date,
+      dueDate: date.or(z.literal('')),
       method,
       allowDuplicate: z.literal(true).optional(),
     })
@@ -44,6 +64,11 @@ export const financeCommandSchema = z.discriminatedUnion('kind', [
   z
     .object({
       kind: z.literal('COLLECT'),
+      referenceHash,
+      confirmEntryId: id.optional(),
+      nextDueDate: date.optional(),
+      customerId: id.optional(),
+      policyId: id.optional(),
       receivableId: id,
       expectedVersion: version,
       amount,
@@ -63,10 +88,12 @@ export const financeCommandSchema = z.discriminatedUnion('kind', [
   z
     .object({
       kind: z.literal('ADJUST'),
+      settle: z.literal(true).optional(),
+      expectedPolicyVersion: version.optional(),
       receivableId: id,
       expectedVersion: version,
       amount,
-      dueDate: date,
+      dueDate: date.or(z.literal('')),
       reasonCode: reason,
     })
     .strict(),
@@ -82,11 +109,12 @@ export const financeCommandSchema = z.discriminatedUnion('kind', [
 export type FinanceCommand = z.infer<typeof financeCommandSchema>;
 export const financeQuerySchema = z
   .object({
-    view: z.enum(['OPEN', 'COLLECTED', 'ALL']).default('OPEN'),
+    view: z.enum(['OPEN', 'COLLECTED', 'ALL', 'REVIEW']).default('OPEN'),
     q: z.string().trim().max(80).default(''),
-    due: z.enum(['ALL', 'OVERDUE', 'TODAY']).default('ALL'),
+    due: z.enum(['ALL', 'OVERDUE', 'TODAY', 'UNDATED']).default('ALL'),
     branchId: id.optional(),
     policyId: id.optional(),
+    customerId: id.optional(),
     cursor: z.string().max(1600).optional(),
     limit: z.coerce.number().int().min(1).max(50).default(20),
   })
@@ -98,6 +126,11 @@ export interface FinanceReceivable {
   customerName: string;
   policyNumber: string;
   branchName: string;
+  policyVersion?: number;
+  review?: 'PREMIUM' | 'INACTIVE' | 'CREDIT' | 'BLOCKED' | null;
+  creditMinor?: number;
+  premiumMinor?: number;
+  plate?: string | null;
   amountMinor: number;
   collectedMinor: number;
   remainingMinor: number;
@@ -110,6 +143,7 @@ export interface FinanceReceivable {
   state: 'OPEN' | 'PARTIAL' | 'COLLECTED' | 'OVERDUE' | 'VOIDED';
 }
 export interface FinanceEntry {
+  actorName?: string | null;
   id: string;
   kind: 'PAYMENT' | 'REVERSAL';
   amountMinor: number;
@@ -121,6 +155,7 @@ export interface FinanceEntry {
   reversed?: boolean;
 }
 export interface FinanceRevision {
+  actorName?: string;
   version: number;
   amountMinor: number;
   dueDate: string;
@@ -133,6 +168,7 @@ export interface FinanceDetail {
   entries: FinanceEntry[];
   revisions: FinanceRevision[];
   canManage: boolean;
+  canCorrect?: boolean;
   today: string;
   entriesNextCursor?: string | null;
   revisionsNextCursor?: number | null;
@@ -140,6 +176,7 @@ export interface FinanceDetail {
   verifiedRevision?: FinanceRevision | null;
 }
 export interface FinancePage {
+  hasPending?: boolean;
   items: FinanceReceivable[];
   nextCursor: string | null;
   totals: {
@@ -147,9 +184,36 @@ export interface FinancePage {
     amountMinor: number;
     collectedMinor: number;
     remainingMinor: number;
+    overdueMinor?: number;
+    todayMinor?: number;
+    undatedMinor?: number;
   }[];
   canManage: boolean;
+  canCorrect?: boolean;
   today: string;
+}
+export interface FinanceActivity {
+  items: (FinanceEntry &
+    Pick<
+      FinanceReceivable,
+      'customerName' | 'customerId' | 'policyNumber' | 'plate' | 'currency' | 'branchName'
+    > & { receivableId: string; originalDate: string | null })[];
+  totals: { currency: string; method: FinanceEntry['method']; paid: number; reversed: number }[];
+  more: boolean;
+}
+export interface FinancePending {
+  items: (Pick<
+    FinanceReceivable,
+    | 'customerName'
+    | 'customerId'
+    | 'policyNumber'
+    | 'plate'
+    | 'currency'
+    | 'branchName'
+    | 'policyId'
+    | 'premiumMinor'
+  > & { startDate: string })[];
+  more: boolean;
 }
 export interface FinanceResult {
   receivableId: string;

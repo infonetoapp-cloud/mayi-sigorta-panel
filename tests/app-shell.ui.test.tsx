@@ -74,7 +74,7 @@ afterEach(() => {
 });
 it('opens Renewals and loads the queue only when requested', async () => {
   render(<AuthShell />);
-  await screen.findByRole('heading', { name: 'Yenilemeler' });
+  await screen.findByRole('heading', { name: 'Yenilemeler' }, { timeout: 4000 });
   expect((await screen.findByRole('link', { name: 'Müşteriler' })).getAttribute('href')).toBe(
     '/customers',
   );

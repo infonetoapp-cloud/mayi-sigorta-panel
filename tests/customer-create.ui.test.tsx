@@ -183,10 +183,10 @@ async function fill() {
 }
 async function fillNumber() {
   await screen.findByRole('option', { name: 'Test Sigorta' });
-  fireEvent.change(screen.getByLabelText('Sigorta şirketi (zorunlu)'), {
+  fireEvent.change(screen.getByLabelText('Sigorta şirketi'), {
     target: { value: 'insurer-test' },
   });
-  fireEvent.change(screen.getByLabelText('Şirket müşteri no (zorunlu)'), {
+  fireEvent.change(screen.getByLabelText('Şirket müşteri no (isteğe bağlı)'), {
     target: { value: '000123' },
   });
 }
@@ -360,14 +360,28 @@ it('focuses a future birthday error without submitting the customer', async () =
   expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
 });
 
-it('requires a manual number for individuals and a tax number for companies before submitting', async () => {
+it('omits a cleared number from registration', async () => {
+  const fetcher = vi.fn(async (url: string, _init?: RequestInit) =>
+    url.endsWith('csrf-token')
+      ? response({ token: 'csrf' })
+      : response({ id: 'new-customer' }, 201),
+  );
+  vi.stubGlobal('fetch', fetcher);
+  mount();
+  await fill();
+  fireEvent.change(screen.getByLabelText('Şirket müşteri no (isteğe bağlı)'), {
+    target: { value: '  ' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Müşteriyi kaydet' }));
+  await screen.findByRole('heading', { name: 'Modern müşteri profili' });
+  const post = fetcher.mock.calls.find(([url]) => url === '/api/customers');
+  expect(JSON.parse(String(post?.[1]?.body))).not.toHaveProperty('insurerNumber');
+});
+it('requires a tax number for companies before submitting', async () => {
   const fetcher = vi.fn(async (_url: string, _init?: RequestInit) => response({ token: 'csrf' }));
   vi.stubGlobal('fetch', fetcher);
   mount();
   await fill();
-  fireEvent.change(screen.getByLabelText('Şirket müşteri no (zorunlu)'), { target: { value: '' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Müşteriyi kaydet' }));
-  expect(document.activeElement).toBe(screen.getByLabelText('Şirket müşteri no (zorunlu)'));
   fireEvent.change(screen.getByLabelText('Müşteri türü'), { target: { value: 'COMPANY' } });
   fireEvent.change(screen.getByLabelText('Şirket unvanı'), { target: { value: 'Sentetik' } });
   await fillNumber();
@@ -392,7 +406,7 @@ it('allows correcting an atomically rejected duplicate company customer number w
   await fill();
   fireEvent.click(screen.getByRole('button', { name: 'Müşteriyi kaydet' }));
   await screen.findByText(/müşteri no başka bir müşteride kayıtlı/);
-  const input = screen.getByLabelText('Şirket müşteri no (zorunlu)') as HTMLInputElement;
+  const input = screen.getByLabelText('Şirket müşteri no (isteğe bağlı)') as HTMLInputElement;
   expect(input.closest('fieldset')?.disabled).toBe(false);
   fireEvent.change(input, { target: { value: '000124' } });
   fireEvent.click(screen.getByRole('button', { name: 'Müşteriyi kaydet' }));

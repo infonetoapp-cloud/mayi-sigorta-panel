@@ -426,13 +426,14 @@ function GeneralTask({ id }: { id: string }) {
             {current.caseId && !salesReturn && (
               <Button asChild variant="ghost">
                 <Link to={`/sales-cases/${encodeURIComponent(current.caseId)}`}>
-                  Teklif çalışmasını aç <ChevronRight aria-hidden="true" size={16} />
+                  Takip detayını aç <ChevronRight aria-hidden="true" size={16} />
                 </Link>
               </Button>
             )}
           </section>
           {current.caseId && current.status === 'OPEN' && (
             <SalesIssueSection
+              tracking={{ label: current.customerName + ' · ' + current.title }}
               caseId={current.caseId}
               expectedTaskId={current.taskId}
               canOperate={() => !mode && !locked}

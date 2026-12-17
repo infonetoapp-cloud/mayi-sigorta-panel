@@ -11,6 +11,12 @@ const response = (data: unknown) =>
   new Response(JSON.stringify({ success: true, data }), {
     headers: { 'content-type': 'application/json' },
   });
+const initialReads = ['/api/renewals?limit=20', '/api/sales-cases?tracking=due'];
+const reads = (requests: [string][]) =>
+  requests
+    .map(([path]) => path)
+    .filter((path) => initialReads.includes(path))
+    .sort();
 afterEach(() => {
   cleanup();
   invalidateCsrfToken();
@@ -26,11 +32,12 @@ it('opens standalone NORMAL reauth without additional business requests or secre
     if (path === '/api/auth/csrf-token' || path === '/api/csrf-token')
       return response({ token: crypto.randomUUID() });
     if (path === '/api/auth/reauth') return response({ state: 'NORMAL' });
-    if (path === '/api/renewals?limit=20') return response({});
+    if (initialReads.includes(path)) return response({ items: [], nextCursor: null });
     throw new Error('Unexpected endpoint');
   });
   vi.stubGlobal('fetch', fetcher);
   render(<AuthShell />);
+  await waitFor(() => expect(reads(fetcher.mock.calls)).toEqual(initialReads));
   await screen.findByRole('heading', { name: 'Yenilemeler' });
   fireEvent.click(await screen.findByRole('button', { name: 'Hesap menüsü' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Şifremi doğrula' }));
@@ -42,17 +49,12 @@ it('opens standalone NORMAL reauth without additional business requests or secre
   expect(fetcher.mock.calls.filter(([path]) => path === '/api/auth/reauth')).toHaveLength(1);
   expect(
     fetcher.mock.calls.every(([path]) =>
-      [
-        '/api/auth/session',
-        '/api/auth/csrf-token',
-        '/api/auth/reauth',
-        '/api/renewals?limit=20',
-      ].includes(path),
+      ['/api/auth/session', '/api/auth/csrf-token', '/api/auth/reauth', ...initialReads].includes(
+        path,
+      ),
     ),
   ).toBe(true);
-  expect(
-    fetcher.mock.calls.filter(([path]) => path.startsWith('/api/renewals?')).length,
-  ).toBeLessThanOrEqual(1);
+  expect(reads(fetcher.mock.calls)).toEqual(initialReads);
   expect(log).not.toHaveBeenCalled();
   expect(storage).not.toHaveBeenCalled();
 });
@@ -62,14 +64,16 @@ it('cancels standalone reauth without a mutation and discards the entered value'
   );
   vi.stubGlobal('fetch', fetcher);
   render(<AuthShell />);
+  await waitFor(() => expect(reads(fetcher.mock.calls)).toEqual(initialReads));
   fireEvent.click(await screen.findByRole('button', { name: 'Hesap menüsü' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Şifremi doğrula' }));
   fireEvent.change(screen.getByLabelText('Şifre'), { target: { value: crypto.randomUUID() } });
   fireEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
   expect(screen.queryByRole('dialog')).toBeNull();
+  expect(reads(fetcher.mock.calls)).toEqual(initialReads);
   expect(
     fetcher.mock.calls.every(
-      ([path]) => path === '/api/auth/session' || path === '/api/renewals?limit=20',
+      ([path]) => path === '/api/auth/session' || initialReads.includes(path),
     ),
   ).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'Hesap menüsü' }));

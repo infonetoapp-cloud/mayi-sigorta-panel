@@ -14,8 +14,45 @@ export const salesCreateSchema = z
     dateBasis: z.enum(['KNOWN_END_DATE', 'MANUAL']),
     followup: z.strictObject({ dueAt: utcDate }),
     confirmSimilar: z.boolean().default(false),
+    tracking: z
+      .strictObject({
+        vehicleId: id.optional(),
+        insurerId: id.optional(),
+        renewalId: id.optional(),
+        label: z.string().trim().min(1).max(100).optional(),
+      })
+      .optional(),
   })
-  .refine((v) => v.dateBasis !== 'KNOWN_END_DATE' || !!v.cycleDate);
+  .refine((v) => (!v.tracking && v.dateBasis !== 'KNOWN_END_DATE') || !!v.cycleDate);
+export function trackingKey(value: z.infer<typeof salesCreateSchema>['tracking']) {
+  if (!value) return null;
+  if (value.renewalId) return 'renewal:' + value.renewalId;
+  return value.vehicleId
+    ? 'vehicle:' + value.vehicleId
+    : 'risk:' + (value.label ?? '').normalize('NFC').toLocaleLowerCase('tr-TR').replace(/\s+/g, '');
+}
+export interface TrackingItem {
+  id: string;
+  customerId: string;
+  customerName: string;
+  branchName: string;
+  cycleDate: string | null;
+  dateBasis: 'MANUAL' | 'KNOWN_END_DATE';
+  trackingLabel: string | null;
+  plate: string | null;
+  insurerName: string | null;
+  policyNumber: string | null;
+  external: number;
+  origin: 'EXTERNAL' | 'RENEWAL' | 'LEGACY' | 'REVIEW' | 'CASE';
+  branchId: string;
+  vehicleId: string | null;
+  manualDay: number;
+}
+export interface TrackingPage {
+  items: TrackingItem[];
+  nextCursor: string | null;
+  renewalWindowDays: number;
+}
 export const salesFollowupSchema = z.strictObject({
   expectedCaseVersion: version,
   expectedTaskId: id,
@@ -52,6 +89,9 @@ export const salesReceiptSchema = z.strictObject({
 });
 export interface SalesCaseDto {
   issuedPolicyId?: string;
+  trackingLabel?: string | null;
+  trackedPlate?: string | null;
+  isExternal?: number;
   id: string;
   customerId: string;
   customerName: string;

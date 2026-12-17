@@ -64,6 +64,57 @@ describe('F-27 personnel atomic commands', () => {
       expect(stored).toEqual({ scope: 'AGENCY' });
     }
   });
+  it('keeps retired finance grants dormant until a fresh owner decision, then supports revocation', async () => {
+    const member = await f.seed('dormant-finance');
+    const { cookie } = await f.session(owner.id, true);
+    const grants = [
+      { permission_code: 'policy.read', scope: 'AGENCY' },
+      { permission_code: 'finance.read', scope: 'UNSCOPED' },
+      { permission_code: 'finance.manage', scope: 'UNSCOPED' },
+      { permission_code: 'finance.correct', scope: 'UNSCOPED' },
+    ];
+    for (const grant of grants)
+      await f.db
+        .prepare(
+          'INSERT INTO membership_permissions(id,membership_id,permission_code,scope) VALUES(?,?,?,?)',
+        )
+        .bind(crypto.randomUUID(), member.membershipId, grant.permission_code, grant.scope)
+        .run();
+    async function check(allowed: boolean) {
+      const user = await f.session(member.id);
+      const session = await f.request('/api/auth/session', 'GET', user.cookie);
+      const { data } = (await session.json()) as { data: { permissions: string[] } };
+      expect(data.permissions.includes('finance.read')).toBe(allowed);
+      expect(data.permissions.includes('finance.manage')).toBe(allowed);
+      expect(data.permissions.includes('finance.correct')).toBe(allowed);
+      const personnel = await f.request('/api/personnel', 'GET', cookie);
+      const staff = (
+        (await personnel.json()) as {
+          data: { personnel: Array<{ id: string; grants: typeof grants }> };
+        }
+      ).data.personnel.find((p) => p.id === member.membershipId);
+      expect(staff?.grants.some((p) => p.permission_code === 'finance.manage')).toBe(allowed);
+      expect((await f.request('/api/finance/receivables', 'GET', user.cookie)).status).toBe(
+        allowed ? 200 : 403,
+      );
+    }
+    await check(false);
+    for (const enable of [true, false]) {
+      const version = await f.db
+        .prepare('SELECT version FROM agency_memberships WHERE id=?')
+        .bind(member.membershipId)
+        .first<number>('version');
+      const response = await command(cookie, {
+        kind: 'permissions',
+        targetId: member.membershipId,
+        expectedVersion: version,
+        reason: 'Synthetic permission review',
+        grants: enable ? grants : [],
+      });
+      expect(response.status, await response.clone().text()).toBe(200);
+      await check(enable);
+    }
+  });
   it('OWNER can grant and revoke explicit SENSITIVE-only permissions with implicit NORMAL dependencies', async () => {
     const coowner = await f.seed('sensitive-coowner', 'OWNER');
     const session = await f.session(owner.id, true);

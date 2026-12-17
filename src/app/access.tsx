@@ -23,6 +23,15 @@ export function useDocumentAccess() {
   };
 }
 
+export function useFinanceAccess() {
+  const { activeSession, owner, permissions } = useContext(AccessContext);
+  return (
+    !!activeSession &&
+    (owner ||
+      ['customer.read', 'policy.read', 'finance.read'].every((code) => permissions?.includes(code)))
+  );
+}
+
 export function usePresenceEnabled() {
   const { activeSession, owner, permissions } = useContext(AccessContext);
   return !!activeSession && (owner || !!permissions?.includes('customer.read'));

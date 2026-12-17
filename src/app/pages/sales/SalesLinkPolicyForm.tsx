@@ -22,12 +22,14 @@ export interface LinkReview {
 }
 
 export function SalesLinkPolicyForm({
+  tracking = false,
   context,
   disabled,
   revision,
   onSubmit,
   onCancel,
 }: {
+  tracking?: boolean;
   context: IssuePolicyContext;
   disabled: boolean;
   revision: number;
@@ -44,7 +46,7 @@ export function SalesLinkPolicyForm({
   const [difference, setDifference] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const [error, setError] = useState('');
-  const prices = useWonPriceOptions(undefined, context.caseId);
+  const prices = useWonPriceOptions(undefined, tracking ? undefined : context.caseId);
   const searchParams = new URLSearchParams({
     customerId: context.customerId,
     status: 'ACTIVE',
@@ -94,12 +96,14 @@ export function SalesLinkPolicyForm({
         if (disabled) return;
         if (
           !policy ||
-          (!price && (selection !== 'NONE' || !noQuoteReason.trim())) ||
+          (!tracking && !price && (selection !== 'NONE' || !noQuoteReason.trim())) ||
           (changes.length && !difference) ||
           !confirmed
         ) {
           setError(
-            'Poliçeyi ve teklif kaynağını seçin, gerekli nedenleri yazıp bilgileri onaylayın.',
+            tracking
+              ? 'Poliçeyi seçin ve bilgileri onaylayın.'
+              : 'Poliçeyi ve teklif kaynağını seçin, gerekli nedenleri yazıp bilgileri onaylayın.',
           );
           return;
         }
@@ -107,7 +111,13 @@ export function SalesLinkPolicyForm({
         onSubmit({
           policyId: policy.id,
           policyVersion: policy.version,
-          ...(price ? { price } : { noQuoteReason: noQuoteReason.trim() }),
+          ...(price
+            ? { price }
+            : {
+                noQuoteReason: tracking
+                  ? 'Vade takibine mevcut poliçe bağlantısı'
+                  : noQuoteReason.trim(),
+              }),
           ...(changes.length ? { differenceReasonCode: difference } : {}),
         });
       }}
@@ -211,47 +221,53 @@ export function SalesLinkPolicyForm({
               {policyDate(policy.startDate)} – {policyDate(policy.endDate)} ·{' '}
               {policyMoney(policy.grossPremiumMinor, policy.currency)}
             </p>
-            <label htmlFor={id + '-source'}>Kayıtlı teklif *</label>
-            <select
-              id={id + '-source'}
-              required
-              value={selection}
-              onChange={(e) => {
-                setSelection(e.target.value);
-                setDifference('');
-                setConfirmed(false);
-                setError('');
-              }}
-            >
-              <option value="" disabled>
-                Teklif seçin
-              </option>
-              <WonPriceChoices options={options} />
-              <option value="NONE">Teklifsiz devam et</option>
-            </select>
-            <WonPriceOptionStatus
-              prices={prices}
-              reload={() => {
-                setSelection('');
-                setConfirmed(false);
-                prices.reload();
-              }}
-            />
-            {selection === 'NONE' && (
+            {!tracking && (
               <>
-                <label htmlFor={id + '-no-price'}>Teklif kaydı olmadan devam etme nedeni *</label>
-                <textarea
-                  id={id + '-no-price'}
+                <label htmlFor={id + '-source'}>Kayıtlı teklif *</label>
+                <select
+                  id={id + '-source'}
                   required
-                  maxLength={500}
-                  rows={2}
-                  value={noQuoteReason}
+                  value={selection}
                   onChange={(e) => {
-                    setNoQuoteReason(e.target.value);
+                    setSelection(e.target.value);
+                    setDifference('');
                     setConfirmed(false);
                     setError('');
                   }}
+                >
+                  <option value="" disabled>
+                    Teklif seçin
+                  </option>
+                  <WonPriceChoices options={options} />
+                  <option value="NONE">Teklifsiz devam et</option>
+                </select>
+                <WonPriceOptionStatus
+                  prices={prices}
+                  reload={() => {
+                    setSelection('');
+                    setConfirmed(false);
+                    prices.reload();
+                  }}
                 />
+                {selection === 'NONE' && (
+                  <>
+                    <label htmlFor={id + '-no-price'}>
+                      Teklif kaydı olmadan devam etme nedeni *
+                    </label>
+                    <textarea
+                      id={id + '-no-price'}
+                      required
+                      maxLength={500}
+                      rows={2}
+                      value={noQuoteReason}
+                      onChange={(e) => {
+                        setNoQuoteReason(e.target.value);
+                        setConfirmed(false);
+                        setError('');
+                      }}
+                    />
+                  </>
+                )}
               </>
             )}
             {changes.length > 0 && (

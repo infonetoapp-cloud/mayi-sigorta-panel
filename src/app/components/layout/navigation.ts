@@ -1,5 +1,6 @@
 import {
   CalendarRange,
+  Wallet,
   FolderOpen,
   Users,
   FileCheck2,
@@ -33,6 +34,13 @@ export const navigation = [
     icon: FileCheck2,
     requires: 'policy.read',
     description: 'Poliçe kayıtları ve dönem bilgileri.',
+  },
+  {
+    path: '/finance',
+    label: 'Tahsilatlar',
+    icon: Wallet,
+    requires: 'finance.read',
+    description: 'Açık borçlar, vadeler ve ödemeler.',
   },
   {
     path: '/claims',

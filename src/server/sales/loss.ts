@@ -386,7 +386,7 @@ export async function closeSalesLost(
         .bind(newTaskId, m.agencyId, row.customerId, next.dueAt, m.id, ctx.userId, m.id, now, now),
       db
         .prepare(
-          "INSERT INTO sales_cases(id,agency_id,customer_id,branch_id,data_classification,context_kind,cycle_date,date_basis,result,active_task_id,predecessor_case_id,origin_result_revision_id,created_by_user_id,created_by_membership_id,created_at,updated_at) VALUES(?,?,?,?,?,'NEW_BUSINESS',?,?,'OPEN',?,?,?,?,?,?,?)",
+          "INSERT INTO sales_cases(id,agency_id,customer_id,branch_id,data_classification,context_kind,cycle_date,date_basis,result,active_task_id,predecessor_case_id,origin_result_revision_id,created_by_user_id,created_by_membership_id,created_at,updated_at,tracking_key,tracking_label,tracking_vehicle_id,tracking_insurer_id) SELECT ?,?,?,?,?,'NEW_BUSINESS',?,?,'OPEN',?,?,?,?,?,?,?,tracking_key,tracking_label,tracking_vehicle_id,tracking_insurer_id FROM sales_cases WHERE agency_id=? AND id=?",
         )
         .bind(
           childId,
@@ -403,6 +403,8 @@ export async function closeSalesLost(
           m.id,
           now,
           now,
+          m.agencyId,
+          caseId,
         ),
       db
         .prepare(

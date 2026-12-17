@@ -11,6 +11,7 @@ export interface NewBusinessTask {
   taskVersion: number;
   open: number;
   activeBranch: number;
+  trackingVehicleId?: string | null;
 }
 
 export function newBusinessTaskQuery(
@@ -62,7 +63,7 @@ export async function readNewBusinessTask(
     .prepare(
       `SELECT t.id taskId,s.customer_id customerId,c.assignee_membership_id customerAssignee,s.branch_id branchId,
     (s.data_classification='HEALTH' OR b.data_classification='HEALTH') health,
-    s.version caseVersion,t.version taskVersion,(b.status='ACTIVE') activeBranch,
+    s.tracking_vehicle_id trackingVehicleId,s.version caseVersion,t.version taskVersion,(b.status='ACTIVE') activeBranch,
     CASE WHEN ${openNewBusinessTask} THEN 1 ELSE 0 END open ${query.sql}`,
     )
     .bind(...query.args)

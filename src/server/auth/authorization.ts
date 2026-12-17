@@ -2156,6 +2156,7 @@ async function loadAndValidateMembershipPermissions(
   db: D1Database,
   membershipId: string,
   membershipType: 'OWNER' | 'MEMBER',
+  requireFinanceApproval: boolean,
 ): Promise<
   | { success: true; grants: Map<string, { id: string; scope: EffectiveScope }> }
   | { success: false; reason: AuthorizationReasonCode }
@@ -2170,6 +2171,7 @@ async function loadAndValidateMembershipPermissions(
       SELECT id, membership_id, permission_code, scope
       FROM membership_permissions
       WHERE membership_id = ?
+        ${requireFinanceApproval ? "AND (permission_code NOT IN ('finance.read','finance.manage','finance.correct') OR finance_approved=1)" : ''}
     `);
     queryResult = await stmt.bind(membershipId).all<RawPermissionGrantRow>();
   } catch {
@@ -2982,9 +2984,19 @@ async function evaluate(
   const hasSensitiveInGraph = Array.from(graph.values()).some(
     (d) => d.classification === 'SENSITIVE',
   );
+  // Historical schemas support non-finance operations. A finance decision always
+  // requires its own approval-aware read and must never reuse a portfolio snapshot.
+  const finance =
+    graph.has('finance.read') || graph.has('finance.manage') || graph.has('finance.correct');
   const readGrants = () =>
-    loadAndValidateMembershipPermissions(stableDb, activeMembership.id, activeMembership.type);
-  const loadGrants = () => (portfolioChecks ? portfolioChecks.grants(readGrants) : readGrants());
+    loadAndValidateMembershipPermissions(
+      stableDb,
+      activeMembership.id,
+      activeMembership.type,
+      finance,
+    );
+  const loadGrants = () =>
+    portfolioChecks && !finance ? portfolioChecks.grants(readGrants) : readGrants();
 
   if (activeMembership.type === 'MEMBER') {
     // MEMBER için D1'deki saklanan tüm izin kümesini yükle ve doğrula

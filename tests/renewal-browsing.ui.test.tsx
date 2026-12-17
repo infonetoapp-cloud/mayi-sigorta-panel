@@ -1,6 +1,15 @@
 // @vitest-environment jsdom
 import { afterEach, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
+import {
+  render,
+  renderHook,
+  screen,
+  fireEvent,
+  cleanup,
+  waitFor,
+  act,
+} from '@testing-library/react';
+import { useRenewalResume } from '../src/app/pages/renewals/use-renewal-resume';
 import { MemoryRouter, Routes, Route, useNavigate } from 'react-router';
 import { AccessProvider } from '../src/app/access';
 import RenewalListPage from '../src/app/pages/renewals/RenewalListPage';
@@ -118,8 +127,7 @@ it.each([
     expect(!!screen.queryByRole('button', { name: 'Poliçeyi yenile' })).toBe(canRenew);
     expect(!!screen.queryByRole('button', { name: 'Yenilenmedi olarak kaydet' })).toBe(canLose);
     expect(screen.queryByRole('button', { name: 'Takip' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Teklifler' }));
-    expect(screen.getByText('Teklifleri görüntüleme yetkiniz yok.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Teklif geçmişi' })).toBeNull();
     expect(fetcher).toHaveBeenCalledTimes(1);
   },
 );
@@ -307,8 +315,9 @@ it('requests the server-filtered page, keeps cursor context and opens a Task-ind
   const nextAction = screen.getByRole('link', { name: 'Görüşmeyi aç' });
   expect(customerName.getAttribute('href')).toBe('/customers/c1');
   expect(nextAction.getAttribute('href')).toBe('/renewals/r1?section=communication');
-  expect(screen.getByRole('link', { name: 'Teklifler' }).getAttribute('href')).toBe(
-    '/renewals/r1?section=quotes',
+  expect(screen.queryByRole('link', { name: 'Teklifler' })).toBeNull();
+  expect(screen.getByRole('link', { name: 'Poliçeyi yenile' }).getAttribute('href')).toBe(
+    '/renewals/r1?section=renew',
   );
   fireEvent.click(nextAction);
   await screen.findByRole('heading', { name: 'Örnek Müşteri' });
@@ -329,13 +338,13 @@ it('requests the server-filtered page, keeps cursor context and opens a Task-ind
     ),
   ).toBe(true);
   expect(children.quotes).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'Teklifler' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Teklif geçmişi' }));
   fireEvent.click(screen.getByText('Eski teklif belgeleri'));
   await waitFor(() => expect(children.quotes).toHaveBeenCalled());
   expect(children.quotes.mock.calls.at(-1)?.[0]).toMatchObject({
     renewalId: 'r1',
     renewalVersion: 3,
-    renewalOpen: true,
+    renewalOpen: false,
   });
 });
 it('restores the exact renewal link after browser Back and after confirming draft departure', async () => {
@@ -383,6 +392,23 @@ it('restores the exact renewal link after browser Back and after confirming draf
   ).toEqual(Array(3).fill('/api' + listUrl + '&limit=20'));
 });
 
+it('refreshes a visible list after Istanbul midnight and cancels the timer on exit', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date('2032-02-28T20:59:59Z'));
+    const refresh = vi.fn();
+    const view = renderHook(() => useRenewalResume(true, refresh));
+    await vi.advanceTimersByTimeAsync(900);
+    expect(refresh).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    view.unmount();
+    await vi.advanceTimersByTimeAsync(86400000);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
 it('rechecks the filtered portfolio only once on resume and preserves unsubmitted input', async () => {
   let finished = false;
   const fetcher = vi.fn(async (url: string) =>
@@ -396,10 +422,18 @@ it('rechecks the filtered portfolio only once on resume and preserves unsubmitte
   const search = screen.getByRole('searchbox', { name: 'Müşteri, telefon, plaka veya poliçe no' });
   fireEvent.change(search, { target: { value: '34 AAA 111' } });
   finished = true;
-  fireEvent(window, new Event('focus'));
-  fireEvent(document, new Event('visibilitychange'));
-  fireEvent(window, new Event('online'));
-  await waitFor(() => expect(screen.queryByRole('link', { name: 'Görüşmeyi aç' })).toBeNull());
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    fireEvent(window, new Event('focus'));
+    fireEvent(document, new Event('visibilitychange'));
+    fireEvent(window, new Event('online'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    expect(screen.queryByRole('link', { name: 'Görüşmeyi aç' })).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
   const reads = fetcher.mock.calls
     .map(([url]) => url)
     .filter((url) => url.startsWith('/api/renewals?'));
@@ -517,8 +551,14 @@ it.each([
     vi.stubGlobal('fetch', fetcher);
     mount('/renewals?customerId=c1&view=' + view + '&q=Ornek&from=2026-12-01&to=2026-12-31');
     fireEvent.click(await screen.findByRole('button', { name: action }));
-    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
-    const params = new URL(fetcher.mock.calls[1]![0], 'https://panel.invalid').searchParams;
+    const renewals = () => fetcher.mock.calls.filter(([url]) => url.startsWith('/api/renewals?'));
+    await waitFor(() => expect(renewals()).toHaveLength(2));
+    const params = new URL(renewals()[1]![0], 'https://panel.invalid').searchParams;
+    if (view === 'PORTFOLIO' || view === 'OPEN') {
+      const tracking = fetcher.mock.calls.filter(([url]) => url.startsWith('/api/sales-cases?'));
+      expect(tracking.length).toBe(view === 'PORTFOLIO' ? 2 : 1);
+      expect(tracking[0]![0]).toContain('customerId=c1');
+    }
     expect(params.get('view')).toBe(next);
     expect(params.get('customerId')).toBe('c1');
     expect(params.get('q')).toBe('Ornek');
@@ -542,7 +582,10 @@ it('drops only a conflicting quick deadline and stale cursor, keeping the custom
   expect(fetcher).not.toHaveBeenCalled();
   fireEvent.click(useDates);
   await screen.findByText(/Bu sayfada 0 yenileme/);
-  const params = new URL(fetcher.mock.calls[0]![0], 'https://panel.invalid').searchParams;
+  const params = new URL(
+    fetcher.mock.calls.find(([url]) => url.startsWith('/api/renewals?'))![0],
+    'https://panel.invalid',
+  ).searchParams;
   expect(Object.fromEntries(params)).toEqual({
     view: 'PORTFOLIO',
     customerId: 'c1',
@@ -591,7 +634,7 @@ it.each([false, true])('shows a reversed range locally (opened from URL: %s)', a
   expect(screen.getByRole('alert').textContent).toContain(
     'Başlangıç tarihi bitiş tarihinden sonra olamaz',
   );
-  expect(fetcher).toHaveBeenCalledTimes(direct ? 0 : 1);
+  expect(fetcher).toHaveBeenCalledTimes(direct ? 0 : 2);
 });
 it('keeps closed renewals read-only while showing their company quotes and policy vehicle snapshot', async () => {
   const closed = {
@@ -612,7 +655,7 @@ it('keeps closed renewals read-only while showing their company quotes and polic
       ),
     ),
   );
-  mount('/renewals/r1');
+  mount('/renewals/r1?section=quotes');
   await screen.findByRole('heading', { name: 'Örnek Müşteri' });
   expect(screen.getByText('Geçersiz')).toBeTruthy();
   expect(children.quotes).not.toHaveBeenCalled();

@@ -141,19 +141,26 @@ export async function customerCoverageFixture(
     day,
     owner,
     member: (await f.session('coverage-a')).cookie,
-    async editingMember(id: string, area: 'claim' | 'finance') {
+    async editingMember(id: string, area: 'claim' | 'finance', correct = false) {
       await f.seed(id);
       await f.db.batch(
-        [`${area}.read`, `${area}.manage`, 'customer.read', 'policy.read'].map((code) =>
+        [
+          `${area}.read`,
+          `${area}.manage`,
+          ...(correct ? ['finance.correct'] : []),
+          'customer.read',
+          'policy.read',
+        ].map((code) =>
           f.db
             .prepare(
-              'INSERT INTO membership_permissions(id,membership_id,permission_code,scope) VALUES(?,?,?,?)',
+              'INSERT INTO membership_permissions(id,membership_id,permission_code,scope,finance_approved) VALUES(?,?,?,?,?)',
             )
             .bind(
               crypto.randomUUID(),
               'membership-' + id,
               code,
               code.startsWith(area + '.') ? 'UNSCOPED' : 'AGENCY',
+              Number(code.startsWith('finance.')),
             ),
         ),
       );

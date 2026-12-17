@@ -1,0 +1,128 @@
+/* Avoid announcing an empty renewal queue alongside actionable tracking results. */
+.renewal-list-page
+  > .tracking-panel:has(.tracking-row, .tracking-form)
+  ~ .renewal-table-wrapper:has(tbody:empty),
+.renewal-list-page > .tracking-panel:has(.tracking-row, .tracking-form) ~ .renewal-empty {
+  display: none;
+}
+.tracking-panel {
+  background: var(--card, #fff);
+  border: 1px solid #d6e2ee;
+  border-radius: 14px;
+  padding: 16px 20px;
+  margin-block: 14px;
+  min-width: 0;
+  color: #182d45;
+  overflow-wrap: anywhere;
+}
+.tracking-title,
+.tracking-title h2,
+.tracking-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.tracking-title,
+.tracking-row {
+  justify-content: space-between;
+}
+.tracking-title h2 {
+  font-size: 1.03rem;
+  margin: 0;
+  font-weight: 650;
+}
+.tracking-title svg {
+  color: #165eaa;
+}
+.tracking-panel > p,
+.tracking-row small {
+  color: #485e75;
+  font-size: 0.9rem;
+  margin: 6px 0 0;
+}
+.tracking-row {
+  border-top: 1px solid #e1e9f2;
+  margin-top: 12px;
+  padding-top: 12px;
+  gap: 16px;
+}
+.tracking-row > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.tracking-row > div:first-child {
+  flex: 1 1 12rem;
+}
+.tracking-row a:not([class]) {
+  font-weight: 650;
+  color: #145ea9;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.tracking-row strong {
+  font-size: 0.94rem;
+  font-weight: 600;
+}
+.tracking-row small {
+  margin: 0;
+}
+.tracking-row time {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.tracking-overdue {
+  color: #a03426;
+}
+.tracking-form fieldset {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.tracking-form label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.tracking-form .tracking-toggle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.tracking-form .tracking-toggle input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0;
+}
+.tracking-form select,
+.tracking-form input {
+  max-width: 100%;
+  min-width: 0;
+}
+.tracking-info {
+  background: #edf5ff;
+  color: #174976;
+  padding: 12px;
+  border-radius: 9px;
+}
+@media (max-width: 640px) {
+  .tracking-panel {
+    padding: 12px;
+  }
+  .tracking-row {
+    gap: 10px;
+  }
+  .tracking-row > div:first-child {
+    flex-basis: 100%;
+  }
+  .tracking-row > div:nth-child(2) {
+    flex: 1;
+  }
+  .tracking-title {
+    gap: 8px;
+  }
+}

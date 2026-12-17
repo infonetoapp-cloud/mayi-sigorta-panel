@@ -131,13 +131,14 @@ const permissionGroups: { title: string; match: (code: string) => boolean }[] = 
     title: 'Görüşme ve takip',
     match: (code) => code.startsWith('interaction.') || code.startsWith('task.'),
   },
+  { title: 'Borç ve tahsilat', match: (code) => code.startsWith('finance.') },
   { title: 'Hasar', match: (code) => code.startsWith('claim.') },
   { title: 'Belgeler', match: (code) => code.startsWith('document.') },
   { title: 'Hassas bilgiler (kimlik, sağlık)', match: (code) => code.startsWith('sensitive.') },
   {
     title: 'Yönetim, rapor ve dışa aktarım',
     match: (code) =>
-      ['report.', 'export.', 'audit.', 'catalog.', 'agency.', 'finance.'].some((prefix) =>
+      ['report.', 'export.', 'audit.', 'catalog.', 'agency.'].some((prefix) =>
         code.startsWith(prefix),
       ),
   },
@@ -653,7 +654,7 @@ export function PersonnelPanel() {
             {template === FULL_PERSONNEL_TEMPLATE ? (
               <p>
                 <strong>Kimlik ve sağlık bilgilerine erişim de açılır.</strong> Personel hesaplarını
-                yalnızca acente sahibi yönetir.
+                yalnızca acente sahibi yönetir. Borç ve tahsilat izinleri ayrıca seçilir.
               </p>
             ) : (
               <PermissionEditor grants={grants} onChange={setGrants} />
@@ -725,7 +726,7 @@ export function PersonnelPanel() {
                 <div>
                   <p>
                     Standart seçim temel iş izinlerini taslağa ekler. Tüm yetkiler seçimi kimlik ve
-                    sağlık izinlerini de içerir.
+                    sağlık izinlerini de içerir. Borç ve tahsilat izinlerini ayrıca seçin.
                   </p>
                   <div className="auth-actions">
                     <Button

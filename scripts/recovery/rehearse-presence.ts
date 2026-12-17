@@ -6,7 +6,7 @@ import { restoreMigrationFiles } from './local-restore-proof';
 import { verifyOperationalRecovery } from './operational-data-proof';
 
 const file = '0048_customer_presence.sql';
-function checkSchema(db: DatabaseSync, version: '0047' | '0048') {
+export function checkSchema(db: DatabaseSync, version: '0047' | '0048' | '0049' | '0050' | '0051') {
   const rows = db
     .prepare(
       "SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE name NOT LIKE '_cf_%' AND name<>'sqlite_sequence' ORDER BY type,name",
@@ -51,8 +51,7 @@ function fingerprint(db: DatabaseSync, tables: string[]) {
   return { count, digest: hash.digest('hex') };
 }
 
-// Only the sealed local copy, never a remote binding. Roll the test back even on success.
-export async function rehearsePresence(db: DatabaseSync) {
+export function requireMemory(db: DatabaseSync) {
   const databases = db.prepare('PRAGMA database_list').all();
   // integrity_check can attach SQLite's empty temp catalog.
   if (
@@ -61,6 +60,11 @@ export async function rehearsePresence(db: DatabaseSync) {
     db.prepare('SELECT 1 FROM temp.sqlite_schema LIMIT 1').get()
   )
     throw new Error('DRILL_MEMORY_REQUIRED');
+  if (db.isTransaction) throw new Error('DRILL_ALREADY_RUNNING');
+}
+// Only the sealed local copy, never a remote binding. Roll the test back even on success.
+export async function rehearsePresence(db: DatabaseSync) {
+  requireMemory(db);
   const tables = checkSchema(db, '0047');
   const before = fingerprint(db, tables);
   const documents = db.prepare('SELECT count(*) AS n FROM document_versions').get()!.n;

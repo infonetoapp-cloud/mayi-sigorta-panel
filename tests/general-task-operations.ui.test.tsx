@@ -209,7 +209,7 @@ it('preserves an uncertain body/key and blocks leaving before the same request i
 });
 it('keeps case outcome controls in the case and omits reassignment for capable users', async () => {
   const { fetcher } = setup({ case: true });
-  await screen.findByRole('link', { name: 'Teklif çalışmasını aç' });
+  await screen.findByRole('link', { name: 'Takip detayını aç' });
   expect(screen.queryByRole('button', { name: 'Takibi tamamla' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Takip zamanını değiştir' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Başka çalışana aktar' })).toBeNull();

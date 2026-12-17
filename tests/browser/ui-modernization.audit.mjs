@@ -168,8 +168,8 @@ async function verifyOwnerWorkflow(page, role) {
   await firstName.fill('Denetim');
   await page.getByLabel('Soyad', { exact: true }).fill('Sentetik');
   const save = page.getByRole('button', { name: 'Müşteriyi kaydet', exact: true });
-  const customerNumber = page.getByLabel('Şirket müşteri no (zorunlu)', { exact: true });
-  await page.getByLabel('Sigorta şirketi (zorunlu)', { exact: true }).selectOption('demo-insurer');
+  const customerNumber = page.getByLabel('Şirket müşteri no (isteğe bağlı)', { exact: true });
+  await page.getByLabel('Sigorta şirketi', { exact: true }).selectOption('demo-insurer');
   await save.click();
   assert.equal(
     await customerNumber.evaluate((element) => element === globalThis.document.activeElement),
@@ -187,16 +187,15 @@ async function verifyOwnerWorkflow(page, role) {
   await save.click();
   await page.getByRole('heading', { name: 'Denetim Sentetik', exact: true }).waitFor();
   stage = 'sales-create';
-  const newCase = page.getByRole('button', { name: 'Yeni teklif çalışması', exact: true });
-  await page.getByRole('link', { name: 'Teklif çalışmaları', exact: true }).click();
-  await newCase.click();
-  await page.getByLabel('Branş (zorunlu)', { exact: true }).selectOption('demo-branch');
-  await page
-    .getByLabel('Takip zamanı · İstanbul (zorunlu)', { exact: true })
-    .fill(new Date(Date.now() + 86400000).toISOString().slice(0, 16));
-  await page.getByRole('button', { name: 'Çalışmayı ve takibi kaydet', exact: true }).click();
-  await page.getByRole('link', { name: 'Çalışmayı aç', exact: true }).click();
-  await page.getByRole('heading', { name: 'Teklif çalışması', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Vade takibi ekle', exact: true }).click();
+  const form = page.locator('.tracking-form');
+  await form.getByLabel('Branş').selectOption('demo-branch');
+  await form
+    .getByLabel('Poliçenin bitiş tarihi')
+    .fill(new Date(Date.now() + 86400000).toISOString().slice(0, 10));
+  await form.getByRole('button', { name: 'Takibi kaydet' }).click();
+  await page.getByRole('link', { name: 'Takibi aç', exact: true }).click();
+  await page.getByRole('heading', { name: 'Vade takibi', exact: true }).waitFor();
   if (mode !== 'interactions') await capture(page, role, 'sales-case');
   report.interactions.push({
     role,

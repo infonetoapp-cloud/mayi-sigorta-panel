@@ -17,6 +17,11 @@ import type {
 import { MemoryRouter } from 'react-router';
 import { openWorkspaceSections, openWorkspaceSection } from './support/workspace-disclosures';
 import TodayWorkPage from '../src/app/pages/today-work/TodayWorkPage';
+// Legacy editor contract. Current read-only navigation is covered in renewal-price-workspace.
+vi.mock(
+  '../src/app/pages/today-work/TodayRenewalOffers',
+  () => import('./support/legacy-quote-editor'),
+);
 import type { VersionPayload } from '../src/app/components/RenewalQuoteForm';
 const defaults: VersionPayload = {
   insurerId: 'i',

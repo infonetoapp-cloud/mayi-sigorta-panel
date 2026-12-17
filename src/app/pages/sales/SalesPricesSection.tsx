@@ -148,6 +148,7 @@ export function SalesPricesSection({
   onIssue,
   renewalHistory = false,
   quickEntry = false,
+  historyOnly = false,
   customerId,
   recordName,
   guardNavigation = true,
@@ -162,6 +163,7 @@ export function SalesPricesSection({
   onIssue?: (revisionId: string) => void;
   renewalHistory?: boolean;
   quickEntry?: boolean;
+  historyOnly?: boolean;
   customerId?: string;
   recordName?: string;
   guardNavigation?: boolean;
@@ -236,7 +238,7 @@ export function SalesPricesSection({
   const origin = useRef<{ action: string; top: number } | null>(null);
   const panelOpen = !!(draft || history || eventPrice);
   const locked = busy || !!pending || choosing;
-  const writable = caseVersion !== null && page.success && page.data.canManage;
+  const writable = !historyOnly && caseVersion !== null && page.success && page.data.canManage;
   const quickBlocked = quickRisk.dirty || quickRisk.unresolved;
   const dirty = !!draft || eventRisk.dirty || quickRisk.dirty;
   const unresolved = locked || eventRisk.unresolved || quickRisk.unresolved;
@@ -554,7 +556,7 @@ export function SalesPricesSection({
             <div ref={listRegion} hidden={panelOpen}>
               {!recordedOffers && (
                 <div className="customer-form-actions">
-                  {!draft && page.data.canManage && (
+                  {!draft && writable && (
                     <Button
                       disabled={locked || eventBlocked || !canOperate()}
                       data-price-action="new"
@@ -635,7 +637,7 @@ export function SalesPricesSection({
                                 <strong>{formatMoneyMinor(row.amountMinor, row.currency)}</strong>
                                 {row.source === 'PRICE_REVISION' && (
                                   <div className="sales-price-actions">
-                                    {page.data.canManage && (
+                                    {writable && (
                                       <Button
                                         variant="outline"
                                         disabled={
@@ -781,7 +783,7 @@ export function SalesPricesSection({
                                           </Button>
                                         )
                                       ))}
-                                    {page.data.canManage && (
+                                    {writable && (
                                       <Button
                                         variant="outline"
                                         disabled={
@@ -1021,7 +1023,7 @@ export function SalesPricesSection({
               key={eventPrice.revisionId}
               caseId={caseId}
               price={eventPrice}
-              canWrite={page.success && page.data.canManage}
+              canWrite={writable}
               canOperate={() => !draft && !locked && !quickBlocked && canOperate()}
               onRisk={setEventRisk}
               onChanged={() => {

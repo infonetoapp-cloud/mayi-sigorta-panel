@@ -1,3 +1,4 @@
+import { FinanceSummary } from '../finance/FinanceSummary';
 import { useEffect, useMemo, useRef } from 'react';
 import { Link, useLocation } from 'react-router';
 import { CheckCircle2, FileText, UserRound } from 'lucide-react';
@@ -54,59 +55,66 @@ function PolicyLinks({
   const start = useRenewalOpening(policy);
   const state = workReturn ? { workReturn } : undefined;
   return (
-    <div className="policy-next-row">
-      {!detail && (
-        <div className="policy-next-identity">
-          <strong>
-            Poliçe <span>{policy.policyNumber}</span>
-          </strong>
-          <span>
-            {policy.customer.displayName} · {policy.branch.name}
-          </span>
-        </div>
-      )}
-      <dl>
-        {policy.vehicle && (
-          <div>
-            <dt>Araç</dt>
-            <dd>{vehicleLabel(policy.vehicle.details)}</dd>
+    <>
+      <div className="policy-next-row">
+        {!detail && (
+          <div className="policy-next-identity">
+            <strong>
+              Poliçe <span>{policy.policyNumber}</span>
+            </strong>
+            <span>
+              {policy.customer.displayName} · {policy.branch.name}
+            </span>
           </div>
         )}
-        <div>
-          <dt>Poliçe bitişi</dt>
-          <dd>
-            <time dateTime={policy.endDate}>{storedPolicyDate(policy.endDate)}</time>
-          </dd>
-        </div>
-        {start && (
+        <dl>
+          {policy.vehicle && (
+            <div>
+              <dt>Araç</dt>
+              <dd>{vehicleLabel(policy.vehicle.details)}</dd>
+            </div>
+          )}
           <div>
-            <dt>Yenileme açılışı</dt>
+            <dt>Poliçe bitişi</dt>
             <dd>
-              <time dateTime={start}>{storedPolicyDate(start)}</time>
+              <time dateTime={policy.endDate}>{storedPolicyDate(policy.endDate)}</time>
             </dd>
           </div>
-        )}
-      </dl>
-      <div className="policy-next-actions">
-        {!detail && (
-          <Button asChild>
-            <Link to={'/policies/' + encodeURIComponent(policy.id)} state={state}>
-              <FileText size={16} aria-hidden="true" /> Poliçeyi aç
-            </Link>
-          </Button>
-        )}
-        {canReadCustomer && (
-          <Button asChild variant="outline">
-            <Link
-              to={customerPoliciesUrl(policy.customerId)}
-              state={{ ...state, selectedPolicyId: policy.id }}
-            >
-              <UserRound size={16} aria-hidden="true" /> Müşteri kartı
-            </Link>
-          </Button>
-        )}
+          {start && (
+            <div>
+              <dt>Yenileme açılışı</dt>
+              <dd>
+                <time dateTime={start}>{storedPolicyDate(start)}</time>
+              </dd>
+            </div>
+          )}
+        </dl>
+        <div className="policy-next-actions">
+          {!detail && (
+            <Button asChild>
+              <Link to={'/policies/' + encodeURIComponent(policy.id)} state={state}>
+                <FileText size={16} aria-hidden="true" /> Poliçeyi aç
+              </Link>
+            </Button>
+          )}
+          {canReadCustomer && (
+            <Button asChild variant="outline">
+              <Link
+                to={customerPoliciesUrl(policy.customerId)}
+                state={{ ...state, selectedPolicyId: policy.id }}
+              >
+                <UserRound size={16} aria-hidden="true" /> Müşteri kartı
+              </Link>
+            </Button>
+          )}
+        </div>
       </div>
-    </div>
+      <FinanceSummary
+        customerId={policy.customerId}
+        policyId={policy.id}
+        active={policy.status === 'ACTIVE' && !policy.archivedAt}
+      />
+    </>
   );
 }
 

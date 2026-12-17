@@ -58,7 +58,7 @@ const moneySchema = z.record(
   z.string().regex(/^[A-Z]{3}$/u),
   z.string().regex(/^-?(0|[1-9][0-9]*)$/u),
 );
-export const LOCAL_RESTORE_SCHEMA_VERSION = '0048';
+export const LOCAL_RESTORE_SCHEMA_VERSION = '0051';
 // Canlıdaki 0044, önceki 0042 ve henüz yayınlanmamış 0045/0046 yedekleri geri yüklenebilir kalır.
 const schemaVersion = z.enum([
   '0042',
@@ -66,6 +66,9 @@ const schemaVersion = z.enum([
   '0045',
   '0046',
   '0047',
+  '0048',
+  '0049',
+  '0050',
   LOCAL_RESTORE_SCHEMA_VERSION,
 ]);
 const lastMigration = {
@@ -75,6 +78,9 @@ const lastMigration = {
   '0046': '0046_daily_write_budget.sql',
   '0047': '0047_customer_search_terms.sql',
   '0048': '0048_customer_presence.sql',
+  '0049': '0049_insurer_branch_catalog.sql',
+  '0051': '0051_finance_tracking.sql',
+  '0050': '0050_external_tracking.sql',
 } as const;
 
 export function restoreMigrationFiles(version: z.infer<typeof schemaVersion>) {

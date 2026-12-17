@@ -433,14 +433,14 @@ it('keeps CREATE draft exclusive with LINK_POLICY and other terminal branches th
   );
   await select();
   fireEvent.click(screen.getByRole('button', { name: 'Poliçelendir' }));
-  fireEvent.change(await screen.findByLabelText('Kayıtlı teklif *'), { target: { value: 'NONE' } });
+  await screen.findByLabelText('Poliçe numarası *');
+  expect(screen.queryByLabelText('Kayıtlı teklif *')).toBeNull();
   expect(screen.getByText('34 AAA 111')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Devam et' }));
   await screen.findByRole('option', { name: 'I' });
   await act(async () => {
     await Promise.resolve();
   });
-  fireEvent.change(screen.getByLabelText('Yeni poliçe numarası *'), {
+  fireEvent.change(screen.getByLabelText('Poliçe numarası *'), {
     target: { value: 'DRAFT-ONLY' },
   });
   expect(
@@ -452,9 +452,9 @@ it('keeps CREATE draft exclusive with LINK_POLICY and other terminal branches th
   fireEvent.click(screen.getByRole('button', { name: 'Görev listesine dön' }));
   await screen.findByText('Kaydedilmemiş değişiklik var');
   fireEvent.click(screen.getByRole('button', { name: 'Bu ekranda kal' }));
-  expect(
-    (screen.getByLabelText('Yeni poliçe numarası *') as unknown as HTMLInputElement).value,
-  ).toBe('DRAFT-ONLY');
+  expect((screen.getByLabelText('Poliçe numarası *') as unknown as HTMLInputElement).value).toBe(
+    'DRAFT-ONLY',
+  );
   fireEvent.click(screen.getByRole('button', { name: 'Poliçelendirmeden vazgeç' }));
   expect(
     screen.getByRole('button', { name: 'Poliçe zaten kesildi — bağla' }).matches(':disabled'),

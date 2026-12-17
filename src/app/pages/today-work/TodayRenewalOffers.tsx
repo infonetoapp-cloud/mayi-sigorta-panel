@@ -26,6 +26,7 @@ export function TodayRenewalOffers({
   onContinueToOutcome: () => void;
   onIssue?: (price: SalesPriceRevision) => void;
 }) {
+  const [history, setHistory] = useState(false);
   const [visited, setVisited] = useState(false);
   const [priceRisk, setPriceRisk] = useState(clean);
   const [legacyRisk, setLegacyRisk] = useState(clean);
@@ -35,23 +36,20 @@ export function TodayRenewalOffers({
   useEffect(() => onRisk({ dirty, unresolved }), [dirty, unresolved, onRisk]);
 
   return (
-    <>
-      {active && !canOperate() && (
-        <p role="status" className="renewal-offer-hint">
-          Teklif tutarları şu an değiştirilemiyor: &quot;Sonraki arama&quot; veya &quot;Sonuç&quot;
-          bölümünde açık bir form var. Onu kaydedin ya da vazgeçin.
-        </p>
-      )}
+    <details className="today-offer-documents" onToggle={(e) => setHistory(e.currentTarget.open)}>
+      <summary>
+        Teklif geçmişi <ChevronDown aria-hidden="true" />
+      </summary>
       <RenewalPriceWorkspace
-        active={active}
+        active={active && history}
         renewalId={task.renewalId}
         customerId={task.customerId}
         selectedTaskId={task.taskId}
-        readOnly={!renewalOpen}
+        readOnly
         canOperate={() => canOperate() && !legacyRisk.dirty && !legacyRisk.unresolved}
         onRisk={setPriceRisk}
         onContinue={onContinueToOutcome}
-        onIssue={onIssue}
+        onIssue={renewalOpen ? onIssue : undefined}
       />
       <details
         className="today-offer-documents"
@@ -68,7 +66,7 @@ export function TodayRenewalOffers({
             active={active}
             renewalId={task.renewalId}
             renewalVersion={task.renewalVersion}
-            renewalOpen={renewalOpen}
+            renewalOpen={false}
             compareRenewal={compareRenewal}
             canOperate={() => {
               if (!canOperate()) {
@@ -81,6 +79,6 @@ export function TodayRenewalOffers({
           />
         )}
       </details>
-    </>
+    </details>
   );
 }

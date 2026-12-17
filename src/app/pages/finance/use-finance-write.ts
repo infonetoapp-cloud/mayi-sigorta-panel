@@ -19,7 +19,8 @@ function result(value: unknown, command: FinanceCommand): value is FinanceResult
     /^[A-Za-z0-9_.:-]{1,128}$/.test(r.receivableId) &&
     r.version === (command.kind === 'CREATE' ? 1 : command.expectedVersion + 1) &&
     (command.kind === 'CREATE' || r.receivableId === command.receivableId) &&
-    (['COLLECT', 'REVERSE'].includes(command.kind)
+    (['COLLECT', 'REVERSE'].includes(command.kind) ||
+    (command.kind === 'CREATE' && !!command.initial)
       ? typeof r.entryId === 'string' && /^[A-Za-z0-9_.:-]{1,128}$/.test(r.entryId)
       : r.entryId === null)
   );
@@ -28,9 +29,14 @@ export function useFinanceWrite(onDone: (detail: FinanceDetail) => void) {
   const [busy, setBusy] = useState(false),
     [pending, setPending] = useState<Attempt | null>(null),
     [accepted, setAccepted] = useState<{ attempt: Attempt; result: FinanceResult } | null>(null),
-    [duplicate, setDuplicate] = useState<Extract<FinanceCommand, { kind: 'CREATE' }> | null>(null),
     [error, setError] = useState(''),
     [needsRefresh, setNeedsRefresh] = useState(false);
+  const [duplicate, setDuplicate] = useState<{
+    id: string;
+    actorName: string;
+    createdAt: string;
+    command: Extract<FinanceCommand, { kind: 'COLLECT' }>;
+  } | null>(null);
   const lock = useRef(false),
     epoch = useRef(0),
     controllers = useRef(new Set<AbortController>()),
@@ -47,7 +53,11 @@ export function useFinanceWrite(onDone: (detail: FinanceDetail) => void) {
     const r = saved.result,
       c = saved.attempt.command,
       query = r.entryId
-        ? 'verifyEntry=' + encodeURIComponent(r.entryId)
+        ? 'verifyEntry=' +
+          encodeURIComponent(r.entryId) +
+          (c.kind === 'CREATE' || (c.kind === 'COLLECT' && c.nextDueDate)
+            ? '&verifyVersion=' + r.version
+            : '')
         : 'verifyVersion=' + r.version;
     const d = await readCustomerResource(
       '/api/finance/receivables/' + encodeURIComponent(r.receivableId) + '?' + query,
@@ -55,6 +65,12 @@ export function useFinanceWrite(onDone: (detail: FinanceDetail) => void) {
       financeDetailFor(r.receivableId),
     );
     if (signal.aborted) return;
+    if (
+      c.kind === 'COLLECT' &&
+      c.nextDueDate &&
+      (d.verifiedRevision?.version !== r.version || d.verifiedRevision.dueDate !== c.nextDueDate)
+    )
+      throw Error('READBACK');
     if (d.receivable.version < r.version) throw Error('READBACK');
     if (c.kind === 'COLLECT' || c.kind === 'REVERSE') {
       const e = d.verifiedEntry;
@@ -71,6 +87,18 @@ export function useFinanceWrite(onDone: (detail: FinanceDetail) => void) {
         throw Error('READBACK');
     } else {
       const v = d.verifiedRevision;
+      if (c.kind === 'CREATE' && c.initial) {
+        const e = d.verifiedEntry;
+        if (
+          !e ||
+          e.id !== r.entryId ||
+          e.kind !== 'PAYMENT' ||
+          BigInt(e.amountMinor) !== premiumMinor(c.initial.amount) ||
+          e.method !== c.initial.method ||
+          e.receivedDate !== c.initial.receivedDate
+        )
+          throw Error('READBACK');
+      }
       if (
         !v ||
         v.version !== r.version ||
@@ -114,6 +142,7 @@ export function useFinanceWrite(onDone: (detail: FinanceDetail) => void) {
   }
   async function send(a: Attempt) {
     if (accepted || needsRefresh) return;
+    setDuplicate(null);
     setPending(a);
     setError('');
     await job(async (signal) => {
@@ -143,11 +172,31 @@ export function useFinanceWrite(onDone: (detail: FinanceDetail) => void) {
           a.command.kind === 'CREATE' &&
           !a.command.allowDuplicate
         ) {
-          setDuplicate(a.command);
-          setError('Bu poliçede aynı tutar, vade ve ödeme yöntemiyle bir alacak var.');
+          setError('Bu poliçe için zaten bir borç kaydı var. Ödemeyi mevcut kayda ekleyin.');
           return;
         }
-        setNeedsRefresh(true);
+        if (body?.success === false && body.error?.code === 'REFERENCE_USED') {
+          setError('Bu banka işlem referansı daha önce kaydedilmiş. Mevcut ödemeyi kontrol edin.');
+          return;
+        }
+        if (
+          body?.success === false &&
+          body.error?.code === 'POSSIBLE_DUPLICATE' &&
+          a.command.kind === 'COLLECT'
+        ) {
+          const prior = (
+            body.error as { duplicate?: { id: string; actorName: string; createdAt: string } }
+          ).duplicate;
+          if (prior?.id) {
+            setDuplicate({ ...prior, command: a.command });
+            return;
+          }
+        }
+        if (body?.success === false && body.error?.code === 'FINANCE_REVIEW') {
+          setError('Poliçe değişmiş. Detayı yeniden açıp güncel durumu kontrol edin.');
+          return;
+        }
+        setNeedsRefresh(response.status !== 400);
         if (response.status === 401) parseAppError(401);
         if (response.status === 403) invalidateCsrfToken();
         setError(
@@ -174,24 +223,21 @@ export function useFinanceWrite(onDone: (detail: FinanceDetail) => void) {
   return {
     busy,
     error,
+    duplicate,
+    clearDuplicate: () => setDuplicate(null),
+    confirmDistinct() {
+      if (duplicate && !lock.current && !pending && !accepted && !needsRefresh)
+        sendNew({ ...duplicate.command, confirmEntryId: duplicate.id });
+    },
     needsRefresh,
-    duplicate: !!duplicate,
+
     unresolved: busy || !!pending || !!accepted,
-    locked: busy || !!pending || !!accepted || !!duplicate || needsRefresh,
+    locked: busy || !!pending || !!accepted || needsRefresh,
     pending: !!pending,
     accepted: !!accepted,
     submit(command: FinanceCommand) {
-      if (lock.current || pending || accepted || duplicate || needsRefresh) return;
+      if (lock.current || pending || accepted || needsRefresh) return;
       sendNew(command);
-    },
-    confirmDuplicate() {
-      if (!duplicate || lock.current || pending || accepted || needsRefresh) return;
-      setDuplicate(null);
-      sendNew({ ...duplicate, allowDuplicate: true });
-    },
-    editDuplicate() {
-      setDuplicate(null);
-      setError('');
     },
     retry() {
       if (pending && !lock.current) void send(pending);

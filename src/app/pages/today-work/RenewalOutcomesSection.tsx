@@ -498,7 +498,7 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
       let current = cycleContext?.salesCycle;
       const dueAt = canonicalOccurrence(nextDue);
       if (!cycleMatches || !cycleContext || (!current && !props.lossCycleFrom)) {
-        setError('Güncel teklif çalışmasını ve takip bilgilerini doğrulayın.');
+        setError('Güncel yenileme ve takip bilgilerini kontrol edin.');
         return;
       }
       if (
@@ -832,7 +832,8 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
                         </fieldset>
                       ) : cycleMatches ? (
                         <p>
-                          Sonuca dönüp teklif çalışmasını açın. Tutarı daha sonra girebilirsiniz.
+                          Vade bilgisi bulunamadı. Poliçe bitiş tarihini ve takip kaydını kontrol
+                          edin.
                         </p>
                       ) : (
                         <p>Güncel takip bilgisi doğrulanana kadar kayıt yapılamaz.</p>
@@ -978,6 +979,7 @@ export function RenewalOutcomesSection(props: Props) {
           <WonPolicyOperation
             {...props}
             mode="CREATE_POLICY"
+            useSourceDefaults
             autoStart={props.directAction === 'renew'}
             startWith={props.issueRequest}
             onDismiss={props.directAction === 'renew' ? props.onDismissRenewal : undefined}

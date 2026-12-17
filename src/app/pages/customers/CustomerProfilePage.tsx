@@ -1,3 +1,4 @@
+import { FinanceSummary } from '../finance/FinanceSummary';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import { customerListReturnState } from './customer-list-context';
 import { isRecoveryAnalysisLocation } from '../../../shared/renewal-analysis';
@@ -47,6 +48,7 @@ import {
 import { PolicyPeriodBadge, policyDate, storedPolicyDate } from '../policies/policy-display';
 import { ReturnToWork, useWorkReturnBookmark } from '../today-work/work-navigation';
 import { workActionHref, workActionLabel } from '../today-work/work-presentation';
+import { TrackingPanel } from '../sales/TrackingPanel';
 import { workTimezone } from '../today-work/task-queue-read-schema';
 import { renewalStateLabels } from '../../../shared/renewal-browsing';
 import { CustomerCoverage, useCustomerCoverage } from './CustomerCoverage';
@@ -68,7 +70,7 @@ const primarySections = [
   ['contact', 'İletişim'],
   ['policies', 'Poliçeler ve yenilemeler', 'Poliçeler'],
   ['vehicles', 'Araçlar'],
-  ['sales', 'Teklif çalışmaları', 'Teklifler'],
+  ['sales', 'Teklif geçmişi', 'Teklif geçmişi'],
 ] as const;
 const sections = [...primarySections, ['notes', 'Not ekle']] as const;
 const nextTaskFields = {
@@ -357,7 +359,7 @@ function RenewalOfferLinks({ customerId }: { customerId: string }) {
             <li key={item.id}>
               <Link
                 className="customer-section-record"
-                to={'/renewals/' + encodeURIComponent(item.id)}
+                to={'/renewals/' + encodeURIComponent(item.id) + '?section=quotes'}
                 state={route.state}
               >
                 <div className="customer-section-copy">
@@ -593,8 +595,7 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
     historyVisible && !coverage.loading && !next.loading,
     route.pathname + route.search + '#profile-actions',
   );
-  const quickOffer = section === 'sales' && params.get('offer') === 'new' && !customer.archivedAt;
-  const showNote = !quickOffer && canWriteNote && section !== 'notes' && section !== 'management';
+  const showNote = canWriteNote && section !== 'notes' && section !== 'management';
   const showPolicy = canAddPolicy && historyVisible;
   const showDocuments = useDocumentAccess().read && historyVisible;
   function sectionLink([key, label, short]: (typeof sections)[number]) {
@@ -680,6 +681,9 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
           )}
         </header>
         {!customer.archivedAt && <CustomerActivity customerId={customer.id} />}
+        {!customer.archivedAt && (section === 'general' || section === 'policies') && (
+          <TrackingPanel customer={customer} />
+        )}
         {section === 'management' && primaryContact && (
           <dl className="customer-profile-essentials customer-profile-call-only">
             <CustomerCallFact
@@ -690,7 +694,7 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
             />
           </dl>
         )}
-        {!quickOffer && section !== 'management' && (
+        {section !== 'management' && (
           <dl className="customer-profile-essentials">
             <CustomerCallFact
               phone={customer.phone}
@@ -715,7 +719,7 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
                 ) : coverage.error ? (
                   'Vade alınamadı'
                 ) : coverage.data?.available ? (
-                  'Yaklaşan vade yok'
+                  'Bizde yaklaşan poliçe vadesi yok'
                 ) : (
                   'Poliçe görüntüleme yetkisi gerekli'
                 )}
@@ -772,7 +776,7 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
             </div>
           </dl>
         )}
-        {!quickOffer && section !== 'management' && (
+        {section !== 'management' && (
           <div className="customer-profile-branches">
             <CustomerBranchSummary coverage={coverage} />
           </div>
@@ -789,6 +793,9 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
           </Link>
         </nav>
       </div>
+      {(section === 'general' || section === 'policies') && (
+        <FinanceSummary customerId={customer.id} />
+      )}
       <div className="customer-profile-content" data-overview={section === 'general' || undefined}>
         {(notesVisited || section === 'notes') && (
           <CustomerNoteWorkspace
@@ -954,13 +961,13 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
             visible={section === 'general'}
           />
         )}
-        {section === 'sales' && !quickOffer && <RenewalOfferLinks customerId={customer.id} />}
+        {section === 'sales' && <RenewalOfferLinks customerId={customer.id} />}
         {section === 'sales' && (
           <SalesCasesSection
             key={`sales:${customer.id}`}
             customer={customer}
             profileSummaryReady={!coverage.loading && !next.loading}
-            startQuickOffer={quickOffer}
+            historyOnly
           />
         )}
         {(vehiclesVisited || section === 'vehicles') && (

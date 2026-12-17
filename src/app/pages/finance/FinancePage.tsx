@@ -30,6 +30,15 @@ import { policyDate, policyMoney } from '../policies/policy-display';
 import { FinanceEditor } from './FinanceEditor';
 import { financeDetailFor, financePageSchema } from './finance-read-schemas';
 import { policyDetailFor, policyListReadSchema } from '../policies/policy-read-schemas';
+import { useRenewalResume } from '../renewals/use-renewal-resume';
+import { Activity, Pending } from './FinanceActivity';
+const reviewLabels = {
+  CREDIT: 'Müşteri lehine fark',
+  BLOCKED: 'Arşiv veya para birimi değişikliği',
+  PREMIUM: 'Prim kontrolü',
+  INACTIVE: 'Poliçe iptali',
+};
+const dueLabel = (value: string) => (value ? policyDate(value) : 'Vade belirlenmedi');
 const stateLabels = {
   OPEN: 'Açık',
   PARTIAL: 'Kısmi tahsilat',
@@ -71,6 +80,8 @@ function CreateReceivable({
   onDone: (d: FinanceDetail) => void;
   onClose: () => void;
 }) {
+  const [scope] = useSearchParams();
+  const customerId = scope.get('customerId');
   const [search, setSearch] = useState(''),
     [query, setQuery] = useState(''),
     [selected, setSelected] = useState(initialPolicy),
@@ -78,18 +89,21 @@ function CreateReceivable({
   useEffect(() => {
     title.current?.focus();
   }, []);
+  const filters = {
+    pageSize: '20',
+    ...(customerId ? { customerId } : {}),
+    status: 'ACTIVE',
+    includeLabels: 'true',
+    searchMode: 'prefix',
+  };
   const choices = useCustomerResource(
     selected
       ? null
-      : '/api/policies?' +
-          new URLSearchParams({
-            pageSize: '20',
-            status: 'ACTIVE',
-            includeLabels: 'true',
-            searchMode: 'prefix',
-            ...(query ? { search: query } : {}),
-          }),
+      : query
+        ? '/api/finance/policy-search'
+        : '/api/policies?' + new URLSearchParams(filters),
     policyListReadSchema,
+    query ? JSON.stringify({ ...filters, search: query }) : undefined,
   );
   if (selected)
     return <PolicyReady id={selected} onRisk={onRisk} onDone={onDone} onClose={onClose} />;
@@ -98,10 +112,10 @@ function CreateReceivable({
       id="finance-policy-selection-title"
       title="Alacak için poliçe seçin"
       titleRef={title}
-      back="Muhasebe listesine dön"
+      back="Tahsilat listesine dön"
       onBack={onClose}
       locked={false}
-      context={<p>Yeni acente alacağı</p>}
+      context={<p>Borç ekle</p>}
     >
       <div className="operation-policy-picker">
         <form
@@ -139,6 +153,8 @@ function CreateReceivable({
               .map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.policyNumber} · {p.labels?.branchName ?? 'Poliçe'}
+                  {p.labels?.plate && ' · ' + p.labels.plate}
+                  {p.labels?.customerDisplayName && ' · ' + p.labels.customerDisplayName}
                 </option>
               ))}
           </select>
@@ -172,11 +188,53 @@ function PolicyReady({
   onDone: (d: FinanceDetail) => void;
   onClose: () => void;
 }) {
+  const [scope] = useSearchParams();
   const decoder = useMemo(() => policyDetailFor(id), [id]);
   const r = useCustomerResource('/api/policies/' + encodeURIComponent(id), decoder);
+  const check = useCustomerResource(
+    '/api/finance/receivables?view=ALL&policyId=' + encodeURIComponent(id),
+    financePageSchema,
+  );
+  const existing = check.data?.items.find((item) => item.status === 'ACTIVE');
+  if (check.loading) return <p role="status">Borç kaydı kontrol ediliyor…</p>;
+  if (check.error || existing || check.data?.nextCursor)
+    return (
+      <div className="customer-form-actions">
+        {check.error ? (
+          <p role="alert">Borç kaydı kontrol edilemedi.</p>
+        ) : (
+          <>
+            <p>
+              {existing
+                ? 'Bu poliçede zaten borç kaydı var.'
+                : 'Önce poliçe geçmişini kontrol edin.'}
+            </p>
+            <Button asChild>
+              <Link
+                to={
+                  '/finance?view=ALL&policyId=' +
+                  encodeURIComponent(id) +
+                  (existing ? '&receivable=' + encodeURIComponent(existing.id) : '')
+                }
+              >
+                Tahsilatları aç
+              </Link>
+            </Button>
+          </>
+        )}
+        <Button variant="outline" onClick={onClose}>
+          Vazgeç
+        </Button>
+      </div>
+    );
   const policy = r.data;
   if (r.loading) return <p role="status">Poliçe kontrol ediliyor…</p>;
-  if (!policy || policy.archivedAt || policy.status !== 'ACTIVE') {
+  if (
+    !policy ||
+    policy.archivedAt ||
+    policy.status !== 'ACTIVE' ||
+    (scope.has('customerId') && policy.customerId !== scope.get('customerId'))
+  ) {
     return (
       <>
         <p role="alert">
@@ -198,6 +256,7 @@ function PolicyReady({
   return (
     <FinanceEditor
       kind="CREATE"
+      canCorrect={check.data?.canCorrect}
       policy={policy}
       onRisk={onRisk}
       onDone={onDone}
@@ -206,6 +265,7 @@ function PolicyReady({
   );
 }
 function Detail({
+  quick,
   id,
   onRisk,
   onClose,
@@ -215,12 +275,14 @@ function Detail({
   onRisk: (r: TaskOperationRisk) => void;
   onClose: () => void;
   onChanged: () => void;
+  quick: boolean;
 }) {
   const [before, setBefore] = useState(''),
     [revisionBefore, setRevisionBefore] = useState<number | null>(null),
     [operation, setOperation] = useState<'COLLECT' | 'REVERSE' | 'ADJUST' | 'VOID' | null>(null),
     [entry, setEntry] = useState<FinanceEntry | undefined>(),
     [message, setMessage] = useState('');
+  const [scope] = useSearchParams();
   const decoder = useMemo(() => financeDetailFor(id), [id]);
   const r = useCustomerResource(
       '/api/finance/receivables/' +
@@ -232,7 +294,23 @@ function Detail({
         }),
       decoder,
     ),
-    d = r.data;
+    mismatch =
+      !!r.data &&
+      ((scope.has('policyId') && scope.get('policyId') !== r.data.receivable.policyId) ||
+        (scope.has('customerId') && scope.get('customerId') !== r.data.receivable.customerId)),
+    d = mismatch ? undefined : r.data;
+  const auto = useRef(quick);
+  useEffect(() => {
+    if (!d || !auto.current) return;
+    auto.current = false;
+    if (
+      d.canManage &&
+      d.receivable.status === 'ACTIVE' &&
+      !d.receivable.review &&
+      d.receivable.remainingMinor > 0
+    )
+      setOperation('COLLECT');
+  }, [d]);
   const titleRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     titleRef.current?.focus({ preventScroll: true });
@@ -261,6 +339,13 @@ function Detail({
     setEntry(item);
     setOperation(kind);
   }
+  if (mismatch)
+    return (
+      <>
+        <p role="alert">Borç kaydı seçilen müşteri veya poliçeyle eşleşmiyor.</p>
+        <Button onClick={onClose}>Tahsilat listesine dön</Button>
+      </>
+    );
   const closeEditor = () => {
     returnToAction.current = true;
     setOperation(null);
@@ -272,7 +357,7 @@ function Detail({
   };
   return (
     <>
-      {!operation && <ReturnToRecords onClick={onClose}>Muhasebe listesine dön</ReturnToRecords>}
+      {!operation && <ReturnToRecords onClick={onClose}>Tahsilat listesine dön</ReturnToRecords>}
       <section
         ref={record}
         className="finance-record"
@@ -288,19 +373,28 @@ function Detail({
               <h1 ref={titleRef} tabIndex={-1}>
                 {d?.receivable.customerName ?? 'Alacak detayı'}
               </h1>
-              {d && <FinanceStatus state={d.receivable.state} prominent />}
+              {d &&
+                (d.receivable.review ? (
+                  <strong>Kontrol gerekli</strong>
+                ) : (
+                  <FinanceStatus state={d.receivable.state} prominent />
+                ))}
             </div>
             {d && (
               <p>
                 {d.receivable.policyNumber} · {d.receivable.branchName}
+                {d.receivable.plate && ' · ' + d.receivable.plate}
               </p>
             )}
           </div>
-          {d?.canManage && d.receivable.status === 'ACTIVE' && d.receivable.remainingMinor > 0 && (
-            <Button data-finance-action="COLLECT" onClick={() => startOperation('COLLECT')}>
-              Tahsilat kaydet
-            </Button>
-          )}
+          {d?.canManage &&
+            !d.receivable.review &&
+            d.receivable.status === 'ACTIVE' &&
+            d.receivable.remainingMinor > 0 && (
+              <Button data-finance-action="COLLECT" onClick={() => startOperation('COLLECT')}>
+                Tahsilat kaydet
+              </Button>
+            )}
         </div>
         {message && (
           <p role="status" className="finance-notice">
@@ -329,10 +423,27 @@ function Detail({
         )}
         {d && (
           <>
+            {d.receivable.review && d.receivable.status === 'ACTIVE' && (
+              <p role="alert">
+                {d.receivable.review === 'CREDIT'
+                  ? 'Müşteri lehine fark ' +
+                    policyMoney(d.receivable.creditMinor ?? 0, d.receivable.currency) +
+                    '. Henüz iade kaydedilmedi.'
+                  : d.receivable.review === 'BLOCKED'
+                    ? 'Arşiv durumunu ve para birimini kontrol edin. Tahsilat durduruldu.'
+                    : d.receivable.review === 'INACTIVE'
+                      ? 'Poliçe iptal edildi. Önce müşterinin kesin borcunu doğrulayın.'
+                      : 'Prim değişti veya daha önce doğrulanmadı. Güncel prim ' +
+                        policyMoney(d.receivable.premiumMinor!, d.receivable.currency) +
+                        '.'}{' '}
+                {!d.canCorrect && 'Acente sahibinin kontrolü gerekiyor.'}
+              </p>
+            )}
             <dl className="finance-balance">
               <div className="finance-balance-key">
                 <dt>
-                  <Wallet size={16} aria-hidden="true" /> Kalan alacak
+                  <Wallet size={16} aria-hidden="true" />{' '}
+                  {d.receivable.review ? 'Kontrol öncesi kalan' : 'Kalan alacak'}
                 </dt>
                 <dd>{policyMoney(d.receivable.remainingMinor, d.receivable.currency)}</dd>
               </div>
@@ -346,45 +457,54 @@ function Detail({
                 <dt>
                   <CalendarDays size={16} aria-hidden="true" /> Vade
                 </dt>
-                <dd>{policyDate(d.receivable.dueDate)}</dd>
+                <dd>{dueLabel(d.receivable.dueDate)}</dd>
               </div>
               <div>
                 <dt>Toplam alacak</dt>
                 <dd>{policyMoney(d.receivable.amountMinor, d.receivable.currency)}</dd>
               </div>
             </dl>
-            <p className="operation-meta">{financeMethodLabels[d.receivable.method]}</p>
-            {!operation && d.canManage && d.receivable.status === 'ACTIVE' && (
-              <div
-                ref={actions}
-                className="operation-actions"
-                role="group"
-                aria-label="Alacak işlemleri"
-              >
-                <details className="operation-more">
-                  <summary>Diğer işlemler</summary>
-                  <div className="operation-actions">
-                    <Button
-                      data-finance-action="ADJUST"
-                      variant="outline"
-                      onClick={() => startOperation('ADJUST')}
-                    >
-                      Alacağı veya vadeyi düzelt
-                    </Button>
-                    {d.receivable.collectedMinor === 0 && (
-                      <Button
-                        variant="outline"
-                        className="operation-danger"
-                        data-finance-action="VOID"
-                        onClick={() => startOperation('VOID')}
-                      >
-                        Alacağı iptal et
-                      </Button>
-                    )}
-                  </div>
-                </details>
-              </div>
+            {d.canCorrect && d.receivable.review && d.receivable.review !== 'BLOCKED' && (
+              <Button data-finance-action="ADJUST" onClick={() => startOperation('ADJUST')}>
+                Borcu kesinleştir
+              </Button>
             )}
+            {!operation &&
+              d.canManage &&
+              (!d.receivable.review || (d.canCorrect && d.receivable.collectedMinor === 0)) &&
+              d.receivable.status === 'ACTIVE' && (
+                <div
+                  ref={actions}
+                  className="operation-actions"
+                  role="group"
+                  aria-label="Alacak işlemleri"
+                >
+                  <details className="operation-more">
+                    <summary>Diğer işlemler</summary>
+                    <div className="operation-actions">
+                      {!d.receivable.review && (
+                        <Button
+                          data-finance-action="ADJUST"
+                          variant="outline"
+                          onClick={() => startOperation('ADJUST')}
+                        >
+                          {d.canCorrect ? 'Alacağı veya vadeyi düzelt' : 'Vade belirle'}
+                        </Button>
+                      )}
+                      {d.canCorrect && d.receivable.collectedMinor === 0 && (
+                        <Button
+                          variant="outline"
+                          className="operation-danger"
+                          data-finance-action="VOID"
+                          onClick={() => startOperation('VOID')}
+                        >
+                          Alacağı iptal et
+                        </Button>
+                      )}
+                    </div>
+                  </details>
+                </div>
+              )}
             <h3>Tahsilat geçmişi</h3>
             {!d.entries.length && <p>Tahsilat kaydı yok.</p>}
             <ul className="finance-history" role="list">
@@ -397,12 +517,20 @@ function Detail({
                     </strong>
                     <p>
                       {policyDate(e.receivedDate)} · {financeMethodLabels[e.method]}
+                      {e.actorName && ' · ' + e.actorName}
+                      {' · ' +
+                        new Date(e.createdAt).toLocaleString('tr-TR', {
+                          timeZone: 'Europe/Istanbul',
+                          dateStyle: 'short',
+                          timeStyle: 'short',
+                        })}
                       {e.reasonCode ? ' · ' + financeReasons[e.reasonCode] : ''}
                       {e.reversed ? ' · Ters kaydı var' : ''}
                     </p>
                   </div>
                   {e.kind === 'PAYMENT' &&
                     !e.reversed &&
+                    d.canCorrect &&
                     !operation &&
                     d.canManage &&
                     d.receivable.status === 'ACTIVE' && (
@@ -438,8 +566,9 @@ function Detail({
               <ul>
                 {d.revisions.map((v) => (
                   <li key={v.version}>
-                    {policyDate(v.createdAt)} · {policyMoney(v.amountMinor, d.receivable.currency)}{' '}
-                    · Vade {policyDate(v.dueDate)} ·{' '}
+                    {new Date(v.createdAt).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' })}{' '}
+                    · {v.actorName} · {policyMoney(v.amountMinor, d.receivable.currency)} · Vade{' '}
+                    {dueLabel(v.dueDate)} ·{' '}
                     {v.status === 'VOIDED'
                       ? 'İptal'
                       : v.reasonCode
@@ -465,11 +594,18 @@ function Detail({
               </div>
             </details>
             {!operation && (
-              <Button asChild variant="outline">
-                <Link to={'/policies/' + encodeURIComponent(d.receivable.policyId)}>
-                  Poliçeyi aç <ArrowRight aria-hidden="true" />
-                </Link>
-              </Button>
+              <div className="customer-form-actions">
+                <Button asChild variant="outline">
+                  <Link to={'/customers/' + encodeURIComponent(d.receivable.customerId)}>
+                    Müşteri kartı
+                  </Link>
+                </Button>
+                <Button asChild variant="outline">
+                  <Link to={'/policies/' + encodeURIComponent(d.receivable.policyId)}>
+                    Poliçeyi aç <ArrowRight aria-hidden="true" />
+                  </Link>
+                </Button>
+              </div>
             )}
           </>
         )}
@@ -496,7 +632,8 @@ function Detail({
 }
 export default function FinancePage() {
   const [params, setParams] = useSearchParams(),
-    [search, setSearch] = useState(params.get('q') ?? ''),
+    [search, setSearch] = useState(''),
+    [term, setTerm] = useState(''),
     [due, setDue] = useState(params.get('due') ?? 'ALL'),
     [branch, setBranch] = useState(params.get('branchId') ?? ''),
     [creating, setCreating] = useState(false),
@@ -508,30 +645,50 @@ export default function FinancePage() {
       [],
     ),
     locked = risk.dirty || risk.unresolved;
-  const view = params.get('view') ?? 'OPEN',
+  const activity = params.get('tab') === 'payments',
+    view = params.get('view') ?? 'OPEN',
     dueParam = view === 'COLLECTED' ? 'ALL' : (params.get('due') ?? 'ALL'),
     query = new URLSearchParams({
       view,
       due: dueParam,
-      ...(params.get('q') ? { q: params.get('q')! } : {}),
+
       ...(params.get('cursor') ? { cursor: params.get('cursor')! } : {}),
+      ...(params.get('customerId') ? { customerId: params.get('customerId')! } : {}),
       ...(params.get('policyId') ? { policyId: params.get('policyId')! } : {}),
       ...(params.get('branchId') ? { branchId: params.get('branchId')! } : {}),
     });
   const url = '/api/finance/receivables?' + query;
   const selected = params.get('receivable');
-  const list = useCustomerResource(url, financePageSchema);
+  const list = useCustomerResource(
+    term ? '/api/finance/search' : url,
+    financePageSchema,
+    term ? JSON.stringify({ ...Object.fromEntries(query), q: term }) : undefined,
+  );
+  useRenewalResume(!selected && !creating && !locked && !list.loading, list.reload);
   const panel = usePanelReturn(creating ? 'new' : selected, url, !!list.data);
-  const searchParam = params.get('q') ?? '',
+  const searchParam = term,
     branchParam = params.get('branchId') ?? '';
   useEffect(() => {
     setSearch(searchParam);
     setDue(dueParam);
     setBranch(branchParam);
   }, [searchParam, dueParam, branchParam]);
-  function select(id: string | null) {
+  useEffect(() => {
+    if (params.get('new') === '1' && params.get('policyId') && !selected && list.data) {
+      const next = new URLSearchParams(params);
+      next.delete('new');
+      const active = list.data.items.find((i) => i.status === 'ACTIVE');
+      if (active) next.set('receivable', active.id);
+      else if (list.data.canManage) setCreating(true);
+      setParams(next, { replace: true });
+    }
+  }, [params, list.data, selected, setParams]);
+  function select(id: string | null, quick = false) {
     if (id === selected) return;
     const next = new URLSearchParams(params);
+    next.delete('new');
+    next.delete('collect');
+    if (quick) next.set('collect', '1');
     if (id) next.set('receivable', id);
     else next.delete('receivable');
     setParams(next, { replace: !id });
@@ -548,7 +705,7 @@ export default function FinancePage() {
     if (locked) return;
     const next = new URLSearchParams(query);
     next.delete('cursor');
-    next.set('q', search.trim());
+    setTerm(search.trim());
     next.set('due', view === 'COLLECTED' ? 'ALL' : due);
     if (branch) next.set('branchId', branch);
     else next.delete('branchId');
@@ -558,13 +715,15 @@ export default function FinancePage() {
     setCreating(false);
     select(d.receivable.id);
     onRisk({ dirty: false, unresolved: false });
-    setMessage('Acente alacağı kaydedildi ve kontrol edildi. Tahsilat ayrıca eklenir.');
+    setMessage(
+      d.receivable.collectedMinor ? 'Borç ve ilk tahsilat kaydedildi.' : 'Borç kaydedildi.',
+    );
     list.reload();
   };
   return (
     <div className="customer-modern finance-page" ref={panel.page}>
       <CustomerNumberGuard
-        label="Muhasebe kaydı"
+        label="Tahsilat kaydı"
         dirty={risk.dirty}
         unresolved={risk.unresolved}
         protectSearch
@@ -588,6 +747,7 @@ export default function FinancePage() {
       {selected && (
         <Detail
           key={selected}
+          quick={params.get('collect') === '1'}
           id={selected}
           onRisk={onRisk}
           onClose={() => {
@@ -599,9 +759,10 @@ export default function FinancePage() {
       )}
       <div className="finance-list" hidden={creating || !!selected}>
         <PageHeader
-          title="Muhasebe"
+          title="Tahsilatlar"
           action={
-            list.data?.canManage ? (
+            list.data?.canManage &&
+            !(params.has('policyId') && list.data.items.some((i) => i.status === 'ACTIVE')) ? (
               <Button
                 disabled={locked}
                 data-panel-trigger="new"
@@ -612,198 +773,313 @@ export default function FinancePage() {
                   setMessage('');
                 }}
               >
-                Yeni acente alacağı
+                Borç ekle
               </Button>
             ) : undefined
           }
         />
-        <div role="group" aria-label="Muhasebe görünümü" className="finance-tabs">
-          {Object.entries({
-            OPEN: 'Açık Vadeler',
-            COLLECTED: 'Tahsil Edilenler',
-            ALL: 'Tüm İşlemler',
-          }).map(([code, title]) => (
+        <div className="finance-tabs finance-main" role="group" aria-label="Tahsilat bölümleri">
+          {[
+            ['debts', 'Borçlar'],
+            ['payments', 'Gelen ödemeler'],
+            ['review', 'Kontrol gerekenler'],
+          ].map(([key, label]) => (
             <Button
-              key={code}
-              disabled={locked}
+              key={key}
               variant="ghost"
-              aria-pressed={view === code}
+              aria-pressed={
+                activity
+                  ? key === 'payments'
+                  : view === 'REVIEW'
+                    ? key === 'review'
+                    : key === 'debts'
+              }
               onClick={() => {
-                const next = new URLSearchParams(query);
-                next.delete('cursor');
-                next.set('view', code);
-                if (code === 'COLLECTED') next.set('due', 'ALL');
-                setParams(next);
+                setTerm('');
+                setSearch('');
+                setParams(
+                  key === 'payments'
+                    ? { tab: 'payments' }
+                    : key === 'review'
+                      ? { view: 'REVIEW' }
+                      : {},
+                );
               }}
             >
-              {title}
+              {label}
+              {key === 'review' && list.data?.canManage && list.data.hasPending && (
+                <span
+                  aria-hidden="true"
+                  className="finance-dot"
+                  title="Borç bilgisi bekleyen poliçe var"
+                />
+              )}
             </Button>
           ))}
         </div>
-        <form className="finance-filters" aria-label="Muhasebe filtreleri" onSubmit={filters}>
-          <fieldset disabled={locked}>
-            <legend className="sr-only">Arama ve vade</legend>
-            <label className="operation-search-field">
-              Müşteri, poliçe veya plaka ara
-              <input
-                name="q"
-                value={search}
-                maxLength={80}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </label>
-            <label>
-              Branş
-              <select name="branch" value={branch} onChange={(e) => setBranch(e.target.value)}>
-                <option value="">Tümü</option>
-                {catalogs.data?.branches?.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {view !== 'COLLECTED' && (
-              <label className="operation-due-field">
-                Vade durumu
-                <select name="due" value={due} onChange={(e) => setDue(e.target.value)}>
-                  <option value="ALL">Tümü</option>
-                  <option value="OVERDUE">Geciken</option>
-                  <option value="TODAY">Bugün</option>
-                </select>
-              </label>
-            )}
-            <div className="operation-filter-actions">
-              <Button type="submit" className="directory-search-submit">
-                <Search aria-hidden="true" />
-                Ara
-              </Button>
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  setSearch('');
-                  setDue('ALL');
-                  setBranch('');
-                  const next = new URLSearchParams(query);
-                  next.delete('cursor');
-                  next.delete('q');
-                  next.delete('branchId');
-                  next.delete('policyId');
-                  next.set('due', 'ALL');
-                  setParams(next);
-                }}
-              >
-                Temizle
-              </Button>
-            </div>
-          </fieldset>
-        </form>
-        {params.get('policyId') && (
-          <p className="operation-meta">
-            Bu poliçenin alacakları gösteriliyor. Diğer poliçeler için filtreleri temizleyin.
-          </p>
-        )}
-        {list.loading && <p role="status">Muhasebe kayıtları yükleniyor…</p>}
-        {list.error && (
-          <div>
-            <p role="alert">{list.error.message}</p>
-            <div className="customer-form-actions">
-              {list.error.status >= 500 && (
-                <Button disabled={locked} onClick={list.reload}>
-                  Listeyi yeniden yükle
-                </Button>
-              )}
-              {params.has('cursor') && (list.error.status === 400 || list.error.status >= 500) && (
-                <Button
-                  disabled={locked}
-                  variant="outline"
-                  onClick={() => {
-                    const next = new URLSearchParams(query);
-                    next.delete('cursor');
-                    setParams(next);
-                  }}
-                >
-                  İlk sayfaya dön
-                </Button>
-              )}
-            </div>
-          </div>
-        )}
-        {list.data && (
+        {activity && list.data ? (
+          <Activity
+            today={list.data.today}
+            visible={!selected && !creating}
+            open={(id) => select(id)}
+          />
+        ) : (
           <>
-            <div
-              className="finance-table-wrap"
-              ref={panel.table}
-              tabIndex={0}
-              role="region"
-              aria-label="Acente alacakları"
-            >
-              <table className="finance-table" role="table" aria-label="Acente alacakları">
-                <thead role="rowgroup">
-                  <tr role="row">
-                    <th scope="col">Müşteri / Poliçe</th>
-                    <th scope="col">Durum</th>
-                    <th scope="col">Kalan</th>
-                    <th scope="col">Vade / Ödeme</th>
-                    <th scope="col">Branş</th>
-                    <th scope="col">Alacak</th>
-                    <th scope="col">Tahsilat</th>
-                    <th scope="col">İşlem</th>
-                  </tr>
-                </thead>
-                <tbody role="rowgroup">
-                  {list.data.items.map((r) => (
-                    <FinanceRow
-                      key={r.id}
-                      row={r}
-                      disabled={locked || creating}
-                      onOpen={(event) => {
-                        panel.remember(event);
-                        select(r.id);
-                        setCreating(false);
-                        setMessage('');
-                      }}
-                    />
-                  ))}
-                </tbody>
-              </table>
-              {!list.data.items.length && (
-                <p className="finance-empty">Bu filtrelerde alacak kaydı yok.</p>
-              )}
-            </div>
-            <div className="finance-totals" aria-label="Filtrelenmiş kayıtların toplamı">
-              {list.data.totals.map((t) => (
-                <p key={t.currency}>
-                  <strong>{t.currency}</strong> · Alacak {policyMoney(t.amountMinor, t.currency)} ·
-                  Tahsil edilen {policyMoney(t.collectedMinor, t.currency)} · Kalan{' '}
-                  <strong>{policyMoney(t.remainingMinor, t.currency)}</strong>
+            {view === 'REVIEW' ? (
+              <>
+                {list.data?.canManage && !selected && !creating && <Pending />}
+                <h2>Kontrol bekleyen borçlar</h2>
+                <p className="operation-meta">
+                  Bu kayıtlar kesin borç ve geciken tutar toplamlarına dahil edilmez.
                 </p>
-              ))}
-              <small>
-                Toplamlar erişiminiz olan filtreli kayıtların tamamıdır; farklı para birimleri
-                birleştirilmez. İptal edilmiş alacaklar toplama katılmaz.
-              </small>
-            </div>
-            <RecordPagination
-              first={
-                params.has('cursor')
-                  ? () => {
+              </>
+            ) : (
+              <div role="group" aria-label="Tahsilat görünümü" className="finance-due">
+                {Object.entries({
+                  OPEN: 'Açık borçlar',
+                  COLLECTED: 'Ödenenler',
+                  ALL: 'Tüm kayıtlar',
+                }).map(([code, title]) => (
+                  <Button
+                    key={code}
+                    disabled={locked}
+                    variant={view === code ? 'default' : 'ghost'}
+                    aria-pressed={view === code}
+                    onClick={() => {
                       const next = new URLSearchParams(query);
                       next.delete('cursor');
+                      next.set('view', code);
+                      next.set('due', 'ALL');
                       setParams(next);
-                    }
-                  : undefined
-              }
-              next={
-                list.data.nextCursor
-                  ? () => {
+                    }}
+                  >
+                    {title}
+                  </Button>
+                ))}
+              </div>
+            )}
+            <form
+              className="finance-filters finance-search"
+              aria-label="Tahsilat filtreleri"
+              onSubmit={filters}
+            >
+              <fieldset disabled={locked}>
+                <legend className="sr-only">Arama ve vade</legend>
+                <label className="operation-search-field">
+                  Müşteri, poliçe veya plaka ara
+                  <input
+                    name="q"
+                    value={search}
+                    maxLength={80}
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Branş
+                  <select name="branch" value={branch} onChange={(e) => setBranch(e.target.value)}>
+                    <option value="">Tümü</option>
+                    {catalogs.data?.branches?.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <div className="operation-filter-actions">
+                  <Button type="submit" className="directory-search-submit">
+                    <Search aria-hidden="true" />
+                    Ara
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      setSearch('');
+                      setTerm('');
+                      setDue('ALL');
+                      setBranch('');
                       const next = new URLSearchParams(query);
-                      next.set('cursor', list.data!.nextCursor!);
+                      next.delete('customerId');
+                      next.delete('cursor');
+                      next.delete('q');
+                      next.delete('branchId');
+                      next.delete('policyId');
+                      next.set('due', 'ALL');
                       setParams(next);
-                    }
-                  : undefined
-              }
-            />
+                    }}
+                  >
+                    Temizle
+                  </Button>
+                </div>
+              </fieldset>
+            </form>
+            {view === 'OPEN' && (
+              <div role="group" aria-label="Vade durumu" className="finance-due">
+                {Object.entries({
+                  ALL: 'Tümü',
+                  OVERDUE: 'Gecikenler',
+                  TODAY: 'Bugün vadeli',
+                  UNDATED: 'Vade belirlenmedi',
+                }).map(([code, label]) => (
+                  <Button
+                    key={code}
+                    type="button"
+                    aria-pressed={dueParam === code}
+                    variant={dueParam === code ? 'default' : 'outline'}
+                    onClick={() => {
+                      const next = new URLSearchParams(query);
+                      next.delete('cursor');
+                      next.set('due', code);
+                      setParams(next);
+                    }}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+            )}
+            {params.get('customerId') && !params.get('policyId') && (
+              <p>
+                Bu müşterinin kayıtları gösteriliyor. Tüm müşteriler için filtreleri temizleyin.
+              </p>
+            )}
+            {params.get('policyId') && (
+              <p className="operation-meta">
+                Bu poliçenin alacakları gösteriliyor. Diğer poliçeler için filtreleri temizleyin.
+              </p>
+            )}
+            {list.loading && <p role="status">Tahsilat kayıtları yükleniyor…</p>}
+            {list.error && (
+              <div>
+                <p role="alert">{list.error.message}</p>
+                <div className="customer-form-actions">
+                  {list.error.status >= 500 && (
+                    <Button disabled={locked} onClick={list.reload}>
+                      Listeyi yeniden yükle
+                    </Button>
+                  )}
+                  {params.has('cursor') &&
+                    (list.error.status === 400 || list.error.status >= 500) && (
+                      <Button
+                        disabled={locked}
+                        variant="outline"
+                        onClick={() => {
+                          const next = new URLSearchParams(query);
+                          next.delete('cursor');
+                          setParams(next);
+                        }}
+                      >
+                        İlk sayfaya dön
+                      </Button>
+                    )}
+                </div>
+              </div>
+            )}
+            {list.data && (
+              <>
+                <div className="finance-figures" aria-label="Filtrelenmiş kayıtların toplamı">
+                  {view !== 'REVIEW' &&
+                    list.data.totals.map((t) => (
+                      <dl key={t.currency} className="finance-balance">
+                        <div className="finance-balance-key">
+                          <dt>Kalan borç</dt>
+                          <dd>{policyMoney(t.remainingMinor, t.currency)}</dd>
+                        </div>
+                        <div className="finance-late">
+                          <dt>Geciken tutar</dt>
+                          <dd>{policyMoney(t.overdueMinor ?? 0, t.currency)}</dd>
+                        </div>
+                        {view === 'OPEN' ? (
+                          <>
+                            <div>
+                              <dt>Bugün vadeli</dt>
+                              <dd>{policyMoney(t.todayMinor ?? 0, t.currency)}</dd>
+                            </div>
+                            <div>
+                              <dt>Vade belirlenmedi</dt>
+                              <dd>{policyMoney(t.undatedMinor ?? 0, t.currency)}</dd>
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <div>
+                              <dt>Tahsil edilen</dt>
+                              <dd>{policyMoney(t.collectedMinor, t.currency)}</dd>
+                            </div>
+                            <div>
+                              <dt>Toplam borç</dt>
+                              <dd>{policyMoney(t.amountMinor, t.currency)}</dd>
+                            </div>
+                          </>
+                        )}
+                      </dl>
+                    ))}
+                </div>
+                <div
+                  className="finance-table-wrap"
+                  ref={panel.table}
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Acente alacakları"
+                >
+                  <table className="finance-table" role="table" aria-label="Acente alacakları">
+                    <thead role="rowgroup">
+                      <tr role="row">
+                        <th scope="col">Müşteri / Poliçe</th>
+                        <th scope="col">Durum</th>
+                        <th scope="col">Kalan</th>
+                        <th scope="col">Vade</th>
+                        <th scope="col">Branş</th>
+                        <th scope="col">Alacak</th>
+                        <th scope="col">Tahsilat</th>
+                        <th scope="col">İşlem</th>
+                      </tr>
+                    </thead>
+                    <tbody role="rowgroup">
+                      {list.data.items.map((r) => (
+                        <FinanceRow
+                          key={r.id}
+                          row={r}
+                          today={list.data!.today}
+                          disabled={locked || creating}
+                          canManage={list.data!.canManage}
+                          onOpen={(event, quick) => {
+                            panel.remember(event);
+                            select(r.id, quick);
+                            setCreating(false);
+                            setMessage('');
+                          }}
+                        />
+                      ))}
+                    </tbody>
+                  </table>
+                  {!list.data.items.length && (
+                    <p className="finance-empty">Bu filtrelerde alacak kaydı yok.</p>
+                  )}
+                </div>
+
+                <RecordPagination
+                  first={
+                    params.has('cursor')
+                      ? () => {
+                          const next = new URLSearchParams(query);
+                          next.delete('cursor');
+                          setParams(next);
+                        }
+                      : undefined
+                  }
+                  next={
+                    list.data.nextCursor
+                      ? () => {
+                          const next = new URLSearchParams(query);
+                          next.set('cursor', list.data!.nextCursor!);
+                          setParams(next);
+                        }
+                      : undefined
+                  }
+                />
+              </>
+            )}
           </>
         )}
       </div>
@@ -812,29 +1088,41 @@ export default function FinancePage() {
 }
 function FinanceRow({
   row: r,
+  today,
+  canManage,
   disabled,
   onOpen,
 }: {
   row: FinanceReceivable;
+  today: string;
+  canManage: boolean;
   disabled: boolean;
-  onOpen: (event: MouseEvent<HTMLButtonElement>) => void;
+  onOpen: (event: MouseEvent<HTMLButtonElement>, quick?: boolean) => void;
 }) {
   return (
     <tr role="row">
       <th scope="row" role="rowheader">
         {r.customerName}
-        <small>{r.policyNumber}</small>
+        <small>
+          {r.policyNumber}
+          {r.plate && ' · ' + r.plate}
+        </small>
       </th>
       <td role="cell" className="operation-row-status">
-        <FinanceStatus state={r.state} />
+        {r.review ? <strong>{reviewLabels[r.review]}</strong> : <FinanceStatus state={r.state} />}
+        {!!r.creditMinor && <small>{policyMoney(r.creditMinor, r.currency)}</small>}
       </td>
       <td role="cell" data-label="Kalan" className="finance-money operation-row-key">
         <strong>{policyMoney(r.remainingMinor, r.currency)}</strong>
       </td>
       <td role="cell" data-label="Vade">
         <div>
-          {policyDate(r.dueDate)}
-          <small>{financeMethodLabels[r.method]}</small>
+          {dueLabel(r.dueDate)}
+          {r.state === 'OVERDUE' && (
+            <small className="finance-late">
+              {(Date.parse(today) - Date.parse(r.dueDate)) / 86400000} gün gecikti
+            </small>
+          )}
         </div>
       </td>
       <td role="cell" data-label="Branş" className="operation-row-secondary">
@@ -847,14 +1135,25 @@ function FinanceRow({
         {policyMoney(r.collectedMinor, r.currency)}
       </td>
       <td role="cell" className="operation-row-action">
-        <Button
-          variant="outline"
-          disabled={disabled}
-          onClick={onOpen}
-          data-panel-trigger={r.id + ':detail'}
-        >
-          Detayı aç <ArrowRight aria-hidden="true" />
-        </Button>
+        <div className="finance-row-buttons">
+          {canManage && !r.review && r.remainingMinor > 0 && (
+            <Button
+              disabled={disabled}
+              onClick={(e) => onOpen(e, true)}
+              data-panel-trigger={r.id + ':collect'}
+            >
+              Tahsilat ekle
+            </Button>
+          )}
+          <Button
+            variant="outline"
+            disabled={disabled}
+            onClick={onOpen}
+            data-panel-trigger={r.id + ':detail'}
+          >
+            Detayı aç <ArrowRight aria-hidden="true" />
+          </Button>
+        </div>
       </td>
     </tr>
   );

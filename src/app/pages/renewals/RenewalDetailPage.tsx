@@ -3,7 +3,7 @@ import { usePolicyAccess } from '../policies/use-policy-access';
 import { RenewalReopenForm } from './RenewalReopenForm';
 import { SavedPolicyReceipt, type SavedPolicy } from '../policies/PolicyNextSteps';
 import { WorkStatus } from '../today-work/work-presentation';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { Building2, CalendarClock, CalendarDays } from 'lucide-react';
 import { BackLink } from '../../components/layout/BackLink';
@@ -39,14 +39,14 @@ import { LoadingSkeleton } from '../../components/ui/loading-skeleton';
 
 function initialRenewalSection(search: string) {
   const section = new URLSearchParams(search).get('section');
-  return section === 'communication' ||
+  return section === 'quotes' ||
     section === 'followup' ||
     section === 'outcomes' ||
     section === 'renew' ||
     section === 'lost' ||
     section === 'note'
     ? section
-    : 'quotes';
+    : 'communication';
 }
 
 function Detail({ id }: { id: string }) {
@@ -88,13 +88,18 @@ function Detail({ id }: { id: string }) {
     [legacyVisited, setLegacyVisited] = useState(false),
     [interaction, setInteraction] = useState<InteractionRisk>('clean');
   const enteredThroughConversation = useRef(
-    selectedSection === 'communication' || selectedSection === 'note',
+    new URLSearchParams(route.search).get('section') === 'communication' ||
+      selectedSection === 'note',
   ).current;
   const decoder = useMemo(() => renewalDetailFor(id), [id]);
   const conversationDecoder = useMemo(() => renewalConversationFor(id), [id]);
   const detail = useCustomerResource(enteredThroughConversation ? null : root, decoder);
   const conversation = useCustomerResource(
-    communicationVisited ? root + '/conversation' : null,
+    communicationVisited &&
+      (enteredThroughConversation ||
+        (detail.data && !detail.data.parentArchived && detail.data.policy.status === 'ACTIVE'))
+      ? root + '/conversation'
+      : null,
     conversationDecoder,
   );
   const record = enteredThroughConversation ? conversation : detail;
@@ -105,7 +110,7 @@ function Detail({ id }: { id: string }) {
     (!allowed.lost && selectedSection === 'lost') ||
     (!allowed.followup && selectedSection === 'followup') ||
     (selectedSection === 'outcomes' && !(allowed.renew && allowed.lost))
-      ? 'quotes'
+      ? 'communication'
       : item &&
           !item.isOpen &&
           (selectedSection === 'followup' ||
@@ -113,9 +118,12 @@ function Detail({ id }: { id: string }) {
             selectedSection === 'renew' ||
             selectedSection === 'lost' ||
             selectedSection === 'note')
-        ? 'quotes'
+        ? 'communication'
         : selectedSection;
   const communication = section === 'communication' || section === 'note';
+  useEffect(() => {
+    if (communication) setCommunicationVisited(true);
+  }, [communication]);
   const isOutcome = section === 'outcomes' || section === 'renew' || section === 'lost';
   const separateCoverage = useCustomerCoverage(
     enteredThroughConversation ? null : (item?.customer.id ?? null),
@@ -523,13 +531,15 @@ function Detail({ id }: { id: string }) {
                 >
                   Görüşmeler
                 </Button>
-                <Button
-                  variant="ghost"
-                  aria-pressed={section === 'quotes'}
-                  onClick={() => setSection('quotes')}
-                >
-                  Teklifler
-                </Button>
+                {allowed.readQuotes && (
+                  <Button
+                    variant="ghost"
+                    aria-pressed={section === 'quotes'}
+                    onClick={() => setSection('quotes')}
+                  >
+                    Teklif geçmişi
+                  </Button>
+                )}
                 {item.isOpen && allowed.followup && (
                   <>
                     <Button
@@ -595,7 +605,7 @@ function Detail({ id }: { id: string }) {
                         !risk.current.action.unresolved
                       }
                       onRisk={onPriceRisk}
-                      readOnly={!item.isOpen || !allowed.editQuotes}
+                      readOnly
                     />
                     <details
                       className="renewal-record-card"
@@ -614,7 +624,7 @@ function Detail({ id }: { id: string }) {
                           recordName={`${item.customer.displayName} · ${item.policy.number}`}
                           active={section === 'quotes'}
                           renewalVersion={item.version}
-                          renewalOpen={item.isOpen && allowed.editQuotes}
+                          renewalOpen={false}
                           canOperate={() =>
                             item.isOpen &&
                             risk.current.interaction === 'clean' &&
@@ -710,7 +720,10 @@ function Detail({ id }: { id: string }) {
                           : undefined;
                         if (isOutcome && returnAfter(message, saved)) return;
                         setOperationMessage(message, saved);
-                        if (section !== 'followup') setSection('quotes');
+                        if (section !== 'followup') {
+                          setCommunicationVisited(true);
+                          setSection('communication');
+                        }
                         record.revalidate();
                         if (!enteredThroughConversation) conversation.revalidate();
                       }}

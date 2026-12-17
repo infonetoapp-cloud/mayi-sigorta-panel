@@ -24,6 +24,7 @@ const TodayWorkPage = lazy(workspacePageImports['/today-work']);
 const RenewalListPage = lazy(workspacePageImports['/renewals']);
 const RenewalDetailPage = lazy(() => import('./pages/renewals/RenewalDetailPage'));
 const RenewalAnalysisPage = lazy(() => import('./pages/renewals/RenewalAnalysisPage'));
+const FinancePage = lazy(workspacePageImports['/finance']);
 const ClaimsPage = lazy(workspacePageImports['/claims']);
 const SalesCasePage = lazy(() => import('./pages/sales/SalesCases'));
 const GeneralTaskPage = lazy(() => import('./pages/today-work/GeneralTaskPage'));
@@ -145,7 +146,21 @@ export function AuthenticatedApp({
                 )
               }
             />
-            {['/', '/overview', '/finance/*', '/workload'].map((path) => (
+            <Route
+              path="/finance"
+              element={
+                !session.isOwner && !session.permissions?.includes('finance.read') ? (
+                  <DeniedPage description="Tahsilatları görmek için acente sahibinden erişim isteyin." />
+                ) : (
+                  <PageBoundary resetKey="finance">
+                    <Suspense fallback={<p role="status">Tahsilatlar yükleniyor…</p>}>
+                      <FinancePage />
+                    </Suspense>
+                  </PageBoundary>
+                )
+              }
+            />
+            {['/', '/overview', '/workload'].map((path) => (
               <Route key={path} path={path} element={<Navigate to={RENEWALS_HOME} replace />} />
             ))}
             <Route

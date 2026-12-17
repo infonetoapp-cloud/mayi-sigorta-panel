@@ -38,7 +38,7 @@ const response = (data: unknown, status = 200) =>
       : { success: false, error: { code: 'DENIED', message: 'Kayıt okunamadı.' } },
     { status },
   );
-it.each(['follow-up', 'company price'])(
+it.each(['follow-up', 'read-only price history'])(
   'restores the original work context after discarding a %s draft',
   async (draft) => {
     vi.stubGlobal(
@@ -96,9 +96,12 @@ it.each(['follow-up', 'company price'])(
       </MemoryRouter>,
     );
     fireEvent.click(screen.getByRole('link', { name: 'Teklifi aç' }));
-    if (draft === 'company price') {
-      const amount = await screen.findByLabelText('Teklif tutarı (TL)');
-      fireEvent.change(amount, { target: { value: '14250' } });
+    if (draft === 'read-only price history') {
+      await screen.findByRole('button', { name: 'Fiyat geçmişi' });
+      expect(screen.queryByLabelText('Teklif tutarı (TL)')).toBeNull();
+      fireEvent.click(screen.getByRole('link', { name: 'Takibe dön' }));
+      await screen.findByText('work-bookmark?task=task1&queue=WORK&work=quotes');
+      return;
     } else {
       fireEvent.click(await screen.findByRole('button', { name: 'Takip' }));
       fireEvent.click(await screen.findByRole('button', { name: 'Takip zamanını değiştir' }));
@@ -161,7 +164,9 @@ it('closes the exact open case with a reason and verifies accepted responses wit
   fireEvent.click(await screen.findByRole('button', { name: 'Çalışmayı geçersiz kıl' }));
   await screen.findByLabelText('Kapatma nedeni *');
   fireEvent.click(screen.getByRole('button', { name: 'Poliçelendirme' }));
-  expect(screen.getByRole('button', { name: 'Poliçelendir' }).hasAttribute('disabled')).toBe(true);
+  expect(screen.getByRole('button', { name: 'Yeni poliçe kaydet' }).hasAttribute('disabled')).toBe(
+    true,
+  );
   fireEvent.click(screen.getByRole('button', { name: 'Diğer işlemler' }));
   fireEvent.change(screen.getByLabelText('Kapatma nedeni *'), { target: { value: 'DUPLICATE' } });
   fireEvent.change(screen.getByLabelText(/Kısa açıklama/), {
@@ -417,7 +422,7 @@ it('opens a GENERAL case directly from the daily table and shows the followup ye
       />
     </MemoryRouter>,
   );
-  expect(screen.getByRole('link', { name: 'Teklif çalışmasını aç' }).getAttribute('href')).toBe(
+  expect(screen.getByRole('link', { name: 'Takip detayını aç' }).getAttribute('href')).toBe(
     '/sales-cases/case1',
   );
   expect(screen.getByText(/2027/)).toBeTruthy();

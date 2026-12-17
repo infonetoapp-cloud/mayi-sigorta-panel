@@ -98,7 +98,7 @@ it('renders a mixed daily page and filters policy-free work by its real branch w
   const link = await screen.findByRole('link', { name: 'Poliçesiz yeni müşteri' });
   expect(link.getAttribute('href')).toBe('/customers/c-new');
   fireEvent.change(screen.getByLabelText('Yüklü takiplerde ara'), { target: { value: 'Kasko' } });
-  expect(screen.getByRole('link', { name: 'Teklif çalışmasını aç' }).getAttribute('href')).toBe(
+  expect(screen.getByRole('link', { name: 'Takip detayını aç' }).getAttribute('href')).toBe(
     '/sales-cases/real-case',
   );
   expect(screen.queryByRole('button', { name: /Müşteri a/ })).toBeNull();

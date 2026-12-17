@@ -248,6 +248,10 @@ export const salesCases = sqliteTable(
     contextKind: text('context_kind', { enum: ['NEW_BUSINESS', 'RENEWAL'] }).notNull(),
     renewalId: text('renewal_id'),
     sourcePolicyId: text('source_policy_id'),
+    trackingKey: text('tracking_key'),
+    trackingLabel: text('tracking_label'),
+    trackingVehicleId: text('tracking_vehicle_id'),
+    trackingInsurerId: text('tracking_insurer_id'),
     cycleDate: text('cycle_date'),
     dateBasis: text('date_basis', { enum: ['KNOWN_END_DATE', 'MANUAL'] }).notNull(),
     result: text('result', { enum: ['OPEN', 'WON', 'LOST', 'VOIDED'] }),
@@ -264,6 +268,12 @@ export const salesCases = sqliteTable(
     updatedAt: text('updated_at').notNull().default(utcNow),
   },
   (t): SQLiteTableExtraConfigValue[] => [
+    uniqueIndex('sales_tracking_open')
+      .on(t.agencyId, t.customerId, t.branchId, t.trackingKey)
+      .where(sql`result='OPEN' AND tracking_key IS NOT NULL`),
+    index('sales_tracking_dates')
+      .on(t.agencyId, t.cycleDate, t.id)
+      .where(sql`result='OPEN' AND context_kind='NEW_BUSINESS'`),
     uniqueIndex('sales_cases_agency_id_uq').on(t.agencyId, t.id),
     uniqueIndex('sales_cases_renewal_uq').on(t.agencyId, t.renewalId),
     uniqueIndex('sales_cases_origin_uq').on(
@@ -721,6 +731,7 @@ export const membershipPermissions = sqliteTable(
       .notNull()
       .references(() => agencyMemberships.id, { onDelete: 'restrict', onUpdate: 'restrict' }),
     permissionCode: text('permission_code').notNull(),
+    financeApproved: integer('finance_approved').notNull().default(0),
     scope: text('scope', { enum: ['UNSCOPED', 'ASSIGNED', 'AGENCY'] }).notNull(),
     createdAt: text('created_at').notNull().default(utcNow),
     updatedAt: text('updated_at').notNull().default(utcNow),
@@ -3139,6 +3150,10 @@ export const financeReceivables = sqliteTable(
     amountMinor: integer('amount_minor').notNull(),
     currency: text('currency').notNull(),
     dueDate: text('due_date').notNull(),
+    dueKnown: integer('due_known').notNull().default(1),
+    policyPremiumMinor: integer('policy_premium_minor'),
+    settledVersion: integer('settled_version'),
+    agreedMinor: integer('agreed_minor'),
     method: text('method').notNull(),
     status: text('status').notNull().default('ACTIVE'),
     version: integer('version').notNull().default(1),
@@ -3147,6 +3162,7 @@ export const financeReceivables = sqliteTable(
   },
   (t) => [
     uniqueIndex('finance_receivables_agency_id_uq').on(t.agencyId, t.id),
+    index('finance_customer_balance_idx').on(t.agencyId, t.customerId, t.status),
     index('finance_receivables_due_idx').on(t.agencyId, t.dueDate, t.id),
     index('finance_receivables_policy_idx').on(t.agencyId, t.policyId),
     foreignKey({
@@ -3184,12 +3200,17 @@ export const financeEntries = sqliteTable(
     receivedDate: text('received_date').notNull(),
     method: text('method').notNull(),
     reversesId: text('reverses_id'),
+    referenceHash: text('reference_hash'),
     reasonCode: text('reason_code'),
     actorMembershipId: text('actor_membership_id').notNull(),
     createdAt: text('created_at').notNull(),
   },
   (t) => [
     uniqueIndex('finance_entries_agency_id_uq').on(t.agencyId, t.id),
+    index('finance_received_idx').on(t.agencyId, t.receivedDate, t.id),
+    index('finance_reference_idx')
+      .on(t.agencyId, t.referenceHash)
+      .where(sql`${t.referenceHash} IS NOT NULL`),
     uniqueIndex('finance_entries_reversal_uq').on(t.agencyId, t.reversesId),
     index('finance_entries_receivable_idx').on(t.agencyId, t.receivableId, t.createdAt, t.id),
     foreignKey({
@@ -3221,6 +3242,10 @@ export const financeRevisions = sqliteTable(
     version: integer('version').notNull(),
     amountMinor: integer('amount_minor').notNull(),
     dueDate: text('due_date').notNull(),
+    dueKnown: integer('due_known').notNull().default(1),
+    policyPremiumMinor: integer('policy_premium_minor'),
+    settledVersion: integer('settled_version'),
+    agreedMinor: integer('agreed_minor'),
     status: text('status').notNull(),
     reasonCode: text('reason_code'),
     actorMembershipId: text('actor_membership_id').notNull(),

@@ -17,7 +17,7 @@ export const deadlineViews = [
 
 export function istanbulDay() {
   const parts = Object.fromEntries(
-    dayInIstanbul.formatToParts().map(({ type, value }) => [type, value]),
+    dayInIstanbul.formatToParts(new Date()).map(({ type, value }) => [type, value]),
   );
   return `${parts.year}-${parts.month}-${parts.day}`;
 }

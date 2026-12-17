@@ -34,6 +34,10 @@ export async function verifyFinanceRecovery(
     amount_minor: money,
     currency: z.string().regex(/^[A-Z]{3}$/),
     due_date: date,
+    due_known: z.number().int().min(0).max(1).default(1),
+    policy_premium_minor: z.number().int().safe().nonnegative().nullable().optional(),
+    settled_version: money.nullable().optional(),
+    agreed_minor: z.number().int().safe().nonnegative().nullable().optional(),
     method: z.enum(['DEFERRED', 'CASH', 'BANK', 'CARD']),
     status: z.enum(['ACTIVE', 'VOIDED']),
     version: z.number().int().safe().positive(),
@@ -47,6 +51,11 @@ export async function verifyFinanceRecovery(
     received_date: date,
     method: z.enum(['CASH', 'BANK', 'CARD']),
     reverses_id: id.nullable(),
+    reference_hash: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .nullable()
+      .optional(),
     reason_code: reason.nullable(),
   });
   const vs = z.object({
@@ -54,6 +63,10 @@ export async function verifyFinanceRecovery(
     version: z.number().int().safe().positive(),
     amount_minor: money,
     due_date: date,
+    due_known: z.number().int().min(0).max(1).default(1),
+    policy_premium_minor: z.number().int().safe().nonnegative().nullable().optional(),
+    settled_version: money.nullable().optional(),
+    agreed_minor: z.number().int().safe().nonnegative().nullable().optional(),
     status: z.enum(['ACTIVE', 'VOIDED']),
     reason_code: reason.nullable(),
   });
@@ -64,6 +77,7 @@ export async function verifyFinanceRecovery(
     throw Error('OPERATIONAL_RECOVERY_INVALID');
   };
 
+  const initialEntries = new Set<string>();
   for (const row of await query(
     "SELECT * FROM operation_receipts WHERE action IN ('finance.create','finance.collect','finance.reverse','finance.adjust','finance.void')",
   )) {
@@ -108,11 +122,48 @@ export async function verifyFinanceRecovery(
           ? e.kind !== 'PAYMENT' ||
             BigInt(e.amount_minor) !== BigInt(parsePremiumMinor(c.amount)) ||
             e.received_date !== c.receivedDate ||
-            e.method !== c.method
+            e.method !== c.method ||
+            (e.reference_hash ?? undefined) !== c.referenceHash
           : e.kind !== 'REVERSAL' || e.reverses_id !== c.entryId || e.reason_code !== c.reasonCode)
       )
         reject();
+      if (c.kind === 'COLLECT' && c.nextDueDate) {
+        const v = revisions.find(
+          (v) =>
+            v.agency_id === row.agency_id &&
+            v.receivable_id === r.receivableId &&
+            v.version === r.version,
+        );
+        if (
+          !v ||
+          !v.due_known ||
+          v.due_date !== c.nextDueDate ||
+          v.actor_membership_id !== row.actor_membership_id ||
+          v.reason_code !== 'DUE_DATE_CHANGED'
+        )
+          reject();
+        initialEntries.add(e!.id);
+      }
     } else {
+      if (c.kind === 'CREATE' && c.initial) {
+        const e = entries.find(
+          (e) =>
+            e.id === r.entryId &&
+            e.agency_id === row.agency_id &&
+            e.receivable_id === r.receivableId,
+        );
+        if (
+          !e ||
+          e.actor_membership_id !== row.actor_membership_id ||
+          e.kind !== 'PAYMENT' ||
+          e.amount_minor !== parsePremiumMinor(c.initial.amount) ||
+          e.received_date !== c.initial.receivedDate ||
+          e.method !== c.initial.method ||
+          (e.reference_hash ?? undefined) !== c.initial.referenceHash
+        )
+          return reject();
+        initialEntries.add(e.id);
+      } else if (r.entryId !== null) reject();
       const v = revisions.find(
         (v) =>
           v.agency_id === row.agency_id &&
@@ -120,14 +171,13 @@ export async function verifyFinanceRecovery(
           v.version === r.version,
       );
       if (
-        r.entryId !== null ||
         !v ||
         v.actor_membership_id !== row.actor_membership_id ||
         (c.kind === 'VOID'
           ? v.status !== 'VOIDED'
           : v.status !== 'ACTIVE' ||
-            v.due_date !== c.dueDate ||
-            BigInt(v.amount_minor) !== BigInt(parsePremiumMinor(c.amount))) ||
+            (v.due_known ? v.due_date : '') !== c.dueDate ||
+            BigInt(v.agreed_minor ?? v.amount_minor) !== BigInt(parsePremiumMinor(c.amount))) ||
         ('reasonCode' in c && v.reason_code !== c.reasonCode)
       )
         reject();
@@ -176,8 +226,13 @@ export async function verifyFinanceRecovery(
       last.version > r.version ||
       last.amount_minor !== r.amount_minor ||
       last.due_date !== r.due_date ||
+      last.due_known !== r.due_known ||
+      last.policy_premium_minor !== r.policy_premium_minor ||
+      last.settled_version !== r.settled_version ||
+      last.agreed_minor !== r.agreed_minor ||
+      (r.agreed_minor != null && r.agreed_minor > r.amount_minor) ||
       last.status !== r.status ||
-      r.version !== history.length + payments.length
+      r.version !== history.length + payments.filter((p) => !initialEntries.has(p.id)).length
     )
       reject();
     for (const v of history)

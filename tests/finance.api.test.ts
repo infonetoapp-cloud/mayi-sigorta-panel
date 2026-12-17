@@ -1,6 +1,5 @@
 // @vitest-environment node
 import { writeFinance } from '../src/server/finance/service';
-import { registerFinanceRoutes } from '../src/server/finance/routes';
 import { resolveAuthenticatedUserContext } from '../src/server/auth/identity';
 import { verifyFinanceRecovery } from '../scripts/recovery/finance-data-proof';
 import { beforeAll, afterAll, it, expect } from 'vitest';
@@ -47,14 +46,14 @@ async function state() {
   return JSON.stringify(r);
 }
 beforeAll(async () => {
-  f = await customerCoverageFixture(registerFinanceRoutes);
+  f = await customerCoverageFixture();
 }, 180000);
 afterAll(async () => {
   await f?.mf.dispose();
 });
 it('persists a retried adjustment without undoing the newer due date', async () => {
   const { body, result } = await create();
-  const member = await f.editingMember('finance-editor-retry', 'finance');
+  const member = await f.editingMember('finance-editor-retry', 'finance', true);
   const edit = {
     kind: 'ADJUST',
     receivableId: result.receivableId,
@@ -94,7 +93,8 @@ it('explicitly records an agency receivable without treating cash or a policy pr
   expect(d.entries).toEqual([]);
   expect(d.revisions).toHaveLength(1);
   const key = crypto.randomUUID(),
-    fresh = { ...c.body, method: 'CASH' };
+    fresh = { ...c.body, policyId: 'cash-policy', method: 'CASH' };
+  await f.policy(fresh.policyId, d.receivable.customerId);
   const first = await data(await write(fresh, key));
   expect(await data(await write(fresh, key))).toEqual(first);
   expect(
@@ -102,32 +102,22 @@ it('explicitly records an agency receivable without treating cash or a policy pr
   ).toBe(0);
   expect((await write({ ...fresh, amount: '101.00' }, key)).status).toBe(409);
 });
-it('protects concurrent identical receivables while allowing a deliberate second receivable and other dues', async () => {
+it('protects against competing debts even with different dates, methods or amounts', async () => {
   const { body } = await create();
-  const command = { ...body, dueDate: f.day(5) };
-  const attempts = await Promise.all([write(command), write({ ...command, amount: '100' })]);
-  const accepted = attempts.find((item) => item.status === 200);
-  const conflict = attempts.find((item) => item.status === 409);
-  expect(accepted).toBeDefined();
-  expect(await conflict?.json()).toMatchObject({
-    error: { code: 'FINANCE_DUPLICATE_RECEIVABLE' },
-  });
-  const readMatches = () =>
-    f.db
-      .prepare('SELECT count(*) n FROM finance_receivables WHERE policy_id=? AND due_date=?')
-      .bind(body.policyId, command.dueDate)
-      .first<{ n: number }>();
-  expect(await readMatches()).toEqual({ n: 1 });
-  const before = await state();
-  expect((await write(command)).status).toBe(409);
-  expect(await state()).toEqual(before);
-
-  await data(await write({ ...body, dueDate: f.day(6) }));
-  const deliberate = { ...command, allowDuplicate: true };
-  const idempotencyKey = crypto.randomUUID();
-  const explicitResult = await data<FinanceResult>(await write(deliberate, idempotencyKey));
-  expect(await data(await write(deliberate, idempotencyKey))).toEqual(explicitResult);
-  expect(await readMatches()).toEqual({ n: 2 });
+  await f.customer('same-c');
+  await f.policy('same-p', 'same-c');
+  const command = { ...body, policyId: 'same-p' };
+  const attempts = await Promise.all([
+    write(command),
+    write({ ...command, dueDate: f.day(3), method: 'CARD', amount: '200' }),
+  ]);
+  expect(attempts.map((a) => a.status).sort()).toEqual([200, 409]);
+  expect((await write({ ...command, allowDuplicate: true })).status).toBe(409);
+  expect(
+    await f.db
+      .prepare("SELECT count(*) n FROM finance_receivables WHERE policy_id='same-p'")
+      .first(),
+  ).toEqual({ n: 1 });
 });
 it('supports partial collection with exact replay and rejects overpayment or a future collection date without effects', async () => {
   const { result } = await create(),
@@ -238,6 +228,10 @@ it('does not infer finance authority from agency customer/policy access and enfo
       "INSERT INTO membership_permissions(id,membership_id,permission_code,scope) VALUES('f-read','membership-coverage-a','finance.read','UNSCOPED')",
     )
     .run();
+  expect((await f.request(url, 'GET', f.member)).status).toBe(403);
+  await f.db
+    .prepare("UPDATE membership_permissions SET finance_approved=1 WHERE id='f-read'")
+    .run();
   expect((await f.request(url, 'GET', f.member)).status).toBe(200);
   expect(
     (
@@ -314,7 +308,8 @@ it('has one winner for concurrent collections and rolls back the balance, receip
       receivedDate: f.today,
       method: 'BANK',
     };
-  const rs = await Promise.all([write(body), write(body)]);
+  const employee = await f.editingMember('finance-other-worker', 'finance');
+  const rs = await Promise.all([write(body), write(body, crypto.randomUUID(), employee)]);
   expect(rs.map((r) => r.status).sort()).toEqual([200, 409]);
   expect((await detail(result.receivableId)).receivable.collectedMinor).toBe(6000);
   const before = await state();
@@ -422,13 +417,14 @@ it('rolls back a live authority change inside the final batch and refuses missin
   for (const code of ['finance.read', 'finance.manage', 'customer.read', 'policy.read'])
     await f.db
       .prepare(
-        'INSERT INTO membership_permissions(id,membership_id,permission_code,scope) VALUES(?,?,?,?)',
+        'INSERT INTO membership_permissions(id,membership_id,permission_code,scope,finance_approved) VALUES(?,?,?,?,?)',
       )
       .bind(
         crypto.randomUUID(),
         'membership-finance-race',
         code,
         code.startsWith('finance.') ? 'UNSCOPED' : 'AGENCY',
+        Number(code.startsWith('finance.')),
       )
       .run();
   const identity = await f.db
@@ -455,6 +451,341 @@ it('rolls back a live authority change inside the final batch and refuses missin
     status: 409,
   });
   expect(await state()).toBe(before);
+});
+it('records the first installment atomically and tracks an undated balance to zero', async () => {
+  await f.customer('parts-c');
+  await f.policy('parts-p', 'parts-c');
+  const cmd = {
+    kind: 'CREATE',
+    customerId: 'parts-c',
+    policyId: 'parts-p',
+    expectedPolicyVersion: 1,
+    amount: '12000',
+    dueDate: '',
+    method: 'DEFERRED',
+    initial: { amount: '5000', method: 'BANK', receivedDate: f.today },
+  };
+  const key = crypto.randomUUID();
+  expect((await write({ ...cmd, initial: { ...cmd.initial, amount: '12001' } })).status).toBe(400);
+  expect((await write({ ...cmd, customerId: 'different-person' })).status).toBe(404);
+  const before = await state();
+  await f.db
+    .prepare(
+      "CREATE TRIGGER initial_audit_fail BEFORE INSERT ON audit_events WHEN NEW.action='finance.create' BEGIN SELECT RAISE(ABORT,'FINAL_AUDIT_FAILED'); END",
+    )
+    .run();
+  try {
+    expect((await write(cmd, key)).status).toBe(500);
+    expect(await state()).toEqual(before);
+  } finally {
+    await f.db.prepare('DROP TRIGGER initial_audit_fail').run();
+  }
+  const first = await data<FinanceResult>(await write(cmd, key));
+  expect(await data(await write(cmd, key))).toEqual(first);
+  const id = first.receivableId;
+  const d = await detail(id);
+  expect(d.receivable).toMatchObject({ remainingMinor: 700000, dueDate: '', state: 'PARTIAL' });
+  expect(d.entries[0]?.id).toBe(first.entryId);
+  for (const due of ['UNDATED', 'OVERDUE']) {
+    const page = await data<FinancePage>(
+      await f.request('/api/finance/receivables?customerId=parts-c&due=' + due, 'GET', f.owner),
+    );
+    expect(page.items).toHaveLength(due === 'UNDATED' ? 1 : 0);
+  }
+  for (const [version, amount, remaining] of [
+    [1, '3000', 400000],
+    [2, '4000', 0],
+  ] as const) {
+    await data(
+      await write({
+        kind: 'COLLECT',
+        customerId: 'parts-c',
+        policyId: 'parts-p',
+        receivableId: id,
+        expectedVersion: version,
+        amount,
+        method: 'CASH',
+        receivedDate: f.today,
+      }),
+    );
+    expect((await detail(id)).receivable.remainingMinor).toBe(remaining);
+  }
+});
+it('marks premium changes for review and blocks collection on mismatched currency', async () => {
+  const { result, body } = await create();
+  const id = result.receivableId;
+  const totals = await data<FinancePage>(
+    await f.request('/api/finance/receivables?policyId=' + body.policyId, 'GET', f.owner),
+  );
+  expect(totals.totals[0]?.overdueMinor).toBe(10000);
+  const collect = {
+    kind: 'COLLECT',
+    receivableId: id,
+    expectedVersion: 1,
+    amount: '1',
+    method: 'BANK',
+    receivedDate: f.today,
+  };
+  await f.db
+    .prepare(
+      'UPDATE policies SET gross_premium_minor=gross_premium_minor+100,version=version+1 WHERE id=?',
+    )
+    .bind(body.policyId)
+    .run();
+  expect((await detail(id)).receivable.review).toBe('PREMIUM');
+  expect((await write(collect)).status).toBe(409);
+  await data(
+    await write({
+      kind: 'ADJUST',
+      expectedVersion: 1,
+      expectedPolicyVersion: 2,
+      receivableId: id,
+      dueDate: '',
+      amount: '110',
+      reasonCode: 'CUSTOMER_AGREED',
+    }),
+  );
+  expect((await detail(id)).receivable.review).toBeNull();
+  await f.db
+    .prepare("UPDATE policies SET currency='EUR',version=version+1 WHERE id=?")
+    .bind(body.policyId)
+    .run();
+  expect((await detail(id)).receivable.review).toBe('BLOCKED');
+  expect((await write({ ...collect, expectedVersion: 2 })).status).toBe(409);
+});
+it('retains the debt after policy cancellation, disallows further payments and allows reconciliation', async () => {
+  const { result, body } = await create();
+  const path = '/api/policies/' + body.policyId;
+  const context = await data<{ policyVersion: number; targetSetFingerprint: string }>(
+    await f.request(path + '/cancellation-context', 'GET', f.owner),
+  );
+  await data(
+    await f.request(
+      path + '/cancel',
+      'POST',
+      f.owner,
+      {
+        expectedPolicyVersion: context.policyVersion,
+        targetSetFingerprint: context.targetSetFingerprint,
+        cancellationDate: f.today,
+        reasonCode: 'CUSTOMER_REQUEST',
+        reasonNotes: null,
+      },
+      await f.csrf(f.owner),
+      { 'idempotency-key': crypto.randomUUID() },
+    ),
+  );
+  const id = result.receivableId;
+  expect((await detail(id)).receivable).toMatchObject({
+    review: 'INACTIVE',
+    remainingMinor: 10000,
+  });
+  expect(
+    (
+      await write({
+        kind: 'COLLECT',
+        expectedVersion: 1,
+        receivableId: id,
+        amount: '1',
+        method: 'CASH',
+        receivedDate: f.today,
+      })
+    ).status,
+  ).toBe(409);
+  await data(
+    await write({
+      kind: 'VOID',
+      expectedVersion: 1,
+      receivableId: id,
+      reasonCode: 'CUSTOMER_AGREED',
+    }),
+  );
+  expect((await detail(id)).receivable.remainingMinor).toBe(0);
+});
+const record = async (result: FinanceResult, amount: string, user = f.owner) =>
+  data<FinanceResult>(
+    await write(
+      {
+        kind: 'COLLECT',
+        receivableId: result.receivableId,
+        expectedVersion: result.version,
+        amount,
+        receivedDate: f.today,
+        method: 'BANK',
+      },
+      crypto.randomUUID(),
+      user,
+    ),
+  );
+async function list(policy: string, query: string) {
+  return data<FinancePage>(
+    await f.request('/api/finance/receivables?policyId=' + policy + '&' + query, 'GET', f.owner),
+  );
+}
+it('requires explicit confirmation between employees, protects corrections and preserves the new due date', async () => {
+  const { result } = await create();
+  const a = await f.editingMember('clerk-one', 'finance'),
+    b = await f.editingMember('clerk-two', 'finance');
+  const first = await record(result, '30', a);
+  const cmd = {
+    kind: 'COLLECT',
+    receivableId: result.receivableId,
+    expectedVersion: 2,
+    amount: '30',
+    receivedDate: f.today,
+    method: 'BANK',
+    nextDueDate: f.day(5),
+  };
+  const dup = await write(cmd, crypto.randomUUID(), b);
+  expect(dup.status).toBe(409);
+  expect(await dup.json()).toMatchObject({
+    error: { code: 'POSSIBLE_DUPLICATE', duplicate: { id: first.entryId } },
+  });
+  expect((await detail(result.receivableId)).receivable.remainingMinor).toBe(7000);
+  for (const c of [
+    { kind: 'ADJUST', amount: '70', dueDate: '', reasonCode: 'DUE_DATE_CHANGED' },
+    { kind: 'REVERSE', entryId: first.entryId, reasonCode: 'DATA_ERROR' },
+  ])
+    expect(
+      (
+        await write(
+          { ...c, expectedVersion: 2, receivableId: result.receivableId },
+          crypto.randomUUID(),
+          b,
+        )
+      ).status,
+    ).toBe(403);
+  const key = crypto.randomUUID(),
+    confirmed = { ...cmd, confirmEntryId: first.entryId, referenceHash: 'a'.repeat(64) };
+  await data(await write(confirmed, key, b));
+  await data(await write(confirmed, key, b));
+  expect((await detail(result.receivableId)).receivable).toMatchObject({
+    remainingMinor: 4000,
+    dueDate: f.day(5),
+  });
+  const again = await write({ ...confirmed, amount: '1', expectedVersion: 3 });
+  expect(await again.json()).toMatchObject({ error: { code: 'REFERENCE_USED' } });
+  expect((await detail(result.receivableId)).entries).toHaveLength(2);
+});
+it('shows payments on receipt date including closed debts and separates reversals', async () => {
+  const { result, body } = await create();
+  const id = result.receivableId;
+  const initial = await record(result, '30');
+  const closed = await record(initial, '70');
+  expect((await list(body.policyId, 'view=OPEN&due=TODAY')).items).toHaveLength(0);
+  const url = '/api/finance/activity?from=' + f.today + '&to=' + f.today;
+  const activity = () =>
+    f
+      .request(url, 'GET', f.owner)
+      .then((r) => data<import('../src/shared/finance').FinanceActivity>(r));
+  const before = await activity();
+  expect(before.items.filter((i) => i.receivableId === id)).toHaveLength(2);
+  await data(
+    await write({
+      kind: 'REVERSE',
+      entryId: closed.entryId,
+      reasonCode: 'DATA_ERROR',
+      receivableId: id,
+      expectedVersion: 3,
+    }),
+  );
+  const bank = (await activity()).totals.find((t) => t.method === 'BANK' && t.currency === 'TRY')!;
+  expect(bank.reversed).toBe(
+    before.totals.find((t) => t.method === 'BANK' && t.currency === 'TRY')!.reversed + 7000,
+  );
+});
+it('keeps open-term policies pending without creating debt, including private search', async () => {
+  await f.customer('pending-c');
+  await f.policy('pending-p', 'pending-c');
+  await f.db
+    .prepare(
+      "INSERT INTO payment_methods(id,agency_id,code,name,supports_installments,max_installments) VALUES('pending-pay','agency-auth-test','OPEN_TERM','Açık vade',0,12)",
+    )
+    .run();
+  await f.db
+    .prepare("UPDATE policies SET payment_method_id='pending-pay' WHERE id='pending-p'")
+    .run();
+  const pending = () =>
+    f
+      .request('/api/finance/pending', 'GET', f.owner)
+      .then((r) => data<import('../src/shared/finance').FinancePending>(r));
+  expect((await pending()).items.some((i) => i.policyId === 'pending-p')).toBe(true);
+  expect((await list('pending-p', 'view=ALL')).items).toHaveLength(0);
+  const command = {
+    kind: 'CREATE',
+    method: 'DEFERRED',
+    policyId: 'pending-p',
+    expectedPolicyVersion: 1,
+    dueDate: '',
+    amount: '100',
+  };
+  expect((await list('pending-p', 'view=ALL')).hasPending).toBe(true);
+  const emp = await f.editingMember('pending-employee', 'finance');
+  expect((await write({ ...command, amount: '99' }, crypto.randomUUID(), emp)).status).toBe(403);
+  await data(await write(command, crypto.randomUUID(), emp));
+  expect((await pending()).items).toHaveLength(0);
+  expect((await list('pending-p', 'view=ALL')).hasPending).toBe(false);
+  expect((await f.request('/api/finance/search', 'POST', emp, { q: 'abc' })).status).toBe(403);
+  await data(await f.request('/api/finance/search', 'POST', emp, { q: 'abc' }, await f.csrf(emp)));
+});
+it.each([
+  ['30', null, 0],
+  ['20', 'CREDIT', 1000],
+] as const)(
+  'settles cancelled policy at %s without invalidating money received',
+  async (amount, review, creditMinor) => {
+    const { result, body } = await create();
+    await record(result, '30');
+    const path = '/api/policies/' + body.policyId;
+    const context = await data<{ policyVersion: number; targetSetFingerprint: string }>(
+      await f.request(path + '/cancellation-context', 'GET', f.owner),
+    );
+    await data(
+      await f.request(
+        path + '/cancel',
+        'POST',
+        f.owner,
+        {
+          expectedPolicyVersion: context.policyVersion,
+          targetSetFingerprint: context.targetSetFingerprint,
+          cancellationDate: f.today,
+          reasonCode: 'CUSTOMER_REQUEST',
+          reasonNotes: null,
+        },
+        await f.csrf(f.owner),
+        { 'idempotency-key': crypto.randomUUID() },
+      ),
+    );
+    const id = result.receivableId;
+    expect((await list(body.policyId, 'view=OPEN&due=OVERDUE')).items).toHaveLength(0);
+    expect((await list(body.policyId, 'view=ALL')).totals[0]?.overdueMinor).toBe(0);
+    expect((await list(body.policyId, 'view=REVIEW')).items[0]?.id).toBe(id);
+    await data(
+      await write({
+        kind: 'ADJUST',
+        settle: true,
+        expectedPolicyVersion: (await detail(id)).receivable.policyVersion,
+        receivableId: id,
+        expectedVersion: 2,
+        amount,
+        dueDate: '',
+        reasonCode: 'CUSTOMER_AGREED',
+      }),
+    );
+    const d = await detail(id);
+    expect(d.receivable).toMatchObject({
+      remainingMinor: 0,
+      collectedMinor: 3000,
+      creditMinor,
+      review,
+    });
+    expect(d.entries).toHaveLength(1);
+  },
+);
+it('denies non-financial staff access to incoming and pending lists', async () => {
+  const unprivileged = await f.editingMember('non-finance-reviewer', 'claim');
+  for (const path of ['activity?from=' + f.today + '&to=' + f.today, 'pending'])
+    expect((await f.request('/api/finance/' + path, 'GET', unprivileged)).status).toBe(403);
 });
 it('retrospectively verifies ledger balances and rejects rehashed historical corruption loaded before triggers', async () => {
   const query = async (sql: string) => (await f.db.prepare(sql).all()).results;
@@ -493,10 +824,30 @@ it('searches the full length on D1 and applies the same literal filter to the fi
     );
     expect(page.items.map((item) => item.id)).toEqual([result.receivableId]);
     expect(page.totals).toEqual([
-      { currency: 'TRY', amountMinor: 10000, collectedMinor: 0, remainingMinor: 10000 },
+      {
+        currency: 'TRY',
+        amountMinor: 10000,
+        collectedMinor: 0,
+        remainingMinor: 10000,
+        overdueMinor: 10000,
+        todayMinor: 0,
+        undatedMinor: 0,
+      },
     ]);
   }
   expect(
     (await f.request('/api/finance/receivables?q=' + ascii + 'a', 'GET', f.owner)).status,
   ).toBe(400);
+});
+it('keeps legacy paid debt outside review even without a stored premium snapshot', async () => {
+  const { result, body } = await create();
+  await record(result, '100');
+  await f.db
+    .prepare(
+      'UPDATE finance_receivables SET version=version+1,policy_premium_minor=NULL WHERE id=?',
+    )
+    .bind(result.receivableId)
+    .run();
+  expect((await list(body.policyId, 'view=COLLECTED')).items[0]?.review).toBeNull();
+  expect((await list(body.policyId, 'view=REVIEW')).items).toHaveLength(0);
 });

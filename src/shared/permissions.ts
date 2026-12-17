@@ -5,7 +5,7 @@
  * 1. Bu modül istemci ve sunucu arasında paylaşılan (src/shared) güvenli alandadır.
  * 2. Asla gizli anahtar, sunucuya özel import veya ortam değişkeni içeremez.
  * 3. İzin kataloğu çalışma zamanında tamamen değişmezdir (immutable).
- * 4. Yalnızca NIHAI_MIMARI_VE_UYGULAMA_PLANI.md Bölüm 4.2'deki 44 somut izin kodunu içerir.
+ * 4. Yalnızca NIHAI_MIMARI_VE_UYGULAMA_PLANI.md Bölüm 4.2'deki 45 somut izin kodunu içerir.
  * 5. Sınıflandırma (NORMAL / SENSITIVE) için örtük varsayılan (default/infer) yasaktır.
  * 6. Doğrulama fonksiyonu fail-closed çalışır; geçersiz meta veriyi derhal reddeder.
  */
@@ -58,6 +58,7 @@ export const PERMISSION_CODES = [
   'agency.settings.manage',
   'finance.read',
   'finance.manage',
+  'finance.correct',
   'claim.read',
   'claim.manage',
 ] as const;
@@ -803,8 +804,19 @@ const RAW_PERMISSION_CATALOG: readonly PermissionDefinition[] = [
     scopeResolver: null,
     assurance: 'NORMAL_SESSION',
     title: 'Acente Alacak ve Tahsilat Kaydı',
+    description: 'Prim tutarında borç açma, tahsilat kaydetme ve vade belirleme',
+  },
+  {
+    code: 'finance.correct',
+    classification: 'NORMAL',
+    scopeKind: 'UNSCOPED',
+    sensitivityDomain: null,
+    dependencies: ['finance.manage'],
+    scopeResolver: null,
+    assurance: 'NORMAL_SESSION',
+    title: 'Borç Düzeltme ve Tahsilatı Geri Alma',
     description:
-      'Alacak, kısmi tahsilat, gerekçeli düzeltme ve ters kayıt; ödeme çekme yetkisi değildir',
+      'Borç tutarını değiştirme, kontrol gereken borcu kesinleştirme, iptal ve ödeme kaydını geri alma',
   },
   {
     code: 'claim.read',
@@ -908,18 +920,13 @@ export function isOwnerOnlyPermission(code: string): boolean {
 }
 
 export function isRetiredPermission(code: string): boolean {
-  return (
-    code === 'finance.read' ||
-    code === 'finance.manage' ||
-    code === 'customer.archive' ||
-    code === 'policy.archive' ||
-    code === 'document.archive'
-  );
+  return code === 'customer.archive' || code === 'policy.archive' || code === 'document.archive';
 }
 
 export function createFullPersonnelGrants(): OnboardingTemplateGrant[] {
   return PERMISSION_CATALOG.filter(
-    ({ code }) => !isOwnerOnlyPermission(code) && !isRetiredPermission(code),
+    ({ code }) =>
+      !isOwnerOnlyPermission(code) && !isRetiredPermission(code) && !code.startsWith('finance.'),
   ).map(({ code, scopeKind }) => ({
     permission_code: code as PermissionCode,
     scope:

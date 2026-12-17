@@ -23,12 +23,14 @@ import { MONEY_INPUT_HELP, parseMoneyInput } from '../../lib/monetary';
 import { policyMoney, storedPolicyDate } from '../policies/policy-display';
 import { useFinanceWrite } from './use-finance-write';
 import type { TaskOperationRisk } from '../today-work/TaskOperationsSection';
+import { istanbulDay } from '../renewals/renewal-deadline';
 type Kind = FinanceCommand['kind'];
 const financeLabels = { amount: 'Tutar', dueDate: 'Vade' };
 
 export function FinanceEditor({
   kind,
   policy,
+  canCorrect,
   detail,
   entry,
   onRisk,
@@ -37,6 +39,7 @@ export function FinanceEditor({
 }: {
   kind: Kind;
   policy?: PolicyDetailDto;
+  canCorrect?: boolean;
   detail?: FinanceDetail;
   entry?: FinanceEntry;
   onRisk: (risk: TaskOperationRisk) => void;
@@ -44,22 +47,36 @@ export function FinanceEditor({
   onDone: (d: FinanceDetail) => void;
 }) {
   const headingId = useId();
+  const correction = canCorrect ?? detail?.canCorrect ?? false;
+  const dueOnly = kind === 'ADJUST' && !correction;
+  const [reference, setReference] = useState(''),
+    [nextDue, setNextDue] = useState('');
   const original = detail?.receivable,
     [remaining, setRemaining] = useState(original?.remainingMinor ?? 0),
     [version, setVersion] = useState(original?.version ?? policy?.version ?? 1),
     [amount, setAmount] = useState(
-      kind === 'ADJUST' && original ? premiumInput(original.amountMinor) : '',
+      kind === 'ADJUST' && original
+        ? premiumInput(original.amountMinor)
+        : kind === 'CREATE' && policy
+          ? premiumInput(policy.grossPremiumMinor).replace('.', ',')
+          : '',
     ),
-    [date, setDate] = useState(kind === 'ADJUST' ? (original?.dueDate ?? '') : ''),
+    [date, setDate] = useState(
+      kind === 'ADJUST'
+        ? (original?.dueDate ?? '')
+        : kind === 'COLLECT'
+          ? (detail?.today ?? istanbulDay())
+          : '',
+    ),
+    [first, setFirst] = useState(''),
+    [firstDate, setFirstDate] = useState(istanbulDay),
     [adjustBase, setAdjustBase] = useState(() => ({
       amount: original ? premiumInput(original.amountMinor) : '',
       dueDate: original?.dueDate ?? '',
     })),
     [choices, setChoices] = useState<ConflictChoices>({}),
-    [method, setMethod] = useState<keyof typeof financeMethodLabels>(
-      kind === 'CREATE' ? 'DEFERRED' : 'BANK',
-    ),
-    [reason, setReason] = useState(''),
+    [method, setMethod] = useState<keyof typeof financeMethodLabels | ''>(''),
+    [reason, setReason] = useState(dueOnly ? 'DUE_DATE_CHANGED' : ''),
     [confirmed, setConfirmed] = useState(false),
     [error, setError] = useState(''),
     [comparing, setComparing] = useState(false),
@@ -81,14 +98,19 @@ export function FinanceEditor({
     onRisk({ dirty: true, unresolved: writer.unresolved || comparing });
   }, [writer.unresolved, comparing, onRisk]);
   useEffect(() => {
-    if (error || writer.error) errorRef.current?.focus();
-  }, [error, writer.error]);
+    if (writer.duplicate) document.getElementById(headingId + '-duplicate')?.focus();
+    else if (error || writer.error) errorRef.current?.focus();
+  }, [error, writer.error, writer.duplicate, headingId]);
   const currency = original?.currency ?? policy?.currency ?? 'TRY',
     titles = {
       CREATE: 'Acente alacağı oluştur',
       COLLECT: 'Tahsilat kaydet',
       REVERSE: 'Hatalı tahsilatı ters kaydet',
-      ADJUST: 'Alacak / vade düzelt',
+      ADJUST: dueOnly
+        ? 'Vade belirle'
+        : original?.review
+          ? 'Borcu kesinleştir'
+          : 'Alacak / vade düzelt',
       VOID: 'Alacak kaydını iptal et',
     };
   const compare = useCallback(async () => {
@@ -141,19 +163,28 @@ export function FinanceEditor({
       choices,
     );
   const paymentAmount = parsedAmount?.minor ?? null;
+  const initial = parseMoneyInput(first.trim() || '0');
+  const after =
+    kind === 'CREATE' && initial && parsedAmount
+      ? parsedAmount.minor - initial.minor
+      : kind === 'COLLECT' && parsedAmount
+        ? BigInt(remaining) - parsedAmount.minor
+        : null;
   return (
     <RecordEditorLayout
       id={headingId}
       title={titles[kind]}
       titleRef={titleRef}
-      back={original ? 'Alacak detayına dön' : 'Muhasebe listesine dön'}
+      back={original ? 'Alacak detayına dön' : 'Tahsilat listesine dön'}
       onBack={onClose}
       locked={writer.unresolved || comparing}
       context={
         <>
           <p>
             {original?.customerName ?? policy?.customer.displayName} ·{' '}
-            {original?.policyNumber ?? policy?.policyNumber}
+            {original?.policyNumber ?? policy?.policyNumber} ·{' '}
+            {original?.branchName ?? policy?.branch?.name}
+            {original?.plate && ' · ' + original.plate}
           </p>
           {original && (
             <p>
@@ -165,8 +196,13 @@ export function FinanceEditor({
     >
       {kind === 'CREATE' && (
         <p>
-          Yalnız acentenin müşteriden alacağını kaydedin. Poliçe primi otomatik borç veya tahsilat
-          değildir.
+          Toplam borç için poliçe primini getirdik. Ödeme almadıysanız ilk tahsilatı boş bırakın.
+        </p>
+      )}
+      {kind === 'ADJUST' && original?.review === 'PREMIUM' && (
+        <p>
+          Güncel prim {policyMoney(original.premiumMinor!, currency)}. Müşteriyle anlaşılan toplam
+          borcu kontrol edip kaydedin.
         </p>
       )}
       {kind === 'REVERSE' && entry && (
@@ -177,18 +213,72 @@ export function FinanceEditor({
       )}
       <form
         aria-labelledby={headingId}
-        noValidate
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (writer.locked || comparing) return;
+        onChange={() => {
+          writer.clearDuplicate();
           setError('');
+        }}
+        noValidate
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (writer.locked || comparing || writer.duplicate) return;
+          setError('');
+          if ((kind === 'COLLECT' || (kind === 'CREATE' && initial?.minor)) && !method) {
+            setError('Ödemeyi nasıl aldığınızı seçin.');
+            return;
+          }
           if (!confirmed) {
             setError('Bilgileri kontrol edip onay kutusunu işaretleyin.');
             return;
           }
+          if (kind === 'CREATE' && !initial) {
+            setError(MONEY_INPUT_HELP);
+            return;
+          }
+          if (after !== null && after < 0n) {
+            setError('Tahsilat kalan borcu aşamaz.');
+            return;
+          }
+          if (
+            (kind === 'CREATE' && initial?.minor && firstDate > istanbulDay()) ||
+            (kind === 'COLLECT' && detail && date > detail.today)
+          ) {
+            setError('Gelecekteki bir tarihe tahsilat giremezsiniz.');
+            return;
+          }
           let input: unknown;
+          let referenceHash: string | undefined;
+          if (
+            method === 'BANK' &&
+            reference.trim() &&
+            (kind === 'COLLECT' || (kind === 'CREATE' && initial?.minor))
+          ) {
+            setComparing(true);
+            try {
+              const digest = await crypto.subtle.digest(
+                'SHA-256',
+                new TextEncoder().encode(reference.replace(/\s+/g, '').toUpperCase()),
+              );
+              referenceHash = Array.from(new Uint8Array(digest), (b) =>
+                b.toString(16).padStart(2, '0'),
+              ).join('');
+            } catch {
+              setError('Referans doğrulanamadı. Yeniden deneyin.');
+              return;
+            } finally {
+              setComparing(false);
+            }
+          }
           const enteredAmount = parsedAmount?.canonical;
-          if (['CREATE', 'COLLECT', 'ADJUST'].includes(kind) && (paymentAmount ?? 0n) <= 0n) {
+          if (
+            ['CREATE', 'COLLECT', 'ADJUST'].includes(kind) &&
+            (paymentAmount ?? 0n) <= 0n &&
+            !(
+              kind === 'ADJUST' &&
+              original?.review &&
+              original.collectedMinor > 0 &&
+              paymentAmount === 0n
+            )
+          ) {
             setError(`Sıfırdan büyük bir tutar girin. ${MONEY_INPUT_HELP}`);
             return;
           }
@@ -196,20 +286,49 @@ export function FinanceEditor({
             input = {
               kind,
               policyId: policy.id,
+              customerId: policy.customerId,
               expectedPolicyVersion: version,
               amount: enteredAmount,
               dueDate: date,
-              method,
+              method: 'DEFERRED',
+              ...(initial?.minor
+                ? {
+                    initial: {
+                      amount: initial.canonical,
+                      receivedDate: firstDate,
+                      method,
+                      referenceHash,
+                    },
+                  }
+                : {}),
             };
           else if (original) {
             const base = { kind, receivableId: original.id, expectedVersion: version };
             input =
               kind === 'COLLECT'
-                ? { ...base, amount: enteredAmount, receivedDate: date, method }
+                ? {
+                    ...base,
+                    policyId: original.policyId,
+                    customerId: original.customerId,
+                    amount: enteredAmount,
+                    receivedDate: date,
+                    referenceHash,
+                    ...(nextDue && after && after > 0n && nextDue !== original.dueDate
+                      ? { nextDueDate: nextDue }
+                      : {}),
+                    method,
+                  }
                 : kind === 'REVERSE'
                   ? { ...base, entryId: entry?.id, reasonCode: reason }
                   : kind === 'ADJUST'
-                    ? { ...base, amount: enteredAmount, dueDate: date, reasonCode: reason }
+                    ? {
+                        ...base,
+                        expectedPolicyVersion: original.policyVersion,
+                        ...(original.review ? { settle: true } : {}),
+                        amount: enteredAmount,
+                        dueDate: date,
+                        reasonCode: reason,
+                      }
                     : { ...base, reasonCode: reason };
           }
           const parsed = financeCommandSchema.safeParse(input);
@@ -226,9 +345,10 @@ export function FinanceEditor({
             {['CREATE', 'COLLECT', 'ADJUST'].includes(kind) && (
               <>
                 <label>
-                  Tutar ({currency}) *
+                  {kind === 'COLLECT' ? 'Tutar' : 'Toplam borç'} ({currency}) *
                   <input
                     name="amount"
+                    readOnly={dueOnly || (kind === 'CREATE' && !correction)}
                     required
                     maxLength={24}
                     inputMode="decimal"
@@ -242,11 +362,11 @@ export function FinanceEditor({
                   />
                 </label>
                 <label>
-                  {kind === 'COLLECT' ? 'Tahsilat tarihi' : 'Ödeme vadesi'} *
+                  {kind === 'COLLECT' ? 'Tahsilat tarihi *' : 'Ödeme vadesi (isteğe bağlı)'}
                   <input
                     name="date"
                     type="date"
-                    required
+                    required={kind === 'COLLECT'}
                     value={date}
                     max={kind === 'COLLECT' ? detail?.today : undefined}
                     onInput={(e) => {
@@ -286,19 +406,68 @@ export function FinanceEditor({
                 </Button>
               </div>
             )}
-            {['CREATE', 'COLLECT'].includes(kind) && (
+            {kind === 'CREATE' && (
+              <>
+                <label>
+                  İlk tahsilat ({currency})
+                  <input
+                    name="first"
+                    inputMode="decimal"
+                    maxLength={24}
+                    value={first}
+                    placeholder="0,00"
+                    onChange={(e) => {
+                      setFirst(e.target.value);
+                      setConfirmed(false);
+                      setError('');
+                    }}
+                  />
+                </label>
+                <div className="customer-form-actions">
+                  <Button
+                    variant="outline"
+                    type="button"
+                    onClick={() => {
+                      setFirst(amount);
+                      setConfirmed(false);
+                      setError('');
+                    }}
+                  >
+                    Tamamını aldım
+                  </Button>
+                </div>
+                {!!initial?.minor && (
+                  <label>
+                    Tahsilat tarihi *
+                    <input
+                      type="date"
+                      required
+                      value={firstDate}
+                      max={istanbulDay()}
+                      onChange={(e) => {
+                        setFirstDate(e.target.value);
+                        setConfirmed(false);
+                      }}
+                    />
+                  </label>
+                )}
+              </>
+            )}
+            {(kind === 'COLLECT' || (kind === 'CREATE' && !!initial?.minor)) && (
               <label>
-                {kind === 'CREATE' ? 'Beklenen ödeme yöntemi' : 'Acentenin aldığı ödeme'} *
+                Tahsilat yöntemi *
                 <select
                   name="method"
+                  required
                   value={method}
                   onChange={(e) => {
                     setMethod(e.target.value as keyof typeof financeMethodLabels);
                     setConfirmed(false);
                   }}
                 >
+                  <option value="">Yöntem seçin</option>
                   {Object.entries(financeMethodLabels)
-                    .filter(([code]) => kind === 'CREATE' || code !== 'DEFERRED')
+                    .filter(([code]) => code !== 'DEFERRED')
                     .map(([code, label]) => (
                       <option value={code} key={code}>
                         {label}
@@ -307,7 +476,36 @@ export function FinanceEditor({
                 </select>
               </label>
             )}
-            {['REVERSE', 'ADJUST', 'VOID'].includes(kind) && (
+            {method === 'BANK' &&
+              (kind === 'COLLECT' || (kind === 'CREATE' && !!initial?.minor)) && (
+                <label>
+                  Banka işlem referansı (isteğe bağlı)
+                  <input
+                    value={reference}
+                    maxLength={80}
+                    autoComplete="off"
+                    onChange={(e) => {
+                      setReference(e.target.value);
+                      setConfirmed(false);
+                    }}
+                  />
+                </label>
+              )}
+            {kind === 'COLLECT' && after !== null && after > 0n && !!paymentAmount && (
+              <label>
+                Kalan borcun vadesi
+                <input
+                  type="date"
+                  value={nextDue || original?.dueDate || ''}
+                  onChange={(e) => {
+                    setNextDue(e.target.value);
+                    setConfirmed(false);
+                  }}
+                />
+                <small>Değiştirmezseniz mevcut vade korunur.</small>
+              </label>
+            )}
+            {!dueOnly && ['REVERSE', 'ADJUST', 'VOID'].includes(kind) && (
               <label>
                 Düzeltme nedeni *
                 <select
@@ -332,7 +530,38 @@ export function FinanceEditor({
           {kind === 'COLLECT' && paymentAmount !== null && paymentAmount > 0n && date && (
             <p>
               {policyMoney(Number(paymentAmount), currency)} · {storedPolicyDate(date)} ·{' '}
-              {financeMethodLabels[method]}
+              {method && financeMethodLabels[method]}
+            </p>
+          )}
+          {kind === 'CREATE' &&
+            policy &&
+            paymentAmount != null &&
+            paymentAmount !== BigInt(policy.grossPremiumMinor) && (
+              <p role="alert">
+                Poliçe primi {policyMoney(policy.grossPremiumMinor, currency)}. Farklı bir borç
+                kaydediyorsunuz.
+              </p>
+            )}
+          {kind === 'ADJUST' && original?.review && paymentAmount !== null && (
+            <p role="status">
+              Alınan {policyMoney(original.collectedMinor, currency)} ·{' '}
+              {BigInt(original.collectedMinor) > paymentAmount
+                ? 'Müşteri lehine fark ' +
+                  policyMoney(original.collectedMinor - Number(paymentAmount), currency) +
+                  ' · İade yapılmaz.'
+                : 'Kesinleşecek kalan ' +
+                  policyMoney(Number(paymentAmount) - original.collectedMinor, currency)}
+            </p>
+          )}
+          {after !== null && (
+            <p role="status" className="finance-balance">
+              {after < 0n ? (
+                'Tahsilat kalan borcu aşamaz'
+              ) : (
+                <>
+                  Kalan borç <strong>{policyMoney(Number(after), currency)}</strong>
+                </>
+              )}
             </p>
           )}
           <label className="finance-confirm">
@@ -345,8 +574,12 @@ export function FinanceEditor({
             {kind === 'COLLECT'
               ? 'Bu tutarı acentenin aldığını onaylıyorum'
               : kind === 'CREATE'
-                ? 'Acentenin bu müşteriden alacağı olduğunu onaylıyorum'
-                : 'Düzeltmeyi ve nedenini onaylıyorum'}
+                ? initial?.minor
+                  ? 'Borcu ve ilk tahsilatı onaylıyorum'
+                  : 'Borç tutarını onaylıyorum'
+                : dueOnly
+                  ? 'Yeni vadeyi onaylıyorum'
+                  : 'Düzeltmeyi ve nedenini onaylıyorum'}
           </label>
         </fieldset>
         <div className="customer-form-actions record-editor-actions">
@@ -354,33 +587,46 @@ export function FinanceEditor({
             type="button"
             variant="outline"
             disabled={writer.unresolved || comparing}
-            onClick={writer.duplicate ? writer.editDuplicate : onClose}
+            onClick={onClose}
           >
-            {writer.duplicate ? 'Alacağı düzenle' : 'Vazgeç'}
+            Vazgeç
           </Button>
-          {writer.duplicate ? (
-            <Button type="button" onClick={writer.confirmDuplicate}>
-              Ayrı alacak olarak kaydet
-            </Button>
-          ) : (
-            <Button
-              type="submit"
-              disabled={writer.locked || comparing}
-              variant={kind === 'VOID' ? 'danger' : 'default'}
-            >
-              {kind === 'CREATE'
-                ? 'Alacağı kaydet'
-                : kind === 'COLLECT'
-                  ? 'Tahsilatı kaydet'
-                  : kind === 'REVERSE'
-                    ? 'Ters kaydı oluştur'
-                    : kind === 'VOID'
-                      ? 'Alacağı iptal et'
-                      : 'Düzeltmeyi kaydet'}
-            </Button>
-          )}
+          <Button
+            type="submit"
+            disabled={writer.locked || comparing || !!writer.duplicate}
+            variant={kind === 'VOID' ? 'danger' : 'default'}
+          >
+            {kind === 'CREATE'
+              ? 'Alacağı kaydet'
+              : kind === 'COLLECT'
+                ? 'Tahsilatı kaydet'
+                : kind === 'REVERSE'
+                  ? 'Ters kaydı oluştur'
+                  : kind === 'VOID'
+                    ? 'Alacağı iptal et'
+                    : 'Düzeltmeyi kaydet'}
+          </Button>
         </div>
       </form>
+      {writer.duplicate && (
+        <div className="finance-warning" role="alert" tabIndex={-1} id={headingId + '-duplicate'}>
+          <strong>Bu ödemeyi daha önce kaydetmiş olabilirsiniz.</strong>
+          <p>
+            Aynı gün, tutar ve yöntemle kayıt var. {writer.duplicate.actorName} ·{' '}
+            {new Date(writer.duplicate.createdAt).toLocaleString('tr-TR', {
+              timeZone: 'Europe/Istanbul',
+            })}
+          </p>
+          <div className="customer-form-actions">
+            <Button type="button" onClick={onClose}>
+              Mevcut kaydı gör
+            </Button>
+            <Button type="button" variant="outline" onClick={writer.confirmDistinct}>
+              Ayrı bir ödeme aldım, kaydet
+            </Button>
+          </div>
+        </div>
+      )}
       {writer.busy && <p role="status">Kayıt ve güncel bakiye kontrol ediliyor…</p>}
       {(error || writer.error) && (
         <p ref={errorRef} tabIndex={-1} role="alert">
@@ -416,7 +662,8 @@ export function FinanceEditor({
                 choices={choices}
                 labels={financeLabels}
                 format={(name, value) => {
-                  if (name === 'dueDate') return storedPolicyDate(value);
+                  if (name === 'dueDate')
+                    return value ? storedPolicyDate(value) : 'Vade belirlenmedi';
                   const parsed = parseMoneyInput(value);
                   return parsed ? policyMoney(Number(parsed.minor), currency) : value;
                 }}

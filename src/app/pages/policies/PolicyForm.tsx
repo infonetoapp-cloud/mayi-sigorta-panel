@@ -1,3 +1,4 @@
+import { istanbulDay } from '../renewals/renewal-deadline';
 import { registrationInsurer } from '../customers/customer-creation';
 import { policyInstallmentRange } from '../../../shared/policy-payments';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -71,8 +72,11 @@ export function PolicyForm({
     : undefined;
   const [draft, setDraft] = useState<PolicyDraft>(() => {
     if (policy) return policyDraft(policy);
+    const today = istanbulDay();
     const next: PolicyDraft = {
       ...blankPolicyDraft,
+      startDate: today,
+      endDate: defaultPolicyEnd(today),
       insurerId:
         initialCatalogs.insurers.find(
           (insurer) =>
@@ -360,6 +364,7 @@ export function PolicyForm({
       const next = { ...previous, [key]: value };
       if (suggestEnd) next.endDate = defaultPolicyEnd(value);
       if (key === 'insurerId' || key === 'branchId') {
+        if (!policy && key === 'insurerId' && previous.insurerId) next.policyNumber = '';
         if (policy && policy.insurerId === next.insurerId && policy.branchId === next.branchId)
           next.productId = policy.productId;
         else next.productId = selectPolicyProduct(matchingPolicyProducts(catalogs, next));

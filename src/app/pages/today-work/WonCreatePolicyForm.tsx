@@ -1,3 +1,4 @@
+import { istanbulDay } from '../renewals/renewal-deadline';
 import { vehicleLabel } from '../../../shared/vehicles';
 import { PolicyCurrency, PolicyPeriodFields } from '../policies/PolicyEntryFields';
 import { policyInstallmentRange } from '../../../shared/policy-payments';
@@ -120,7 +121,7 @@ export function WonCreatePolicyForm({
   onBusy: (busy: boolean) => void;
   onSubmit: (review: CreateReview) => void;
   rejectedPrice: number;
-  newBusiness?: { caseId: string; branchId: string };
+  newBusiness?: { caseId: string; branchId: string; tracking?: boolean };
   sourcePolicyId?: string;
   useSourceDefaults?: boolean;
   /** Chosen on the offer table: skip the choice step when that price is offered. */
@@ -129,9 +130,13 @@ export function WonCreatePolicyForm({
   /** The renewed policy's end date; the new policy normally starts that day. */
   suggestedStartDate?: string;
 }) {
+  const directRenewal = Boolean(
+    !preferredPriceRevisionId &&
+    ((sourcePolicyId && useSourceDefaults && !newBusiness) || newBusiness?.tracking),
+  );
   const prices = useWonPriceOptions(
-    masked ? undefined : task.renewalId,
-    masked ? undefined : newBusiness?.caseId,
+    masked || directRenewal ? undefined : task.renewalId,
+    masked || directRenewal ? undefined : newBusiness?.caseId,
   );
   const [sourcePolicy, setSourcePolicy] = useState<PolicyDetailDto | null>(null);
   const [draft, setDraft] = useState<PolicyDraft>({
@@ -143,7 +148,9 @@ export function WonCreatePolicyForm({
     [quoteNext, setQuoteNext] = useState<string | null>(null),
     [quotes, setQuotes] = useState<QuoteRecord[]>([]),
     [selected, setSelected] = useState(''),
-    [noQuoteReason, setNoQuoteReason] = useState(''),
+    [noQuoteReason, setNoQuoteReason] = useState(
+      newBusiness?.tracking && directRenewal ? 'Vade takibinden doğrudan poliçe kaydı' : '',
+    ),
     [quote, setQuote] = useState<SelectedWonQuote | null>(null),
     [price, setPrice] = useState<WonPriceOption | null>(null),
     [reason, setReason] = useState(''),
@@ -265,7 +272,7 @@ export function WonCreatePolicyForm({
     void work(async (signal) => {
       const [catalogResult, quoteResult, sourceResult] = await Promise.allSettled([
         readCatalogs(signal),
-        newBusiness ? null : readQuotes(signal),
+        newBusiness || directRenewal ? null : readQuotes(signal),
         loadSourcePolicy(signal),
       ]);
       if (signal.aborted) return;
@@ -296,6 +303,13 @@ export function WonCreatePolicyForm({
       if (suggestEnd) next.endDate = defaultPolicyEnd(value);
       if (catalogs && (key === 'insurerId' || key === 'branchId'))
         next.productId = selectPolicyProduct(matchingPolicyProducts(catalogs, next));
+      if (directRenewal && sourcePolicy && (key === 'insurerId' || key === 'branchId')) {
+        // Neither the previous insurer's number nor an edited number belongs to another risk.
+        next.policyNumber =
+          next.insurerId === sourcePolicy.insurerId && next.branchId === sourcePolicy.branchId
+            ? sourcePolicy.policyNumber
+            : '';
+      }
       if (key === 'paymentMethodId') next.installmentCount = '';
       return next;
     });
@@ -455,6 +469,8 @@ export function WonCreatePolicyForm({
             : '';
           next.branchId = sourcePolicy.branchId;
           next.productId = sourcePolicy.productId;
+          if (next.insurerId && next.insurerId === sourcePolicy.insurerId)
+            next.policyNumber = sourcePolicy.policyNumber;
         }
         next.insurerId ||=
           catalogs.insurers.find(
@@ -498,15 +514,30 @@ export function WonCreatePolicyForm({
       if (!next.paymentMethodId && onlyPayment.length === 1)
         next.paymentMethodId = onlyPayment[0]!.id;
       // A renewal normally starts the day the old policy ends; the employee can still change it.
-      if (!next.startDate && suggestedStartDate && /^\d{4}-\d{2}-\d{2}$/.test(suggestedStartDate)) {
-        next.startDate = suggestedStartDate;
-        if (!endEdited.current) next.endDate = defaultPolicyEnd(suggestedStartDate);
+      const proposed =
+        suggestedStartDate ?? (newBusiness?.tracking && directRenewal ? istanbulDay() : undefined);
+      if (!next.startDate && proposed && /^\d{4}-\d{2}-\d{2}$/.test(proposed)) {
+        next.startDate = proposed;
+        if (!endEdited.current) next.endDate = defaultPolicyEnd(proposed);
       }
       next.productId = selectPolicyProduct(matchingPolicyProducts(catalogs, next), next.productId);
       return next;
     });
     setStep(1);
   }
+  useEffect(() => {
+    if (
+      !directRenewal ||
+      masked ||
+      blocked ||
+      step !== 0 ||
+      (sourcePolicyId && !sourcePolicy) ||
+      !catalogs
+    )
+      return;
+    setSelected('NONE');
+    next('NONE');
+  });
   const preferredApplied = useRef(false);
   const requestedPages = useRef(new Set<string>());
   useEffect(() => {
@@ -634,7 +665,10 @@ export function WonCreatePolicyForm({
       onSubmit={(e) => {
         e.preventDefault();
         if (blocked) return;
-        if (step === 0) return next();
+        if (step === 0) {
+          if (!directRenewal) next();
+          return;
+        }
         if (step === 1) {
           if (!catalogs) return;
           const s = snapshot(catalogs);
@@ -683,14 +717,25 @@ export function WonCreatePolicyForm({
       }}
     >
       <ol className="issue-progress" aria-label="Poliçelendirme adımları">
-        {['Teklif seç', 'Poliçe ve ödeme', 'Kontrol ve kaydet'].map((title, i) => (
-          <li key={title} aria-current={step === i ? 'step' : undefined}>
-            {i + 1}. {title}
-          </li>
-        ))}
+        {['Teklif seç', 'Poliçe ve ödeme', 'Kontrol ve kaydet']
+          .slice(directRenewal ? 1 : 0)
+          .map((title, i) => (
+            <li
+              key={title}
+              aria-current={step === i + (directRenewal ? 1 : 0) ? 'step' : undefined}
+            >
+              {i + 1}. {title}
+            </li>
+          ))}
       </ol>
       <h4 ref={heading} tabIndex={-1}>
-        {['Kullanılacak teklif', 'Düzenlenen poliçenin bilgileri', 'Poliçeyi kontrol edin'][step]}
+        {
+          [
+            directRenewal ? 'Poliçe bilgileri' : 'Kullanılacak teklif',
+            'Düzenlenen poliçenin bilgileri',
+            'Poliçeyi kontrol edin',
+          ][step]
+        }
       </h4>
       {sourcePolicy?.vehicle ? (
         <div className="issue-vehicle">
@@ -708,7 +753,7 @@ export function WonCreatePolicyForm({
           </p>
         )
       )}
-      {step !== 1 && (
+      {step !== 1 && !(directRenewal && step === 0) && (
         <p className="issue-help">
           Sigorta şirketinde düzenlenen poliçeyi CRM'e kaydediyorsunuz. Bu işlem ödeme çekmez veya
           tahsilat kaydetmez.
@@ -716,9 +761,25 @@ export function WonCreatePolicyForm({
       )}
       <fieldset disabled={blocked}>
         <legend className="sr-only">
-          {['Teklif seçimi', 'Poliçe bilgileri', 'Son kontrol'][step]}
+          {[directRenewal ? 'Yenileme' : 'Teklif seçimi', 'Poliçe bilgileri', 'Son kontrol'][step]}
         </legend>
-        {step === 0 && (
+        {step === 0 && directRenewal && error && (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() =>
+              void work(async (signal) => {
+                const c = await readCatalogs(signal);
+                if (signal.aborted) return;
+                setCatalogs(c);
+                await loadSourcePolicy(signal);
+              })
+            }
+          >
+            Poliçe bilgilerini yeniden yükle
+          </Button>
+        )}
+        {step === 0 && !directRenewal && (
           <>
             <label htmlFor="issue-quote">Kayıtlı teklif *</label>
             <select
@@ -893,7 +954,7 @@ export function WonCreatePolicyForm({
               {!price && select('insurerId', 'Sigorta şirketi', catalogs.insurers)}
               {!price && select('branchId', 'Branş', catalogs.branches)}
               {products.length > 1 && select('productId', 'Ürün', products)}
-              {field('policyNumber', 'Yeni poliçe numarası')}
+              {field('policyNumber', directRenewal ? 'Poliçe numarası' : 'Yeni poliçe numarası')}
               {!price && periodFields}
               {!price && premiumFields}
               {select('paymentMethodId', 'Ödeme yöntemi', payments)}
@@ -1002,7 +1063,7 @@ export function WonCreatePolicyForm({
                   </dd>
                 </div>
               )}
-              {review.noQuoteReason && (
+              {review.noQuoteReason && !directRenewal && (
                 <div>
                   <dt>Teklif kaydı olmadan devam etme nedeni</dt>
                   <dd>{review.noQuoteReason}</dd>
@@ -1028,14 +1089,16 @@ export function WonCreatePolicyForm({
               )}
             </dl>
             <p>
-              {newBusiness
-                ? 'Kaydettiğinizde yeni poliçe oluşturulur, teklif çalışması poliçelendirildi olarak kapanır ve ilgili takip tamamlanır.'
-                : 'Kaydettiğinizde yeni poliçe oluşturulur, yenileme poliçelendirildi olarak kapanır ve ilgili takip tamamlanır.'}
+              {newBusiness?.tracking
+                ? 'Poliçe kaydedildiğinde yalnızca bu vade takibi tamamlanır.'
+                : newBusiness
+                  ? 'Kaydettiğinizde yeni poliçe oluşturulur, teklif çalışması poliçelendirildi olarak kapanır ve ilgili takip tamamlanır.'
+                  : 'Kaydettiğinizde yeni poliçe oluşturulur, yenileme poliçelendirildi olarak kapanır ve ilgili takip tamamlanır.'}
             </p>
           </>
         )}
         <div className="customer-form-actions">
-          {step > 0 && (
+          {step > (directRenewal ? 1 : 0) && (
             <Button
               variant="outline"
               onClick={() => {
@@ -1046,9 +1109,11 @@ export function WonCreatePolicyForm({
               {step === 1 && price ? 'Teklifi değiştir' : 'Geri'}
             </Button>
           )}
-          <Button type="submit" disabled={!!sourcePolicyId && !sourcePolicy}>
-            {step === 2 ? 'Poliçeyi kaydet' : 'Devam et'}
-          </Button>
+          {!(directRenewal && step === 0) && (
+            <Button type="submit" disabled={!!sourcePolicyId && !sourcePolicy}>
+              {step === 2 ? 'Poliçeyi kaydet' : 'Devam et'}
+            </Button>
+          )}
         </div>
       </fieldset>
       {busy && <p role="status">Bilgiler doğrulanıyor…</p>}

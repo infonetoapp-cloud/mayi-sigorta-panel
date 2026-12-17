@@ -2,7 +2,8 @@ import { verifySalesRecovery } from '../scripts/recovery/sales-data-proof';
 import { verifySalesLossRecovery } from '../scripts/recovery/sales-loss-proof';
 // @vitest-environment node
 import { DatabaseSync } from 'node:sqlite';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import * as profile from '../src/shared/customer-profile';
 import { localAuthFixture } from './support/local-auth-fixture';
 import type { RenewalLostResult } from '../src/server/renewals/commands';
 import type { SalesLossResult } from '../src/shared/sales-loss';
@@ -64,7 +65,7 @@ async function data<T>(r: Response, status = 200) {
   expect(r.status, await r.clone().text()).toBe(status);
   return ((await r.json()) as { data: T }).data;
 }
-async function create(who = 'cycle-owner') {
+async function create(who = 'cycle-owner', legacy = false) {
   const p = crypto.randomUUID(),
     r = crypto.randomUUID(),
     t = crypto.randomUUID();
@@ -85,6 +86,7 @@ async function create(who = 'cycle-owner') {
       )
       .bind(t, r, 'membership-' + who),
   ]);
+  if (legacy) return { renewalId: r, taskId: t, caseId: '', policyId: p };
   const c = await data<{ caseId: string }>(
     await post(
       '/api/customers/cycle-c/sales-cases',
@@ -346,6 +348,25 @@ it('shares the current opportunity by expiry without disclosing private scheduli
   const s = await firstLoss();
   const current = (await data<SalesLossResult>(await loseAgain(s.next, 2031))).followup!;
   const q = '&q=' + s.policyId;
+  const day = vi.spyOn(profile, 'istanbulToday');
+  try {
+    const due = async () =>
+      data<{ items: { id: string }[] }>(
+        await f.request('/api/sales-cases?tracking=due' + q, 'GET', cookies['cycle-colleague']),
+      );
+    day.mockReturnValue('2031-01-28');
+    expect((await due()).items).toEqual([]);
+    for (const today of ['2031-01-29', '2031-02-28', '2031-03-12']) {
+      day.mockReturnValue(today);
+      const upcoming = await due();
+      expect(upcoming.items).toMatchObject([
+        { id: current.caseId, external: 0, cycleDate: '2031-02-28' },
+      ]);
+      expect(JSON.stringify(upcoming)).not.toMatch(/dueAt|taskId|assignee|notes|phone/);
+    }
+  } finally {
+    day.mockRestore();
+  }
   for (const who of ['cycle-colleague', 'cycle-owner', 'cycle-staff']) {
     const result = await portfolio(q + '&from=2031-02-28&to=2031-02-28', who);
     expect(result.items).toMatchObject([
@@ -729,6 +750,59 @@ it('permits an explicit documented exception without task.create and keeps that 
     ),
   );
   expect(r.salesCycle!.followup).toBeNull();
+  expect(
+    (
+      await data<{ items: unknown[] }>(
+        await f.request(
+          '/api/sales-cases?tracking=external&q=' + s.policyId,
+          'GET',
+          cookies['cycle-owner'],
+        ),
+      )
+    ).items,
+  ).toEqual([]);
+});
+it('recovers historic lost policies with no decision, then replaces the estimate with one verified followup', async () => {
+  const s = await create('cycle-owner', true);
+  const legacy = body(s);
+  await data(
+    await post(url(s), {
+      expectedPrimaryTaskId: legacy.expectedPrimaryTaskId,
+      expectedRenewalVersion: 1,
+      expectedTaskVersion: 1,
+      lossReasonId: legacy.lossReasonId,
+      lossReasonNotes: null,
+    }),
+  );
+  const all = async () =>
+    data<{ items: { id: string }[] }>(
+      await f.request(
+        '/api/sales-cases?tracking=customer&customerId=cycle-c&limit=50',
+        'GET',
+        cookies['cycle-owner'],
+      ),
+    );
+  expect((await all()).items).toContainEqual(
+    expect.objectContaining({ id: s.renewalId, origin: 'LEGACY', cycleDate: '2028-01-20' }),
+  );
+  const command = {
+    context: 'NEW_BUSINESS',
+    branchId: 'cycle-b',
+    cycleDate: '2028-01-25',
+    dateBasis: 'KNOWN_END_DATE',
+    tracking: { renewalId: s.renewalId },
+    followup: { dueAt: '2027-12-26T06:00:00.000Z' },
+  };
+  const created = await data<{ caseId: string }>(
+    await post('/api/customers/cycle-c/sales-cases', command),
+    201,
+  );
+  const rows = (await all()).items;
+  expect(rows.some((row) => row.id === s.renewalId)).toBe(false);
+  expect(rows).toContainEqual(
+    expect.objectContaining({ id: created.caseId, origin: 'RENEWAL', cycleDate: '2028-01-25' }),
+  );
+  expect((await post('/api/customers/cycle-c/sales-cases', command)).status).toBe(409);
 });
 it('returns the same successor for identical concurrent requests and admits only one competing result', async () => {
   const s = await create(),

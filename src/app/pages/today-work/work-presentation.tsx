@@ -29,7 +29,7 @@ export function renewalWorkAction(state: RenewalStateCode) {
     return { section: 'communication', label: 'Görüşmeyi aç' } as const;
   if (state === 'AWAITING_RESPONSE' || state === 'QUOTE_SENT')
     return { section: 'communication', label: 'Müşteri yanıtını aç' } as const;
-  return { section: 'quotes', label: 'Teklifleri aç' } as const;
+  return { section: 'communication', label: 'Görüşmeyi aç' } as const;
 }
 
 type NavigableWork = { taskId: string } & (
@@ -46,6 +46,6 @@ export function workActionHref(task: NavigableWork) {
 }
 
 export function workActionLabel(task: NavigableWork) {
-  if (task.kind === 'GENERAL') return task.caseId ? 'Teklif çalışmasını aç' : 'Görevi aç';
+  if (task.kind === 'GENERAL') return task.caseId ? 'Takip detayını aç' : 'Görevi aç';
   return renewalWorkAction(task.renewalState).label;
 }
