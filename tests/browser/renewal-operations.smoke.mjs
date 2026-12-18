@@ -244,16 +244,34 @@ try {
     await btn('Sonra tamamla').click();
     await page.getByText('Kontrol gerekenler listesinde bekliyor.').waitFor();
     await link('Borç ve ilk ödeme').click();
+    stage = 'finance-first-search';
+    await page.locator('input[name="first"]').waitFor();
+    await btn('Vazgeç').click();
+    await page.goto(origin + '/finance');
+    await page.setViewportSize({ width: 360, height: 820 });
+    await btn('Bugün vadeli').click();
+    await page.locator('input[name=q]').fill('Kuru');
+    const match = page
+      .locator('.finance-matches .finance-movement')
+      .filter({ hasText: 'TEST-QUICK' });
+    await match.getByText('Borç kaydı yok').waitFor();
+    assert(await noOverflow());
+    assert(!page.url().includes('Kuru'));
+    await page.screenshot({ path: 'dist/finance-match-phone.png', fullPage: true });
+    await match.getByRole('button', { name: 'Borç ve ilk ödeme' }).click();
+    await page.setViewportSize({ width: 1280, height: 850 });
     stage = 'finance-create';
     assert.equal(await page.locator('input[name="amount"]').inputValue(), '12000,00');
     await page.locator('input[name="first"]').fill('5000');
     await page.locator('select[name="method"]').selectOption('CASH');
     await page.locator('input[name="date"]').fill(date(-2));
     await page.getByLabel('Borcu ve ilk tahsilatı onaylıyorum').check();
-    await btn('Alacağı kaydet').click();
+    await btn('Borcu ve tahsilatı kaydet').click();
     await balance('7.000,00');
     stage = 'finance-overdue';
-    await page.goto(origin + '/finance');
+    await btn('Sıradaki ödeme').click();
+    await page.locator('input[name=q]').waitFor();
+    assert.equal(await page.locator('input[name=q]').inputValue(), '');
     await btn('Gecikenler').click();
     await page.locator('.finance-late dd').filter({ hasText: '7.000,00' }).waitFor();
     await page.screenshot({ path: 'dist/finance-desktop.png' });
@@ -350,6 +368,7 @@ try {
     assert.equal(privateSearch.method(), 'POST');
     assert(!privateSearch.url().includes('Sentetik'));
     assert(!page.url().includes('Sentetik'));
+    await page.getByText('Borç ve vade filtreleri', { exact: true }).click();
     await btn('Vade belirlenmedi').click();
     await page.locator('.finance-table').filter({ hasText: 'Sentetik Kurum' }).waitFor();
     await btn('Gecikenler').click();

@@ -727,3 +727,35 @@
     grid-template-columns: 0.8fr 1fr 1.12fr;
   }
 }
+
+.finance-list > search,
+.finance-matches {
+  min-inline-size: 0;
+}
+.finance-saved {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+.finance-matches [data-slot='button'],
+.finance-saved [data-slot='button'],
+.finance-page #payment-search {
+  min-block-size: 3rem;
+}
+.finance-page #payment-search {
+  font-size: max(1rem, 1em);
+}
+
+.finance-filter-panel {
+  min-inline-size: 0;
+}
+.finance-filter-panel summary {
+  color: var(--primary);
+  font-weight: 600;
+  cursor: pointer;
+  padding-block: 0.65rem;
+}
+.finance-filter-panel .finance-due + .finance-due {
+  margin-block-start: 0.5rem;
+}

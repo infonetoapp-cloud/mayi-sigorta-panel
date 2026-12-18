@@ -233,6 +233,11 @@ it('does not infer finance authority from agency customer/policy access and enfo
     .prepare("UPDATE membership_permissions SET finance_approved=1 WHERE id='f-read'")
     .run();
   expect((await f.request(url, 'GET', f.member)).status).toBe(200);
+  const viewOnly = await data<FinancePage>(
+    await f.request('/api/finance/search', 'POST', f.member, { q: 'f-c' }, await f.csrf(f.member)),
+  );
+  expect(viewOnly.canManage).toBe(false);
+  expect(viewOnly.matches).toBeUndefined();
   expect(
     (
       await write(
@@ -850,4 +855,121 @@ it('keeps legacy paid debt outside review even without a stored premium snapshot
     .run();
   expect((await list(body.policyId, 'view=COLLECTED')).items[0]?.review).toBeNull();
   expect((await list(body.policyId, 'view=REVIEW')).items).toHaveLength(0);
+});
+
+it('finds a first payment by part of a name and separates other policies from real balances', async () => {
+  const user = await f.editingMember('search-clerk', 'finance');
+  const search = async (q: string, params: Record<string, string> = {}, cookie = user) =>
+    data<FinancePage>(
+      await f.request(
+        '/api/finance/search',
+        'POST',
+        cookie,
+        { q, ...params },
+        await f.csrf(cookie),
+      ),
+    );
+  await f.customer('first-match', undefined, 'Şükrü Yıldız');
+  await f.customer('no-policy', undefined, 'Çağrı Kılıç');
+  await f.policy('match-first', 'first-match');
+  await f.policy('match-second', 'first-match');
+  await f.policy('match-archived', 'first-match', 'kasko', { archived: true });
+  const before = await state();
+  for (const q of ['suk', 'YILD', 'ŞÜKRÜ  yı']) {
+    const result = await search(q);
+    expect(result.items).toEqual([]);
+    expect(result.totals).toEqual([]);
+    expect(result.matches?.policies.map((p) => p.policyId)).toEqual([
+      'match-first',
+      'match-second',
+    ]);
+  }
+  expect((await search('cagri')).matches?.customers).toEqual([
+    { customerId: 'no-policy', customerName: 'Çağrı Kılıç' },
+  ]);
+  expect((await search('suk', { customerId: 'no-policy' })).matches?.policies).toEqual([]);
+  expect((await search('suk', { branchId: 'wrong' })).matches?.policies).toEqual([]);
+  expect((await search('suk', { due: 'TODAY' })).matches).toBeUndefined();
+  expect((await search('%')).matches?.policies).toEqual([]);
+  expect(await state()).toEqual(before);
+  const res = await data<FinanceResult>(
+    await write(
+      {
+        kind: 'CREATE',
+        policyId: 'match-first',
+        expectedPolicyVersion: 1,
+        amount: '100',
+        dueDate: '',
+        method: 'DEFERRED',
+      },
+      crypto.randomUUID(),
+      user,
+    ),
+  );
+  const open = await search('yildiz');
+  expect(open.items.map((p) => p.id)).toEqual([res.receivableId]);
+  expect(open.matches?.policies.map((p) => p.policyId)).toEqual(['match-second']);
+  await record(res, '100');
+  const closed = await search('yildiz');
+  expect(closed.items).toEqual([]);
+  expect(closed.matches?.policies.map((p) => [p.policyId, p.state])).toEqual([
+    ['match-second', 'NEW'],
+    ['match-first', 'PAID'],
+  ]);
+  expect((await search('match-first', { view: 'ALL' })).matches?.policies).toEqual([]);
+  await f.db
+    .prepare(
+      "UPDATE membership_permissions SET scope='ASSIGNED' WHERE membership_id='membership-search-clerk' AND permission_code='customer.read'",
+    )
+    .run();
+  expect((await search('suk')).matches).toEqual({ policies: [], customers: [], more: false });
+  expect((await search('cagri')).matches?.customers).toEqual([]);
+});
+
+it('takes payments today before both the policy start and the due date', async () => {
+  const clerk = await f.editingMember('early-payment-clerk', 'finance');
+  await f.customer('early-c', undefined, 'Özgür Güneş');
+  await f.policy('early-p', 'early-c', 'kasko', { start: f.day(5), end: f.day(370) });
+  const dueDate = f.day(30);
+  const find = async () =>
+    data<FinancePage>(
+      await f.request('/api/finance/search', 'POST', clerk, { q: 'gunes' }, await f.csrf(clerk)),
+    );
+  expect((await find()).matches?.policies[0]?.policyId).toBe('early-p');
+  const first = await data<FinanceResult>(
+    await write(
+      {
+        kind: 'CREATE',
+        method: 'DEFERRED',
+        policyId: 'early-p',
+        customerId: 'early-c',
+        expectedPolicyVersion: 1,
+        amount: '100',
+        dueDate,
+        initial: { amount: '25', method: 'CASH', receivedDate: f.today },
+      },
+      crypto.randomUUID(),
+      clerk,
+    ),
+  );
+  expect((await find()).items[0]).toMatchObject({
+    dueDate,
+    remainingMinor: 7500,
+    state: 'PARTIAL',
+  });
+  const second = await record(first, '15', clerk);
+  expect((await find()).items[0]).toMatchObject({
+    dueDate,
+    remainingMinor: 6000,
+    state: 'PARTIAL',
+  });
+  await record(second, '60', clerk);
+  expect((await find()).matches?.policies[0]?.state).toBe('PAID');
+  const paid = await detail(first.receivableId, clerk);
+  expect(paid.receivable).toMatchObject({
+    remainingMinor: 0,
+    collectedMinor: 10000,
+    state: 'COLLECTED',
+  });
+  expect(paid.entries.map((e) => e.receivedDate)).toEqual([f.today, f.today, f.today]);
 });

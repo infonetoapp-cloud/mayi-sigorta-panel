@@ -14,6 +14,7 @@ import {
   type FinanceReceivable,
   type FinanceDetail,
   type FinancePage,
+  type FinanceMatches,
   type FinanceEntry,
   type FinanceRevision,
   type FinanceResult,
@@ -39,7 +40,8 @@ const detailQuery = z
     verifyVersion: z.coerce.number().int().positive().optional(),
   })
   .strict();
-const joins = `JOIN policies p ON p.agency_id=r.agency_id AND p.id=r.policy_id JOIN customers c ON c.agency_id=p.agency_id AND c.id=p.customer_id JOIN insurance_branches b ON b.agency_id=p.agency_id AND b.id=p.branch_id JOIN agency_memberships m ON m.agency_id=p.agency_id JOIN users u ON u.id=m.user_id JOIN agencies a ON a.id=m.agency_id`;
+const policyJoins = `JOIN customers c ON c.agency_id=p.agency_id AND c.id=p.customer_id JOIN insurance_branches b ON b.agency_id=p.agency_id AND b.id=p.branch_id JOIN agency_memberships m ON m.agency_id=p.agency_id JOIN users u ON u.id=m.user_id JOIN agencies a ON a.id=m.agency_id`;
+const joins = `JOIN policies p ON p.agency_id=r.agency_id AND p.id=r.policy_id ${policyJoins}`;
 const collected = `coalesce((SELECT sum(CASE WHEN e.kind='PAYMENT' THEN e.amount_minor ELSE -e.amount_minor END) FROM finance_entries e WHERE e.agency_id=r.agency_id AND e.receivable_id=r.id),0)`;
 const sameReceivable = "r.agency_id=? AND r.policy_id=? AND r.status='ACTIVE'";
 const dueSort = "CASE WHEN r.due_known=1 THEN r.due_date ELSE '9999-12-31' END";
@@ -64,8 +66,10 @@ function gate(ctx: AuthenticatedUserContext, write = false, correct = false) {
   const m = active(ctx);
   const scope = (code: string, col: string) =>
     `EXISTS(SELECT 1 FROM membership_permissions g WHERE g.membership_id=m.id AND g.permission_code='${code}' AND (g.scope='AGENCY' OR (g.scope='ASSIGNED' AND (${col}=m.id${code === 'policy.read' ? ' OR c.assignee_membership_id=m.id' : ''}))))`;
+  const customerScope = `m.id=? AND m.agency_id=? AND m.user_id=? AND m.permission_version=? AND m.status='ACTIVE' AND u.status='ACTIVE' AND a.status='ACTIVE' AND EXISTS(SELECT 1 FROM auth_identities ai WHERE ai.id=? AND ai.user_id=u.id AND ai.status='ACTIVE') AND (m.type='OWNER' OR (EXISTS(SELECT 1 FROM membership_permissions f WHERE f.membership_id=m.id AND f.finance_approved=1 AND f.permission_code='finance.read' AND f.scope='UNSCOPED') ${write ? "AND EXISTS(SELECT 1 FROM membership_permissions f WHERE f.membership_id=m.id AND f.finance_approved=1 AND f.permission_code='finance.manage' AND f.scope='UNSCOPED')" : ''} ${correct ? "AND EXISTS(SELECT 1 FROM membership_permissions f WHERE f.membership_id=m.id AND f.finance_approved=1 AND f.permission_code='finance.correct' AND f.scope='UNSCOPED')" : ''} AND ${scope('customer.read', 'c.assignee_membership_id')}`;
   return {
-    sql: `m.id=? AND m.agency_id=? AND m.user_id=? AND m.permission_version=? AND m.status='ACTIVE' AND u.status='ACTIVE' AND a.status='ACTIVE' AND EXISTS(SELECT 1 FROM auth_identities ai WHERE ai.id=? AND ai.user_id=u.id AND ai.status='ACTIVE') AND (m.type='OWNER' OR (EXISTS(SELECT 1 FROM membership_permissions f WHERE f.membership_id=m.id AND f.finance_approved=1 AND f.permission_code='finance.read' AND f.scope='UNSCOPED') ${write ? "AND EXISTS(SELECT 1 FROM membership_permissions f WHERE f.membership_id=m.id AND f.finance_approved=1 AND f.permission_code='finance.manage' AND f.scope='UNSCOPED')" : ''} ${correct ? "AND EXISTS(SELECT 1 FROM membership_permissions f WHERE f.membership_id=m.id AND f.finance_approved=1 AND f.permission_code='finance.correct' AND f.scope='UNSCOPED')" : ''} AND ${scope('customer.read', 'c.assignee_membership_id')} AND ${scope('policy.read', 'p.assignee_membership_id')})) AND (b.data_classification<>'HEALTH' OR EXISTS(SELECT 1 FROM membership_permissions h WHERE h.membership_id=m.id AND h.permission_code='sensitive.health.read' AND h.scope='UNSCOPED'))`,
+    customerSql: `${customerScope}))`,
+    sql: `${customerScope} AND ${scope('policy.read', 'p.assignee_membership_id')})) AND (b.data_classification<>'HEALTH' OR EXISTS(SELECT 1 FROM membership_permissions h WHERE h.membership_id=m.id AND h.permission_code='sensitive.health.read' AND h.scope='UNSCOPED'))`,
     params: [m.id, m.agencyId, ctx.userId, m.permissionVersion, ctx.identityId],
   };
 }
@@ -182,10 +186,82 @@ export async function financeActivity(
     totals,
   };
 }
+function financeSearch(text: string, customerOnly = false) {
+  const plate =
+    "(SELECT json_extract(v.details_json,'$.plate') FROM policy_vehicle_snapshots v WHERE v.agency_id=p.agency_id AND v.policy_id=p.id)";
+  const value = customerOnly
+    ? 'c.display_name'
+    : `c.display_name||char(31)||p.policy_number||char(31)||coalesce(${plate},'')`;
+  return literalTurkishSearch(`replace(${value},' ','')`, text.replace(/\s+/g, ''));
+}
+
+// The open debt list stays authoritative for balances. Additional matches are
+// discovery only and the chosen policy and balance are re-read before entry.
+async function paymentMatches(
+  db: D1Database,
+  ctx: AuthenticatedUserContext,
+  q: z.infer<typeof financeQuerySchema>,
+  noRows: boolean,
+): Promise<FinanceMatches> {
+  const g = gate(ctx, true);
+  const where = [g.sql, "p.status='ACTIVE'", 'p.archived_at IS NULL', 'c.archived_at IS NULL'];
+  const values: unknown[] = [...g.params];
+  for (const [column, id] of [
+    ['c.id', q.customerId],
+    ['p.id', q.policyId],
+    ['p.branch_id', q.branchId],
+  ] as const) {
+    if (id) {
+      where.push(column + '=?');
+      values.push(id);
+    }
+  }
+  if (q.q) {
+    const match = financeSearch(q.q);
+    where.push(match.predicate);
+    values.push(match.needle);
+  }
+  const state = `CASE WHEN r.id IS NULL THEN 'NEW' WHEN (${review}) IS NOT NULL THEN 'REVIEW'
+    WHEN ${face}=${collected} THEN 'PAID' END`;
+  const rows = await db
+    .prepare(
+      `SELECT ${partyColumns},p.gross_premium_minor premiumMinor,p.currency,p.start_date startDate,
+    r.id receivableId,${state} state
+    FROM policies p ${policyJoins} LEFT JOIN finance_receivables r
+    ON r.agency_id=p.agency_id AND r.policy_id=p.id AND r.status='ACTIVE'
+    WHERE ${where.join(' AND ')} AND ${q.view === 'ALL' ? 'r.id IS NULL' : '(' + state + ') IS NOT NULL'}
+    ORDER BY r.id IS NOT NULL,p.start_date DESC,p.id LIMIT 21`,
+    )
+    .bind(...values)
+    .all<FinanceMatches['policies'][number]>();
+  const matches: FinanceMatches = {
+    policies: rows.results.slice(0, 20),
+    customers: [],
+    more: rows.results.length > 20,
+  };
+  if (noRows && !rows.results.length && q.q && !q.customerId && !q.policyId && !q.branchId) {
+    // Confirm only the visible customer. Never reveal the existence of a restricted policy.
+    const match = financeSearch(q.q, true);
+    const names = await db
+      .prepare(
+        `SELECT c.id customerId,c.display_name customerName
+      FROM customers c JOIN agency_memberships m ON m.agency_id=c.agency_id
+      JOIN users u ON u.id=m.user_id JOIN agencies a ON a.id=m.agency_id
+      WHERE ${g.customerSql} AND c.archived_at IS NULL AND ${match.predicate}
+      ORDER BY c.display_name,c.id LIMIT 21`,
+      )
+      .bind(...g.params, match.needle)
+      .all<FinanceMatches['customers'][number]>();
+    matches.customers = names.results.slice(0, 20);
+    matches.more = names.results.length > 20;
+  }
+  return matches;
+}
 export async function listFinance(
   db: D1Database,
   ctx: AuthenticatedUserContext,
   raw: unknown,
+  lookup = false,
 ): Promise<FinancePage> {
   await permission(db, ctx);
   const q = financeQuerySchema.parse(raw),
@@ -219,10 +295,7 @@ export async function listFinance(
     params.push(q.branchId);
   }
   if (q.q) {
-    const { predicate, needle } = literalTurkishSearch(
-      "c.display_name||' '||p.policy_number||' '||coalesce((SELECT json_extract(v.details_json,'$.plate') FROM policy_vehicle_snapshots v WHERE v.agency_id=p.agency_id AND v.policy_id=p.id),'')",
-      q.q,
-    );
+    const { predicate, needle } = financeSearch(q.q);
     where.push(predicate);
     params.push(needle);
   }
@@ -302,7 +375,16 @@ sum(CASE WHEN r.status='ACTIVE' AND r.due_known=1 AND r.due_date<? THEN r.amount
     monetary(s.remainingMinor);
     monetary(s.overdueMinor ?? 0);
   }
+  const manage = await canManage(db, ctx);
+  const includeMatches =
+    lookup &&
+    manage &&
+    (q.q || q.customerId) &&
+    !q.cursor &&
+    q.due === 'ALL' &&
+    (q.view === 'OPEN' || q.view === 'ALL');
   return {
+    ...(includeMatches ? { matches: await paymentMatches(db, ctx, q, !items.length) } : {}),
     items,
     nextCursor:
       rows.length > q.limit && last
@@ -317,7 +399,7 @@ sum(CASE WHEN r.status='ACTIVE' AND r.due_known=1 AND r.due_date<? THEN r.amount
         : null,
     totals: sums,
     hasPending: !!pending?.results.length,
-    canManage: await canManage(db, ctx),
+    canManage: manage,
     canCorrect: await canManage(db, ctx, true),
     today,
   };

@@ -90,7 +90,7 @@ export function registerFinanceRoutes(app: Hono<{ Bindings: Env }>, deps: AppDep
           success: true,
           data:
             name === 'search'
-              ? await listFinance(c.env.DB, a.context, body)
+              ? await listFinance(c.env.DB, a.context, body, true)
               : await listPolicies(a.context, c.env.DB, body),
         });
       } catch (e) {

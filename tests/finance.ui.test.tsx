@@ -127,7 +127,7 @@ it('keeps a duplicate draft but never offers an override', async () => {
     target: { value: record.receivable.dueDate },
   });
   fireEvent.click(screen.getByLabelText('Borç tutarını onaylıyorum'));
-  fireEvent.click(screen.getByRole('button', { name: 'Alacağı kaydet' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Borcu kaydet' }));
   await screen.findByText(/zaten bir borç kaydı var/);
   expect(amount.value).toBe('100');
   expect(fetcher).toHaveBeenCalledTimes(1);
@@ -349,7 +349,11 @@ it('uses server totals for the filtered collection and does not offer writes to 
     </MemoryRouter>,
   );
   await screen.findByRole('rowheader', { name: /Örnek Müşteri/ });
-  expect(screen.queryByRole('button', { name: 'Borç ekle' })).toBeNull();
+  expect(
+    screen.queryByRole('button', {
+      name: /Borç ekle|Ödeme veya borç ekle|Tahsilat ekle|Borç ve ilk ödeme/i,
+    }),
+  ).toBeNull();
   expect(screen.getByLabelText('Filtrelenmiş kayıtların toplamı').textContent).toContain('700,00');
 });
 
@@ -475,11 +479,11 @@ it('shows one creation heading and keeps collection ahead of balance corrections
     </MemoryRouter>,
   );
   fireEvent.click(await screen.findByRole('button', { name: 'Borç ekle' }));
-  const form = await screen.findByRole('form', { name: 'Acente alacağı oluştur' });
+  const form = await screen.findByRole('form', { name: 'Borç ve ilk ödeme' });
   expect(
     screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
-  ).toEqual(['Acente alacağı oluştur']);
-  expect(form.contains(screen.getByRole('button', { name: 'Alacağı kaydet' }))).toBe(true);
+  ).toEqual(['Borç ve ilk ödeme']);
+  expect(form.contains(screen.getByRole('button', { name: 'Borcu kaydet' }))).toBe(true);
   expect(form.contains(screen.getByRole('button', { name: 'Vazgeç' }))).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
   creation.unmount();

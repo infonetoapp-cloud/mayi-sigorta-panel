@@ -175,7 +175,16 @@ export interface FinanceDetail {
   verifiedEntry?: FinanceEntry | null;
   verifiedRevision?: FinanceRevision | null;
 }
+export interface FinanceMatches {
+  policies: (FinancePending['items'][number] & {
+    receivableId: string | null;
+    state: 'NEW' | 'PAID' | 'REVIEW';
+  })[];
+  customers: { customerId: string; customerName: string }[];
+  more: boolean;
+}
 export interface FinancePage {
+  matches?: FinanceMatches;
   hasPending?: boolean;
   items: FinanceReceivable[];
   nextCursor: string | null;

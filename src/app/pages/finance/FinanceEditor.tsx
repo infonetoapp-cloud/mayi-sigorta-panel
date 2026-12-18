@@ -103,7 +103,7 @@ export function FinanceEditor({
   }, [error, writer.error, writer.duplicate, headingId]);
   const currency = original?.currency ?? policy?.currency ?? 'TRY',
     titles = {
-      CREATE: 'Acente alacağı oluştur',
+      CREATE: 'Borç ve ilk ödeme',
       COLLECT: 'Tahsilat kaydet',
       REVERSE: 'Hatalı tahsilatı ters kaydet',
       ADJUST: dueOnly
@@ -184,7 +184,9 @@ export function FinanceEditor({
             {original?.customerName ?? policy?.customer.displayName} ·{' '}
             {original?.policyNumber ?? policy?.policyNumber} ·{' '}
             {original?.branchName ?? policy?.branch?.name}
-            {original?.plate && ' · ' + original.plate}
+            {(original?.plate || policy?.vehicle?.details.plate) &&
+              ' · ' + (original?.plate || policy?.vehicle?.details.plate)}
+            {policy && ' · ' + storedPolicyDate(policy.startDate)}
           </p>
           {original && (
             <p>
@@ -196,7 +198,8 @@ export function FinanceEditor({
     >
       {kind === 'CREATE' && (
         <p>
-          Toplam borç için poliçe primini getirdik. Ödeme almadıysanız ilk tahsilatı boş bırakın.
+          Primi otomatik doldurduk. Aldığınız tutarı ilk tahsilata yazın. Sadece borç açacaksanız
+          boş bırakın.
         </p>
       )}
       {kind === 'ADJUST' && original?.review === 'PREMIUM' && (
@@ -597,7 +600,9 @@ export function FinanceEditor({
             variant={kind === 'VOID' ? 'danger' : 'default'}
           >
             {kind === 'CREATE'
-              ? 'Alacağı kaydet'
+              ? initial?.minor
+                ? 'Borcu ve tahsilatı kaydet'
+                : 'Borcu kaydet'
               : kind === 'COLLECT'
                 ? 'Tahsilatı kaydet'
                 : kind === 'REVERSE'
