@@ -1,3 +1,4 @@
+import { preparePolicyFinance } from '../finance/service';
 import { installmentSupported } from '../../shared/policy-payments';
 import { policyInstallmentStorage } from '../policies/payment-storage';
 import {
@@ -3908,6 +3909,10 @@ export async function closeRenewalWon(
         },
       ),
     );
+    if (createdPolicyId && policyCreateData)
+      statements.push(
+        ...(await preparePolicyFinance(db, context, createdPolicyId, policyCreateData)),
+      );
     await db.batch(statements);
   } catch (error) {
     if (isReceiptRace(error)) {

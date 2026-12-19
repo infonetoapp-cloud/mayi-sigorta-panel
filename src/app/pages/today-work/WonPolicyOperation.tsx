@@ -150,7 +150,7 @@ function createdPolicyMatches(p: PolicyDetailDto, id: string, c: CreateReview) {
     Number.isSafeInteger(p.grossPremiumMinor) &&
     BigInt(p.grossPremiumMinor) === premiumMinor(c.policy.grossPremium) &&
     Object.entries(c.policy).every(
-      ([k, v]) => k === 'grossPremium' || p[k as keyof PolicyDetailDto] === v,
+      ([k, v]) => k === 'grossPremium' || k === 'finance' || p[k as keyof PolicyDetailDto] === v,
     )
   );
 }

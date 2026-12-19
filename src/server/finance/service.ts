@@ -4,7 +4,7 @@ import type { AuthenticatedUserContext } from '../auth/identity';
 import { evaluateAuthorization } from '../auth/authorization';
 import { computePayloadHash } from '../mutations/canonical';
 import { buildSafeAuditRecord } from '../mutations/audit';
-import { parsePremiumMinor } from '../policies/validation';
+import { parsePremiumMinor, type PolicyCreateInput } from '../policies/validation';
 import {
   financeCommandSchema,
   activitySchema,
@@ -528,11 +528,101 @@ interface Receipt {
   status: string;
   response_status: number;
 }
-export async function writeFinance(
+type NewPolicyBatch = {
+  parent: { id: string; customer_id: string; gross_premium_minor: number };
+  statements: D1PreparedStatement[];
+};
+
+// Prepared only for a server-generated policy ID. The caller commits these in the
+// policy batch. The parent receipt covers the complete request, including finance.
+export async function preparePolicyFinance(
+  db: D1Database,
+  ctx: AuthenticatedUserContext,
+  policyId: string,
+  policy: PolicyCreateInput,
+) {
+  if (!policy.finance) return [];
+  await permission(db, ctx);
+  const minor = BigInt(policy.grossPremiumMinor);
+  const bundle: NewPolicyBatch = {
+    parent: {
+      id: policyId,
+      customer_id: policy.customerId,
+      gross_premium_minor: policy.grossPremiumMinor,
+    },
+    statements: [],
+  };
+  const { data } = await runFinance(
+    db,
+    ctx,
+    {
+      kind: 'CREATE',
+      policyId,
+      customerId: policy.customerId,
+      expectedPolicyVersion: 1,
+      amount: String(minor / 100n) + '.' + String(minor % 100n).padStart(2, '0'),
+      method: 'DEFERRED',
+      ...policy.finance,
+    },
+    crypto.randomUUID(),
+    bundle,
+  );
+  // Check the exact first revision and payment before the enclosing batch can commit.
+  const { initial, dueDate } = policy.finance;
+  bundle.statements.push(
+    db
+      .prepare(
+        `
+    INSERT INTO d1_cas_assertions(id,expected,actual,failure_code)
+    SELECT ?,1,EXISTS(
+      SELECT 1 FROM finance_receivables r
+      JOIN finance_revisions v ON v.agency_id=r.agency_id AND v.receivable_id=r.id AND v.version=1
+      WHERE r.id=? AND r.agency_id=? AND r.policy_id=? AND r.customer_id=?
+        AND r.amount_minor=? AND r.currency=? AND r.version=1 AND r.status='ACTIVE'
+        AND v.amount_minor=r.amount_minor AND r.due_known=? AND (?='' OR r.due_date=?)
+        AND (SELECT count(*) FROM finance_entries WHERE receivable_id=r.id AND agency_id=r.agency_id)=?
+        AND (? IS NULL OR EXISTS(SELECT 1 FROM finance_entries e
+          WHERE e.id=? AND e.agency_id=r.agency_id AND e.receivable_id=r.id AND e.kind='PAYMENT'
+            AND e.amount_minor=? AND e.method=? AND e.received_date=? AND e.actor_membership_id=?))
+    ),'FINANCE_VERSION_CONFLICT'`,
+      )
+      .bind(
+        crypto.randomUUID(),
+        data.receivableId,
+        active(ctx).agencyId,
+        policyId,
+        policy.customerId,
+        policy.grossPremiumMinor,
+        policy.currency,
+        +!!dueDate,
+        dueDate,
+        dueDate,
+        +!!initial,
+        data.entryId,
+        data.entryId,
+        initial ? parsePremiumMinor(initial.amount) : null,
+        initial?.method ?? null,
+        initial?.receivedDate ?? null,
+        active(ctx).id,
+      ),
+  );
+  return bundle.statements;
+}
+
+export function writeFinance(
   db: D1Database,
   ctx: AuthenticatedUserContext,
   raw: unknown,
   idempotencyKey: string,
+) {
+  return runFinance(db, ctx, raw, idempotencyKey);
+}
+async function runFinance(
+  db: D1Database,
+  ctx: AuthenticatedUserContext,
+  raw: unknown,
+  idempotencyKey: string,
+  bundle?: NewPolicyBatch,
 ): Promise<{ data: FinanceResult; replayed: boolean }> {
   key.parse(idempotencyKey);
   const input = financeCommandSchema.parse(raw),
@@ -589,7 +679,7 @@ export async function writeFinance(
     }
     return { data: result, replayed: true };
   }
-  const old = await replay();
+  const old = bundle ? null : await replay();
   if (old) return old;
   let g = gate(ctx, true);
   const now = new Date().toISOString(),
@@ -599,12 +689,14 @@ export async function writeFinance(
     premium: number,
     current: FinanceReceivable | null = null;
   if (input.kind === 'CREATE') {
-    const parent = await db
-      .prepare(
-        `SELECT p.id,p.customer_id,p.gross_premium_minor FROM policies p JOIN customers c ON c.agency_id=p.agency_id AND c.id=p.customer_id JOIN insurance_branches b ON b.agency_id=p.agency_id AND b.id=p.branch_id JOIN agency_memberships m ON m.agency_id=p.agency_id JOIN users u ON u.id=m.user_id JOIN agencies a ON a.id=m.agency_id WHERE p.id=? AND p.version=? AND p.status='ACTIVE' AND p.archived_at IS NULL AND c.archived_at IS NULL AND ${g.sql}`,
-      )
-      .bind(input.policyId, input.expectedPolicyVersion, ...g.params)
-      .first<{ id: string; customer_id: string; gross_premium_minor: number }>();
+    const parent =
+      bundle?.parent ??
+      (await db
+        .prepare(
+          `SELECT p.id,p.customer_id,p.gross_premium_minor FROM policies p JOIN customers c ON c.agency_id=p.agency_id AND c.id=p.customer_id JOIN insurance_branches b ON b.agency_id=p.agency_id AND b.id=p.branch_id JOIN agency_memberships m ON m.agency_id=p.agency_id JOIN users u ON u.id=m.user_id JOIN agencies a ON a.id=m.agency_id WHERE p.id=? AND p.version=? AND p.status='ACTIVE' AND p.archived_at IS NULL AND c.archived_at IS NULL AND ${g.sql}`,
+        )
+        .bind(input.policyId, input.expectedPolicyVersion, ...g.params)
+        .first<{ id: string; customer_id: string; gross_premium_minor: number }>());
     if (!parent || (input.customerId && input.customerId !== parent.customer_id))
       throw new FinanceError(404, 'NOT_FOUND');
     policyId = parent.id;
@@ -807,7 +899,7 @@ export async function writeFinance(
     );
   const authority = db
     .prepare(
-      `INSERT INTO d1_cas_assertions(id,expected,actual,failure_code) SELECT ?,1,CASE WHEN EXISTS(SELECT 1 FROM finance_receivables r ${joins} WHERE r.id=? AND r.policy_id=? AND ${g.sql}${['CREATE', 'COLLECT', 'ADJUST'].includes(input.kind) ? ` AND p.version=? AND ${eligible} AND ${currentPremium}` : ''}) THEN 1 ELSE 0 END,'FINANCE_AUTHORITY_CHANGED'`,
+      `INSERT INTO d1_cas_assertions(id,expected,actual,failure_code) SELECT ?,1,CASE WHEN EXISTS(SELECT 1 FROM finance_receivables r ${joins} WHERE r.id=? AND r.policy_id=? AND ${g.sql}${['CREATE', 'COLLECT', 'ADJUST'].includes(input.kind) ? ` AND p.version=? AND ${eligible} AND ${currentPremium}` : ''}) THEN 1 ELSE 0 END,?`,
     )
     .bind(
       crypto.randomUUID(),
@@ -819,6 +911,7 @@ export async function writeFinance(
         : input.kind === 'COLLECT' || input.kind === 'ADJUST'
           ? [current!.policyVersion]
           : []),
+      bundle ? 'MEMBERSHIP_PERMISSION_NOT_FOUND' : 'FINANCE_AUTHORITY_CHANGED',
     );
   const audit = buildSafeAuditRecord({
     id: crypto.randomUUID(),
@@ -854,30 +947,35 @@ export async function writeFinance(
       now,
       now,
     );
+  const statements = [
+    receipt,
+    ...stmts,
+    authority,
+    db
+      .prepare(
+        'INSERT INTO audit_events(id,agency_id,actor_user_id,actor_membership_id,action,target_type,target_id,correlation_id,idempotency_key,outcome,metadata_json,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+      )
+      .bind(
+        audit.id,
+        audit.agencyId,
+        audit.actorUserId,
+        audit.actorMembershipId,
+        audit.action,
+        audit.targetType,
+        audit.targetId,
+        audit.correlationId,
+        audit.idempotencyKey,
+        audit.outcome,
+        audit.metadataJson,
+        audit.createdAt,
+      ),
+  ];
+  if (bundle) {
+    bundle.statements.push(...statements);
+    return { data: result, replayed: false };
+  }
   try {
-    await db.batch([
-      receipt,
-      ...stmts,
-      authority,
-      db
-        .prepare(
-          'INSERT INTO audit_events(id,agency_id,actor_user_id,actor_membership_id,action,target_type,target_id,correlation_id,idempotency_key,outcome,metadata_json,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
-        )
-        .bind(
-          audit.id,
-          audit.agencyId,
-          audit.actorUserId,
-          audit.actorMembershipId,
-          audit.action,
-          audit.targetType,
-          audit.targetId,
-          audit.correlationId,
-          audit.idempotencyKey,
-          audit.outcome,
-          audit.metadataJson,
-          audit.createdAt,
-        ),
-    ]);
+    await db.batch(statements);
   } catch (error) {
     const r = await replay();
     if (r) return r;

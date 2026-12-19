@@ -88,7 +88,7 @@ export function FinanceSummary({
         )}
         {single && !single.review && single.remainingMinor > 0 && (
           <span>
-            {single.dueDate ? 'Vade ' + policyDate(single.dueDate) : 'Vade belirlenmedi'}
+            {single.dueDate ? 'Sıradaki ödeme ' + policyDate(single.dueDate) : 'Vade belirlenmedi'}
             {!policyId && ' · ' + single.policyNumber}
           </span>
         )}

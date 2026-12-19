@@ -1,3 +1,4 @@
+import { FinanceError } from '../finance/service';
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import { API_PREFIX } from '../../shared/constants';
@@ -287,6 +288,13 @@ export function registerRenewalCommandRoutes(
         result.replayed ? 200 : result.status,
       );
     } catch (error) {
+      if (error instanceof FinanceError)
+        return fail(
+          c,
+          error.status,
+          error.code,
+          'Borç ve ilk ödeme kaydedilemedi. Tutarı ve yetkinizi kontrol edin.',
+        );
       if (error instanceof RenewalCommandError) {
         const message =
           error.status === 404

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { verifyFinanceRecovery } from '../scripts/recovery/finance-data-proof';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { localAuthFixture } from './support/local-auth-fixture';
 import { seedClosedRecord } from './support/closed-record-fixture';
@@ -112,6 +113,117 @@ beforeAll(async () => {
 afterAll(async () => {
   await f?.mf.dispose();
 });
+it('opens the exact policy balance once with no, partial or full payment and preserves currency and date on retry', async () => {
+  for (const amount of ['', '234.55', '1234.56']) {
+    const key = crypto.randomUUID();
+    const finance = {
+      dueDate: amount === '234.55' ? '2030-12-31' : '',
+      ...(amount ? { initial: { amount, method: 'BANK', receivedDate: '2025-12-01' } } : {}),
+    };
+    const body = {
+      ...base,
+      customerId: individual.id,
+      policyNumber: 'BUNDLE-' + (amount || 'NO'),
+      currency: 'EUR',
+      finance,
+    };
+    const created = await data<PolicyDto>(
+      await send('/api/policies', 'POST', body, owner, key),
+      201,
+    );
+    expect(created).not.toHaveProperty('finance');
+    const before = await snapshot();
+    expect(
+      (await data<PolicyDto>(await send('/api/policies', 'POST', body, owner, key), 201)).id,
+    ).toBe(created.id);
+    expect(
+      (
+        await send(
+          '/api/policies',
+          'POST',
+          { ...body, finance: { dueDate: '2032-01-01' } },
+          owner,
+          key,
+        )
+      ).status,
+    ).toBe(409);
+    expect(await snapshot()).toEqual(before);
+    const rows = await f.db
+      .prepare(
+        `SELECT r.customer_id,r.amount_minor,r.currency,r.due_known,r.due_date,e.amount_minor paid,e.method,e.received_date
+      FROM finance_receivables r LEFT JOIN finance_entries e ON e.receivable_id=r.id WHERE r.policy_id=?`,
+      )
+      .bind(created.id)
+      .all();
+    expect(rows.results).toEqual([
+      expect.objectContaining({
+        customer_id: individual.id,
+        amount_minor: 123456,
+        currency: 'EUR',
+        due_known: +!!finance.dueDate,
+        ...(finance.dueDate ? { due_date: finance.dueDate } : {}),
+        paid: amount === '234.55' ? 23455 : amount ? 123456 : null,
+        method: amount ? 'BANK' : null,
+        received_date: amount ? '2025-12-01' : null,
+      }),
+    ]);
+  }
+});
+it('verifies the new policy receipts using the same ledger check as a restored backup', async () => {
+  await verifyFinanceRecovery(async (sql) => (await f.db.prepare(sql).all()).results);
+});
+
+it('never commits policy or money on invalid payment, permission failure or a failed payment insert', async () => {
+  const initial = { amount: '1.00', method: 'CASH', receivedDate: '2025-01-01' };
+  const body = {
+    ...base,
+    customerId: individual.id,
+    policyNumber: 'BUNDLE-FAIL',
+    finance: { dueDate: '', initial },
+  };
+  const before = await snapshot();
+  for (const patch of [
+    { amount: '0' },
+    { amount: '1234.57' },
+    { receivedDate: '2999-02-01' },
+    { method: 'DEFERRED' },
+  ]) {
+    expect(
+      (
+        await send('/api/policies', 'POST', {
+          ...body,
+          finance: { dueDate: '', initial: { ...initial, ...patch } },
+        })
+      ).status,
+    ).toBe(400);
+  }
+  expect(
+    (await send('/api/policies', 'POST', { ...body, finance: { ...body.finance, amount: '1' } }))
+      .status,
+  ).toBe(400);
+  expect((await send('/api/policies', 'POST', body, ahmet)).status).toBe(403);
+  const key = crypto.randomUUID();
+  await f.db
+    .prepare(
+      "CREATE TRIGGER fail_initial BEFORE INSERT ON finance_entries BEGIN SELECT RAISE(ABORT,'TEST_ENTRY_FAILURE'); END",
+    )
+    .run();
+  try {
+    expect((await send('/api/policies', 'POST', body, owner, key)).status).toBe(500);
+    expect(await snapshot()).toEqual(before);
+    expect(
+      await f.db
+        .prepare(
+          'SELECT id FROM finance_receivables WHERE policy_id NOT IN (SELECT id FROM policies)',
+        )
+        .first(),
+    ).toBeNull();
+  } finally {
+    await f.db.prepare('DROP TRIGGER fail_initial').run();
+  }
+  await data(await send('/api/policies', 'POST', body, owner, key), 201);
+});
+
 it('UX003 persists identical minor values from all three employee formats, with exact replay and unchanged strict backend input', async () => {
   for (const [index, value] of ['12500,50', '12500.50', '12.500,50'].entries()) {
     const actor = index === 1 ? ahmet : owner,

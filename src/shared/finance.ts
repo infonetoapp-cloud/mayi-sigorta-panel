@@ -107,6 +107,15 @@ export const financeCommandSchema = z.discriminatedUnion('kind', [
     .strict(),
 ]);
 export type FinanceCommand = z.infer<typeof financeCommandSchema>;
+// The policy supplies the customer, currency and full debt. Only the actual receipt is editable.
+export const policyFinanceSchema = z.strictObject({
+  dueDate: financeCommandSchema.options[0].shape.dueDate,
+  initial: financeCommandSchema.options[0].shape.initial
+    .unwrap()
+    .omit({ referenceHash: true })
+    .optional(),
+});
+export type PolicyFinance = z.infer<typeof policyFinanceSchema>;
 export const financeQuerySchema = z
   .object({
     desk: z.literal('1').optional(),

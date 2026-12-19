@@ -1,3 +1,4 @@
+import { FinanceError } from '../finance/service';
 import {
   policyCancellationContext,
   policyLifecycleHistory,
@@ -144,6 +145,13 @@ export function registerPolicyRoutes(app: Hono<E>, dependencies: AppDependencies
         'Gönderilen bilgiler okunamadı. Formu kontrol edip tekrar deneyin.',
       );
     if (e instanceof z.ZodError) return fail(c, 400, 'VALIDATION_ERROR', 'Geçersiz istek.');
+    if (e instanceof FinanceError)
+      return fail(
+        c,
+        e.status,
+        e.code,
+        'Borç ve ilk ödeme kaydedilemedi. Tutarı ve yetkinizi kontrol edin.',
+      );
     if (e instanceof PolicyNotFoundError) return fail(c, 404, 'NOT_FOUND', 'Kayıt bulunamadı.');
     if (e instanceof PolicyForbiddenError || e instanceof PolicyAuthorizationRaceError)
       return fail(c, 403, 'FORBIDDEN', 'Erişim reddedildi.');

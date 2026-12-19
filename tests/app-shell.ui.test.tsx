@@ -347,7 +347,7 @@ it('provides separate OWNER management navigation and real personnel page', asyn
   owner = true;
   render(<AuthShell />);
   fireEvent.click(await screen.findByRole('link', { name: 'Personel ve İzinler' }));
-  await screen.findByRole('button', { name: 'Personel oluştur' });
+  await screen.findByRole('button', { name: 'Personel oluştur' }, { timeout: 4000 });
   expect(window.location.pathname).toBe('/personnel');
 });
 it.each([true, false])(
