@@ -109,7 +109,6 @@ export async function verifyPolicyAppend(page, id, index) {
     amended.rows.map((r) => r.premiumDifferenceMinor),
     [1234, -50, 0, null],
   );
-  await page.getByText('Diğer işlemler', { exact: true }).click();
   await page.getByRole('link', { name: 'Harici kayıt numaraları', exact: true }).click();
   await page.getByRole('button', { name: 'Harici kayıt numarası ekle', exact: true }).click();
   await page.getByLabel('Kaynak adı', { exact: true }).fill('synthetic');

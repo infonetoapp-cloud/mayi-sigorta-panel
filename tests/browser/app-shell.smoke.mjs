@@ -2599,7 +2599,7 @@ try {
         'Zeyiller (poliçe değişiklikleri)',
         'Harici kayıt numaraları',
       ]) {
-        if (name === 'Harici kayıt numaraları')
+        if (name === 'Sigortalılar ve lehtarlar')
           await page.getByText('Diğer işlemler', { exact: true }).click();
         await page.getByRole('link', { name, exact: true }).click();
         await page.getByRole('heading', { name, exact: true }).waitFor();
@@ -2683,6 +2683,7 @@ try {
         )
         .bind(Math.floor(Date.now() / 1000), 'demo-user-' + user.id)
         .run();
+      await page.getByText('Diğer işlemler', { exact: true }).click();
       await page.getByRole('link', { name: 'Sigortalılar ve lehtarlar', exact: true }).click();
     } else {
       await page.getByRole('button', { name: 'Hesap menüsü', exact: true }).click();

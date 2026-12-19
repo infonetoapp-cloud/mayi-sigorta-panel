@@ -425,14 +425,17 @@ it('loads read-only related sections on demand and formats negative endorsement 
   await screen.findByRole('heading', { name: 'POL-a' });
   // The renewal shortcut asks for this customer's renewals; every other section waits until opened.
   expect(urls.filter((url) => !url.startsWith('/api/renewals?'))).toEqual(['/api/policies/a']);
+  const other = screen.getByText('Diğer işlemler');
+  expect(other.closest('details')?.hasAttribute('open')).toBe(false);
+  expect(other.closest('details')?.textContent).toContain('Zeyiller');
+  expect(other.closest('details')?.textContent).toContain('Sigortalılar ve lehtarlar');
+  fireEvent.click(other);
   fireEvent.click(screen.getByRole('link', { name: 'Sigortalılar ve lehtarlar' }));
   await screen.findByText('Sigortalı Adı');
   expect(screen.getByText('Sigortalı · Pasif')).toBeTruthy();
   fireEvent.click(screen.getByRole('link', { name: 'Zeyiller (poliçe değişiklikleri)' }));
   await screen.findByText('-0,50 ₺');
-  const other = screen.getByText('Diğer işlemler');
-  expect(other.closest('details')?.hasAttribute('open')).toBe(false);
-  fireEvent.click(other);
+  expect(other.closest('details')?.hasAttribute('open')).toBe(true);
   fireEvent.click(screen.getByRole('link', { name: 'Harici kayıt numaraları' }));
   await screen.findByText('REF-1');
   expect(
@@ -477,6 +480,11 @@ it.each([200, 401])(
       );
       mount('/policies/a');
       await screen.findByRole('heading', { name: 'POL-a' });
+      const other = screen.getByText('Diğer işlemler');
+      expect(other.closest('details')?.hasAttribute('open')).toBe(false);
+      expect(other.closest('details')?.textContent).toContain('Zeyiller');
+      expect(other.closest('details')?.textContent).toContain('Sigortalılar ve lehtarlar');
+      fireEvent.click(other);
       fireEvent.click(screen.getByRole('link', { name: 'Sigortalılar ve lehtarlar' }));
       fireEvent.click(screen.getByRole('link', { name: 'Diğer poliçe' }));
       expect(screen.queryByRole('heading', { name: 'POL-a' })).toBeNull();

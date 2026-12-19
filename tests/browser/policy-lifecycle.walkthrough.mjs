@@ -307,7 +307,8 @@ export async function verifyPolicyLifecycle(page, id, index, db, mark) {
       ['Harici kayıt numaraları', 'Harici kayıt numarası ekle', 'ARCHIVE-HISTORY-REF'],
     ]) {
       mark('archive-visible-history-' + button);
-      if (link === 'Harici kayıt numaraları') await otherActions.click();
+      if (!(await page.getByRole('link', { name: link, exact: true }).isVisible()))
+        await otherActions.click();
       await page.getByRole('link', { name: link, exact: true }).click();
       if (history) await page.getByText(history, { exact: true }).waitFor();
       assert.equal(await page.getByRole('button', { name: button, exact: true }).count(), 0);

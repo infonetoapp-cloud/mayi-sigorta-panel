@@ -34,16 +34,14 @@ import {
 } from './policy-display';
 import { useCan } from '../../access';
 import { renewalBrowsePageSchema } from '../renewals/renewal-browse-schemas';
-const mainSections = [
-  ['general', 'Poliçe bilgileri'],
+const generalSection = ['general', 'Poliçe bilgileri'] as const;
+const otherSections = [
   ['parties', 'Sigortalılar ve lehtarlar'],
   ['amendments', 'Zeyiller (poliçe değişiklikleri)'],
-] as const;
-const otherSections = [
   ['external-references', 'Harici kayıt numaraları'],
   ['management', 'Sorumlu ve iptal'],
 ] as const;
-const sections = [...mainSections, ...otherSections];
+const sections = [generalSection, ...otherSections];
 
 function PolicyPage({ id }: { id: string }) {
   const canReadClaims = useCan('claim.read');
@@ -270,7 +268,7 @@ function PolicyPage({ id }: { id: string }) {
                 </p>
               )}
               <nav className="policy-detail-nav" aria-label="Poliçe bölümleri">
-                <div className="policy-detail-main-nav">{mainSections.map(sectionLink)}</div>
+                {otherSection && sectionLink(generalSection)}
                 <details className="policy-detail-more" open={otherSection}>
                   <summary>Diğer işlemler</summary>
                   <div className="policy-detail-other-nav">{otherSections.map(sectionLink)}</div>

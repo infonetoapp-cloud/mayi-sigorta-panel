@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 export async function verifyPolicyParties(page, id, index) {
+  await page.getByText('Diğer işlemler', { exact: true }).click();
   await page.getByRole('link', { name: 'Sigortalılar ve lehtarlar', exact: true }).click();
   for (const role of ['INSURED', 'BENEFICIARY']) {
     await page.getByRole('button', { name: 'Sigortalı veya lehtar ekle', exact: true }).click();

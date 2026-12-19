@@ -343,6 +343,28 @@ try {
     }
     stage = 'cancel-detail';
     await page.goto(origin + '/policies/' + originId(other, 'policy'));
+    const more = page.getByText('Diğer işlemler', { exact: true });
+    const sectionLink = (name) => page.getByRole('link', { name, exact: true });
+    for (const width of [320, 390, 1440]) {
+      await page.setViewportSize({ width, height: 850 });
+      await select(page, other).waitFor();
+      await more.waitFor();
+      const extra = [
+        'Sigortalılar ve lehtarlar',
+        'Zeyiller (poliçe değişiklikleri)',
+        'Harici kayıt numaraları',
+      ];
+      for (const name of extra) assert.equal(await sectionLink(name).count(), 0);
+      await more.click();
+      for (const name of extra) {
+        await sectionLink(name).click();
+        await page.getByRole('heading', { name, exact: true }).waitFor();
+        assert(await noOverflow());
+      }
+      await page.reload();
+      await page.getByRole('heading', { name: extra[2], exact: true }).waitFor();
+      await sectionLink('Poliçe bilgileri').click();
+    }
     await select(page, other).click();
     await page.getByRole('button', { name: 'Poliçeye dön' }).click();
     await select(page, other).waitFor();

@@ -143,6 +143,7 @@ try {
     row.checks.push('forward-explicit-return');
     await page.getByRole('link', { name: 'Poliçeyi aç', exact: true }).click();
     await page.getByRole('heading', { name: task.policyNumber, exact: true }).waitFor();
+    await page.getByText('Diğer işlemler', { exact: true }).click();
     await page.getByRole('link', { name: 'Zeyiller (poliçe değişiklikleri)', exact: true }).click();
     await page.getByRole('link', { name: 'Seçili takibe dön', exact: true }).click();
     await button('İletişim kaydı ekle').waitFor();
