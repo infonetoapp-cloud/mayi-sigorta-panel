@@ -27,23 +27,28 @@ const query = z
   .refine((v) => v.tracking !== 'customer' || !!v.customerId);
 
 // A shared date is independent of all private task details, including reassignment and rescheduling.
-export async function listTracking(
+export type InboxPosition = { date: string; id: string; source: 'policy' | 'tracking' };
+export async function prepareTracking(
   db: D1Database,
   ctx: AuthenticatedUserContext,
   raw: unknown,
-): Promise<TrackingPage> {
+  inbox?: { today: string; skipLate: boolean; after?: InboxPosition },
+) {
   const q = query.parse(raw),
     m = member(ctx),
     gate = salesGate(ctx);
-  const windowDays =
-    (await db
-      .prepare('SELECT renewal_window_days FROM agency_settings WHERE agency_id=?')
-      .bind(m.agencyId)
-      .first<number>('renewal_window_days')) ?? 30;
-  const today = istanbulToday(new Date());
+  const windowDays = inbox
+    ? 15
+    : ((await db
+        .prepare('SELECT renewal_window_days FROM agency_settings WHERE agency_id=?')
+        .bind(m.agencyId)
+        .first<number>('renewal_window_days')) ?? 30);
+  const today = inbox?.today ?? istanbulToday(new Date());
   const filters = ['s.agency_id=?', 'c.archived_at IS NULL', gate.sql];
   const args: unknown[] = [m.agencyId, m.agencyId, m.agencyId, ...gate.args];
-  const date = "coalesce(s.cycle_date,'0001-01-01')";
+  const date = inbox
+    ? "coalesce(s.cycle_date,'9999-12-31')"
+    : "coalesce(s.cycle_date,'0001-01-01')";
   const manualDay =
     "s.date_basis='MANUAL' AND s.predecessor_case_id IS NULL AND s.legacy_id IS NULL";
   // The ordinary portfolio already renders linked renewal successors.
@@ -54,9 +59,23 @@ export async function listTracking(
   filters.push(
     `(s.original_id IS NULL OR (r.state='LOST' AND p.branch_id=s.branch_id AND ${renewalReadGate} AND NOT ${nextCycleCovered('p', 'r', 's.cycle_date')}))`,
   );
-  if (q.tracking === 'due') {
+  if (inbox?.skipLate && !q.q) {
+    filters.push('(s.cycle_date IS NULL OR s.cycle_date>=?)');
+    args.push(today);
+  }
+  if (inbox?.after) {
+    const { date: previous, id, source } = inbox.after;
+    if (source === 'policy') {
+      filters.push(date + '>=?');
+      args.push(previous);
+    } else {
+      filters.push(`(${date},s.id)>(?,?)`);
+      args.push(previous, id);
+    }
+  }
+  if (q.tracking === 'due' && !(inbox && q.q)) {
     filters.push(
-      `s.cycle_date IS NOT NULL AND s.cycle_date<=date(?, '+' || CASE WHEN ${manualDay} THEN 0 ELSE ? END || ' days')`,
+      `(${inbox ? 's.cycle_date IS NULL OR' : 's.cycle_date IS NOT NULL AND'} s.cycle_date<=date(?, '+' || CASE WHEN ${manualDay} THEN 0 ELSE ? END || ' days'))`,
     );
     args.push(today, windowDays);
   }
@@ -113,7 +132,7 @@ export async function listTracking(
   }
   // Historical losses can predate sales cases. Use a read-only anniversary until an
   // employee verifies it. Never resurrect an explicit decision not to follow up.
-  const rows = await db
+  const statement = db
     .prepare(
       `WITH candidates AS (
    SELECT s.id,s.agency_id,s.customer_id,s.branch_id,s.cycle_date,s.date_basis,s.data_classification,
@@ -128,10 +147,11 @@ export async function listTracking(
    FROM renewal_opportunities old JOIN policies src ON src.agency_id=old.agency_id AND src.id=old.expiring_policy_id
    JOIN insurance_branches branch ON branch.agency_id=src.agency_id AND branch.id=src.branch_id
    WHERE old.agency_id=? AND old.state='LOST'
+    AND NOT EXISTS(SELECT 1 FROM loss_reasons lr WHERE lr.agency_id=old.agency_id AND lr.id=old.loss_reason_id AND lr.code='VEHICLE_SOLD')
     AND NOT EXISTS(SELECT 1 FROM sales_cases d WHERE d.agency_id=old.agency_id AND d.renewal_id=old.id AND d.current_result_id IS NOT NULL)
     AND NOT EXISTS(SELECT 1 FROM sales_cases d WHERE d.agency_id=old.agency_id AND d.customer_id=src.customer_id AND d.tracking_key='renewal:'||old.id AND d.result<>'VOIDED')
  ) SELECT s.id,c.id customerId,c.display_name customerName,b.name branchName,
-   b.id branchId,pv.vehicle_id vehicleId,(${manualDay}) manualDay,
+   b.id branchId,coalesce(s.tracking_vehicle_id,pv.vehicle_id) vehicleId,coalesce((${manualDay}),0) manualDay,
    CASE WHEN s.legacy_id IS NOT NULL THEN CASE WHEN s.cycle_date IS NULL THEN 'REVIEW' ELSE 'LEGACY' END
      WHEN s.original_id IS NOT NULL OR s.tracking_key LIKE 'renewal:%' THEN 'RENEWAL'
      WHEN s.tracking_key IS NOT NULL THEN 'EXTERNAL' ELSE 'CASE' END origin,
@@ -149,8 +169,16 @@ export async function listTracking(
    LEFT JOIN insurers i ON i.agency_id=s.agency_id AND i.id=coalesce(s.tracking_insurer_id,p.insurer_id)
    WHERE ${filters.join(' AND ')} ORDER BY ${date},s.id LIMIT ?`,
     )
-    .bind(...args, q.limit + 1)
-    .all<TrackingItem>();
+    .bind(...args, q.limit + 1);
+  return { statement, q, windowDays, fingerprint };
+}
+export async function listTracking(
+  db: D1Database,
+  ctx: AuthenticatedUserContext,
+  raw: unknown,
+): Promise<TrackingPage> {
+  const { statement, q, windowDays, fingerprint } = await prepareTracking(db, ctx, raw);
+  const rows = await statement.all<TrackingItem>();
   const items = rows.results.slice(0, q.limit),
     last = items.at(-1);
   return {

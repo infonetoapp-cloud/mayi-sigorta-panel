@@ -11,7 +11,7 @@ const response = (data: unknown) =>
   new Response(JSON.stringify({ success: true, data }), {
     headers: { 'content-type': 'application/json' },
   });
-const initialReads = ['/api/renewals?limit=20', '/api/sales-cases?tracking=due'];
+const initialReads = ['/api/renewals?inbox=1&limit=20'];
 const reads = (requests: [string][]) =>
   requests
     .map(([path]) => path)
@@ -32,7 +32,7 @@ it('opens standalone NORMAL reauth without additional business requests or secre
     if (path === '/api/auth/csrf-token' || path === '/api/csrf-token')
       return response({ token: crypto.randomUUID() });
     if (path === '/api/auth/reauth') return response({ state: 'NORMAL' });
-    if (initialReads.includes(path)) return response({ items: [], nextCursor: null });
+    if (initialReads.includes(path)) return response({ items: [], tracking: [], nextCursor: null });
     throw new Error('Unexpected endpoint');
   });
   vi.stubGlobal('fetch', fetcher);

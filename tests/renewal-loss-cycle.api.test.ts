@@ -1106,3 +1106,48 @@ it.each(['permission', 'session'] as const)(
     expect(await counts()).toEqual(before);
   },
 );
+
+it('merges equal dates across sources with a single cursor and includes day 15, overdue and future searches', async () => {
+  const openA = await create(),
+    openB = await create(),
+    lost = await firstLoss('cycle-owner');
+  const day = vi.spyOn(profile, 'istanbulToday');
+  const read = async (query = '', who = 'cycle-owner') =>
+    data<{ items: { id: string }[]; tracking: { id: string }[]; nextCursor: string | null }>(
+      await f.request('/api/renewals?inbox=1' + query, 'GET', cookies[who]),
+    );
+  try {
+    day.mockReturnValue('2027-01-04');
+    expect((await read()).items.map((r) => r.id)).not.toContain(openA.renewalId);
+    expect((await read('&q=' + openA.policyId)).items).toMatchObject([{ id: openA.renewalId }]);
+    expect((await read('&q=' + lost.policyId)).tracking).toMatchObject([{ id: lost.next.caseId }]);
+    day.mockReturnValue('2027-01-05');
+    const inside = await read('&limit=50', 'cycle-staff');
+    expect(inside.items.map((r) => r.id)).toEqual(
+      expect.arrayContaining([openA.renewalId, openB.renewalId]),
+    );
+    expect(JSON.stringify(inside)).not.toMatch(/followupDueAt|taskId|assignee|notes|phone/);
+    for (const id of [openA.policyId, openB.policyId, lost.policyId]) {
+      await f.db
+        .prepare(
+          "UPDATE policies SET end_date='2028-02-29',policy_number=?,normalized_policy_number=? WHERE id=?",
+        )
+        .bind('INBOX' + id, 'INBOX' + id.replaceAll('-', '').toUpperCase(), id)
+        .run();
+    }
+    day.mockReturnValue('2028-03-04');
+    let cursor: string | null = null;
+    const ids: string[] = [];
+    do {
+      const page = await read(
+        '&limit=1&q=INBOX' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''),
+      );
+      ids.push(...[...page.items, ...page.tracking].map((x) => x.id));
+      cursor = page.nextCursor;
+    } while (cursor && ids.length < 6);
+    expect(ids).toEqual([...[openA.renewalId, openB.renewalId].sort(), lost.next.caseId]);
+    expect(cursor).toBeNull();
+  } finally {
+    day.mockRestore();
+  }
+});

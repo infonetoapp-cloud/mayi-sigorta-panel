@@ -377,6 +377,8 @@ Atama sırası aktif poliçe sorumlusu → aktif müşteri sorumlusu → Atanmam
 
 Mevcut yenilemenin takip kanıtı `tasks_customer_due_idx` ile aynı poliçenin müşterisine daraltılır. Bağı aynı acente ve yenileme kimliğiyle okur, tamamlanmış sistem takiplerini de kanıt sayar. Eşit yıl dağılımı ve 30 günlük pencereyle 15.000 poliçelik yerel D1 provasında ilk pencere 49.492, ertesi gün 19.841 satır okudu. Saatler simüle edilmiş, yerel çalışma sonrasında Cloudflare Cron etkinliği ayrı doğrulanır.
 
+19 Aralık 2026 — Yenilemeler açılışı ortak bir liste kullanır. İstanbul gününde sonuçlanmamış gecikmelerin tamamı ile bugün ve 15 gün sonrasına kadar olan vadeler birlikte sıralanır. Yalnız arama günü belirlenmiş ilk dış kayıt o gün görünür. Bilinmeyen tarihler açıkça işaretlenir. Arama tüm tarihlerdeki yetkili açık kayıtlara uzanır. Bu görünürlük kuralı poliçe için yenileme üretim ve işlem penceresini değiştirmez. Özel görev zamanı ortak vadenin yerine geçmez. Yetkili kaynaklar aynı okumada birleştirilir. Aynı güne düşen kayıtlarda kaynak türü ve kimlik sıralamayı belirler. Müşterinin farklı araçları ve diğer riskleri ayrı tutulur.
+
 ### 7.2 Tek durum makinesi
 
 `CONTACT_PENDING`, `CONTACTED`, `QUOTE_PREPARING`, `QUOTE_SENT`, `AWAITING_RESPONSE`, `WON`, `LOST`, `VOIDED` sabit kodlardır. Ayrı yazılabilir stage/result alanları yok. Etiketler Türkçe; owner etiket ve renk düzenleyebilir, state anlamı/terminal niteliği değişmez. V1 custom stage/transition editörü yok.
@@ -409,6 +411,8 @@ Sonraki dönem varsayılan olarak ortak acente fırsatlarını gösterir (`PORTF
 Arama takvimim (`NEXT`) kişisel görünümdür. Sunucu, atama ve görev okuma yetkisini sayfalama öncesinde uygular. Tarih aralığı İstanbul takvimindeki takip gününü süzer. Sonraki vade ayrı gösterilir. Görünümler arası geçişte arama metni korunur, anlamı değişen tarih ve sayfa filtreleri temizlenir. Kayıt paylaşımı görev atamasını değiştirmez.
 
 Her yeni dönemde takip ileri bir saate ve varsa sonraki vade gününden önceye planlanır. Bağlı dönemin vadesi ilerideyken erteleme ve düzeltmeyle yeniden açma da bu sınırı korur. Vadesi zaten geçmiş açık çalışmada ileri tarihli iletişim kurulabilir. Vade sonrasına denk gelen hızlı arama önerisi otomatik seçilmez. Aynı riskin kapsamı ilk poliçeyle doğrulanır. Kapsanan takip açık iş sayısına girmez. Tek başına müşteri veya branş ortaklığı yeterli sayılmaz.
+
+19 Aralık 2026 — Ana listeden sonuç işleminde teklif, arama raporu, gerekçe ve saat girişi istenmez. Yenilemede mevcut poliçe ve dönem doğrulanır. Yenilenmedi kararında önerilen yıllık tarih tahmin olarak gösterilir. Bilinen vade düzeltilebilir. Tarih yoksa gelecek dönem için tarih istenir. Kapanış düğmesi açık onaydır. Yeni kayıt ve kapanış birlikte doğrulanır. İletişim istemeyen müşteride yalnız ilgili kayıt için açık bir istisna seçilebilir. Neden belirtilmediğinde mevcut aktif OTHER seçeneği ve yenilemede “Neden belirtilmedi” açıklaması kullanılır. Bu değer analizde belirtilmeyenler arasında sayılır. Katalog veya yetki uygun değilse var olan yetkili işlem akışı ve denetimleri korunur. Satışa bağlı iptal, takip edilmeyecek bir varlık için eski yıldönümü üretmez.
 
 ### 7.3 Takip görevi tek otoritedir
 
@@ -1129,6 +1133,8 @@ Provider proof acceptance — 8 Ekim 2026; kullanıcı `b2fef53394d58d818de3088b
 12 Aralık 2026 — Bölüm 7.2'ye geçmiş dönemler dahil araç kontrolü görünümünün koşulları ve yalnız seçilen poliçenin yetkili düzeltmesi eklendi.
 
 17 Aralık 2026 — §16.1, §2, §5, §6 ve §7 için acente geri bildirimlerinin uygulama sırasını belirler. 28 Kasım kararının borç ve tahsilat kapsamı yeniden açıldı. Tüm ödemeler acenteye yapılır. Kısmi tahsilat şarttır. Türkiye şirketleri ortak branş listesine dahil edilir. Genel muhasebe kapsam dışıdır. Sahip ve çalışan için e-posta kodu son aşamadır. §16.1 madde 3, eski yenilenmeyenlerin ortak listede tahmini vade ile görünmesini ve belirsiz tarihlerin incelemeye ayrılmasını da kapsar. Bu karar geçmiş verileri değiştirmez ve tek başına yayına izin vermez.
+
+19 Aralık 2026 — Bölüm 7.1 ve 7.2'ye acente onayıyla tek liste, 15 günlük görünürlük, kişisel görevlerden ayrı ortak vade ve sade sonuç onayı eklendi. Önceki ekran tariflerinin açılış ve sonuç adımları bu kararla güncellendi. Yetki, işlem kanıtı ve aynı dönem için tek sonuç ilkeleri geçerlidir.
 
 ## 19. Ajan çalışma ve devir sözleşmesi
 

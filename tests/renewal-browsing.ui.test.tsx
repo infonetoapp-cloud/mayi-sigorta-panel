@@ -201,8 +201,7 @@ it('opens the agency portfolio by expiry and requests contact only when the read
     return response({ items: [], nextCursor: null });
   });
   vi.stubGlobal('fetch', fetcher);
-  mount();
-  fireEvent.click(await screen.findByRole('button', { name: 'Sonraki dönem' }));
+  mount('/renewals?view=PORTFOLIO');
   const open = await screen.findByRole('link', { name: 'Çalışmayı aç' });
   expect(open.getAttribute('href')).toBe('/sales-cases/latest');
   expect(screen.getByText('5 gün kaldı')).toBeTruthy();
@@ -230,15 +229,16 @@ it('waits for the renewal window while keeping independent policy entry availabl
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
-      if (url.startsWith('/api/renewals?')) return response({ items: [later], nextCursor: null });
+      if (url.startsWith('/api/renewals?'))
+        return response({ items: [later], tracking: [], nextCursor: null });
       if (url === '/api/renewals/r1') return response(later);
       return response(null, 404);
     }),
   );
   const list = mount();
-  fireEvent.click(await screen.findByRole('button', { name: 'İşlem' }));
-  expect(screen.getByText(/^Poliçeyi yenile ·/).getAttribute('aria-disabled')).toBe('true');
-  expect(screen.queryByRole('link', { name: 'Poliçeyi yenile' })).toBeNull();
+  await screen.findByText(/Yenileme .* tarihinde açılır/);
+  expect(screen.queryByRole('link', { name: 'Yenile' })).toBeNull();
+  expect(screen.getByRole('link', { name: 'Poliçeyi gör' })).toBeTruthy();
   list.unmount();
   mount('/renewals/r1?section=renew');
   const renew = await screen.findByRole('button', { name: 'Poliçeyi yenile' });
@@ -269,7 +269,7 @@ it('uses red only for overdue policies and distinguishes the upcoming date range
   vi.stubGlobal('fetch', async (url: string) =>
     response(url.startsWith('/api/renewals?') ? { items, nextCursor: null } : { items: [] }),
   );
-  mount();
+  mount('/renewals?view=OPEN');
   await screen.findByText('1 gün gecikti');
   for (const { label, tone } of dates) {
     const status = screen.getByText(label);
@@ -417,7 +417,7 @@ it('rechecks the filtered portfolio only once on resume and preserves unsubmitte
     ),
   );
   vi.stubGlobal('fetch', fetcher);
-  mount('/renewals?q=Örnek');
+  mount('/renewals?view=OPEN&q=Örnek');
   await screen.findByRole('link', { name: 'Görüşmeyi aç' });
   const search = screen.getByRole('searchbox', { name: 'Müşteri, telefon, plaka veya poliçe no' });
   fireEvent.change(search, { target: { value: '34 AAA 111' } });
@@ -455,7 +455,7 @@ it('returns from the profile and policy to the same renewal section, disclosure 
       return response(null, 403);
     }),
   );
-  mount('/renewals?q=Örnek');
+  mount('/renewals?view=OPEN&q=Örnek');
   fireEvent.click(await screen.findByRole('link', { name: 'Görüşmeyi aç' }));
   await screen.findByRole('heading', { name: item.customer.displayName });
   const details = screen.getByText('Poliçe ve müşteri bilgileri').closest('details')!;
@@ -619,7 +619,7 @@ it('applies filters only on submit and resets the old cursor', async () => {
 it.each([false, true])('shows a reversed range locally (opened from URL: %s)', async (direct) => {
   const fetcher = vi.fn(async (_url: string) => response({ items: [], nextCursor: null }));
   vi.stubGlobal('fetch', fetcher);
-  mount(direct ? '/renewals?from=2026-12-01&to=2026-11-01' : '/renewals');
+  mount(direct ? '/renewals?from=2026-12-01&to=2026-11-01' : '/renewals?view=OPEN');
   if (!direct) {
     await screen.findByText(/Bu sayfada 0 yenileme/);
     fireEvent.click(screen.getByText('Filtreler', { exact: true }));
@@ -722,4 +722,90 @@ it('opens operation context only on demand and does not fabricate task access fr
   await screen.findByText('Bu yenilemenin takip bilgisi alınamadı.');
   expect(screen.queryByRole('button', { name: 'Poliçelendir' })).toBeNull();
   expect(fetcher.mock.calls.filter(([url]) => url.endsWith('/operation-context'))).toHaveLength(1);
+});
+
+it('opens one ordered inbox with separate vehicle actions, direct loss and no private task or pricing step', async () => {
+  const today = istanbulDay();
+  const auto = (id: string, plate: string) => ({
+    ...item,
+    id,
+    policy: { ...item.policy, vehicleLabel: plate, endDate: today },
+  });
+  const tracking = {
+    id: 'outside',
+    customerId: 'c1',
+    customerName: 'Örnek Müşteri',
+    branchName: 'Konut',
+    branchId: 'home',
+    cycleDate: shiftDeadlineDay(today, -2),
+    dateBasis: 'MANUAL',
+    manualDay: 1,
+    trackingLabel: 'Ev 1',
+    plate: null,
+    insurerName: null,
+    policyNumber: null,
+    external: 1,
+    origin: 'EXTERNAL',
+    vehicleId: null,
+  };
+  const request = vi.fn(async (url: string) =>
+    response(
+      url.includes('q=arda')
+        ? { items: [], tracking: [], nextCursor: null }
+        : {
+            items: [auto('a', '34 AAA 11'), auto('b', '06 BBB 22')],
+            tracking: [tracking],
+            nextCursor: null,
+          },
+    ),
+  );
+  vi.stubGlobal('fetch', request);
+  mount();
+  await screen.findByText('2 gün gecikti');
+  expect(request.mock.calls.map(([url]) => url)).toEqual(['/api/renewals?inbox=1&limit=20']);
+  const rows = screen.getAllByRole('row');
+  expect(rows).toHaveLength(4);
+  expect(rows[1]?.textContent).toContain('Hatırlatma');
+  expect(rows[2]?.textContent).toContain('34 AAA 11');
+  expect(rows[3]?.textContent).toContain('06 BBB 22');
+  expect(screen.getByRole('link', { name: 'Poliçe ekle' }).getAttribute('href')).toBe(
+    '/sales-cases/outside',
+  );
+  expect(
+    screen.getAllByRole('link', { name: 'Yenile' }).map((el) => el.getAttribute('href')),
+  ).toEqual(['/renewals/a?section=renew', '/renewals/b?section=renew']);
+  expect(screen.getAllByRole('link', { name: 'Yenilenmedi' }).at(-1)?.getAttribute('href')).toBe(
+    '/renewals/b?section=lost',
+  );
+  expect(
+    screen.queryByText(/Takibi aç|Görüşmeyi aç|Sonraki dönem|Teklif seç|Sıradaki takip/),
+  ).toBeNull();
+  const search = screen.getByRole('searchbox');
+  fireEvent.change(search, { target: { value: 'a' } });
+  expect(screen.getByText(/En az iki/)).toBeTruthy();
+  fireEvent.change(search, { target: { value: 'arda' } });
+  await screen.findByText(/eşleşen açık kayıt bulunamadı/);
+  expect(request.mock.calls.at(-1)?.[0]).toContain('q=arda');
+  fireEvent.click(screen.getByRole('button', { name: 'Listeye dön' }));
+  await screen.findByText('2 gün gecikti');
+});
+it('offers a retry instead of an empty inbox after failure and can skip older pages', async () => {
+  const old = { ...item, policy: { ...item.policy, endDate: shiftDeadlineDay(istanbulDay(), -8) } };
+  const read = vi
+    .fn(async (url: string) =>
+      response(
+        url.includes('inbox=today')
+          ? { items: [], tracking: [], nextCursor: null }
+          : { items: [old], tracking: [], nextCursor: 'later' },
+      ),
+    )
+    .mockResolvedValueOnce(response(null, 500));
+  vi.stubGlobal('fetch', read);
+  mount();
+  await screen.findByRole('alert');
+  expect(screen.queryByText(/açık kayıt yok/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Yeniden dene' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Bugüne geç' }));
+  await screen.findByText(/açık kayıt yok/);
+  expect(read.mock.calls.at(-1)?.[0]).toContain('inbox=today');
 });

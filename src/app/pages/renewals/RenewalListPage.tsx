@@ -1,3 +1,4 @@
+import { RenewalInbox } from './RenewalInbox';
 import { Link, useSearchParams } from 'react-router';
 import { useCan } from '../../access';
 import { RenewalReturnNotice } from '../policies/PolicyNextSteps';
@@ -37,6 +38,13 @@ import {
   shiftDeadlineDay,
 } from './renewal-deadline';
 export default function RenewalListPage({ owner = false }: { owner?: boolean }) {
+  const [params] = useSearchParams();
+  // Historic report and filtered links still need their original scope.
+  if (!['view', 'vade', 'from', 'to', 'policyId', 'cursor'].some((key) => params.has(key)))
+    return <RenewalInbox owner={owner} />;
+  return <FilteredRenewals owner={owner} />;
+}
+function FilteredRenewals({ owner }: { owner: boolean }) {
   const canRenew = useCan('renewal.close_won');
   const [params, setParams] = useSearchParams();
   const dateErrorId = useId();

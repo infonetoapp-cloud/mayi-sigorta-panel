@@ -442,24 +442,42 @@ try {
     await form.getByLabel(/Ayırt edici/).fill('Diğer ev');
     await btn('Takibi kaydet').click();
     await panel.getByText(/Diğer ev/).waitFor();
+    stage = 'renewal-inbox';
     await page.goto(origin + '/renewals');
-    await panel.getByText(/Yazlık ev/).waitFor();
-    assert.equal(await panel.getByText(/Diğer ev/).count(), 0);
+    const inbox = page.getByRole('table', { name: 'Yenileme kayıtları' });
+    const summer = inbox.getByRole('row').filter({ hasText: 'Yazlık ev' });
+    await summer.waitFor();
+    assert.equal(await inbox.getByText(/Diğer ev/).count(), 0);
+    assert.equal(await page.getByText('Takibi aç', { exact: true }).count(), 0);
+    assert((await inbox.getByRole('link', { name: 'Yenile', exact: true }).count()) > 0);
     assert(await noOverflow());
     await page.screenshot({ path: 'dist/tracking-list.png' });
     await page.setViewportSize({ width: 1366, height: 850 });
+    await inbox.evaluate(async (table) => {
+      await Promise.all(
+        table.ownerDocument
+          .getAnimations()
+          .filter((a) => a.playState === 'running' && a.effect?.getTiming().iterations !== Infinity)
+          .map((a) => a.finished.catch(() => {})),
+      );
+    });
+    assert(await noOverflow());
+    await page.screenshot({ path: 'dist/inbox-desktop.png', animations: 'disabled' });
+    const lookup = page.getByRole('searchbox', { name: /Ad, telefon/ });
+    await lookup.fill('Vade');
+    await inbox.getByText(/Diğer ev/).waitFor();
+    assert.equal(await inbox.getByRole('row').filter({ hasText: 'Vade Denemesi' }).count(), 2);
+    await btn('Listeye dön').click();
+    await summer.waitFor();
     await page.goto(origin + '/renewals?view=PORTFOLIO');
     await panel.getByText(/Diğer ev/).waitFor();
     assert.equal(await panel.getByRole('link', { name: 'Takibi aç' }).count(), 2);
     assert.equal(await page.locator('.renewal-empty:visible').count(), 0);
     assert.equal(await page.locator('.renewal-table-wrapper:visible').count(), 0);
     await page.screenshot({ path: 'dist/tracking-portfolio.png' });
-    await panel.getByRole('link', { name: 'Takibi aç' }).first().click();
-    await page.getByRole('heading', { name: 'Vade takibi', exact: true }).waitFor();
-    assert(await noOverflow());
+    await page.goto(origin + '/renewals');
     stage = 'tracking-issue';
-    await btn('Poliçelendirme').click();
-    await btn('Yeni poliçe kaydet').click();
+    await summer.getByRole('link', { name: 'Poliçe ekle' }).click();
     const issue = page.locator('.issue-policy-form:visible');
     await issue.getByLabel(/^Poliçe numarası/).fill('VAD-TAK-100');
     assert.equal(await issue.getByLabel(/Kayıtlı teklif/).count(), 0);
@@ -477,15 +495,22 @@ try {
     await panel.getByText(/Diğer ev/).waitFor();
     assert.equal(await panel.getByText(/Yazlık ev/).count(), 0);
     stage = 'tracking-next-year';
-    await panel.getByRole('link', { name: 'Takibi aç' }).click();
-    await btn('Sonuçlandır').click();
-    await btn('Bu yıl bizden almadı').click();
+    await page.goto(origin + '/renewals');
+    await lookup.fill('Denemesi');
+    await inbox
+      .getByRole('row')
+      .filter({ hasText: 'Diğer ev' })
+      .getByRole('link', { name: 'Yenilenmedi' })
+      .click();
     const loss = page.locator('.sales-loss form:visible');
-    await loss.getByLabel(/Poliçelendirilmedi nedeni/).selectOption({ index: 1 });
-    assert(await loss.getByLabel('Gelecek yıl tekrar ara').isChecked());
-    await loss.getByLabel('Özeti kontrol ettim, kaydet').check();
-    await loss.getByRole('button', { name: 'Sonucu ve takibi kaydet' }).click();
-    await page.getByText('Sonuç kaydedildi.', { exact: true }).first().waitFor();
+    await loss.getByText(/Tahmini vade/).waitFor();
+    assert.equal(await loss.locator('select').count(), 0);
+    await loss.getByRole('button', { name: 'Yenilenmedi olarak kaydet' }).click();
+    await page
+      .getByText(/Yenilenmedi. Sonraki vade/)
+      .first()
+      .waitFor();
+    assert.equal(new globalThis.URL(page.url()).pathname, '/renewals');
     await page.goto(origin + '/renewals?view=PORTFOLIO');
     await panel.getByText(/Diğer ev/).waitFor();
     assert.equal(await panel.getByRole('link', { name: 'Takibi aç' }).count(), 1);
@@ -497,6 +522,29 @@ try {
       await panel.locator('time').getAttribute('datetime'),
       anniversary.toISOString().slice(0, 10),
     );
+    stage = 'quick-renewal-loss';
+    await page.setViewportSize({ width: 360, height: 840 });
+    await page.goto(origin + '/renewals');
+    const overdue = inbox.getByRole('row').filter({ hasText: 'TEST-QUICK' });
+    await overdue.getByRole('link', { name: 'Yenilenmedi' }).click();
+    const simple = page.getByRole('form', { name: 'LOST sonuçlandırma' });
+    await simple.getByText(/Tahmini vade/).waitFor();
+    assert.equal(await simple.locator('select').count(), 0);
+    await simple.getByRole('checkbox').check();
+    await simple.getByText(/gelecek yıl takip açılmayacak/).waitFor();
+    await simple.getByRole('checkbox').uncheck();
+    await simple.getByLabel(/Sonraki vade/).fill(date(90));
+    await simple.getByText(/itibarıyla/).waitFor();
+    assert(await noOverflow());
+    await page.screenshot({ path: 'dist/inbox-quick.png' });
+    await simple.getByRole('button', { name: 'Yenilenmedi olarak kaydet' }).click();
+    await page.getByText(/Yenilenmedi sonucu kaydedildi.*Sonraki dönem/).waitFor();
+    await page.goto(origin + '/renewals');
+    await inbox.waitFor();
+    assert.equal(await overdue.count(), 0);
+    await lookup.fill('TEST-QUICK');
+    await overdue.locator('time[datetime="' + date(90) + '"]').waitFor();
+    assert.equal(await overdue.count(), 1);
     console.info(
       'TRACKING PASS registration, two risks, current vs future, direct policy and next year followup',
     );
@@ -595,9 +643,9 @@ try {
       stage = 'renew-' + entry.id;
       await page.setViewportSize({ width: entry.width, height: 900 });
       await page.goto(origin + '/renewals');
-      await page.getByRole('button', { name: '0–7 gün', exact: true }).click();
+      if (!fromList) await page.goto(origin + '/renewals?view=OPEN');
       const row = page.getByRole('row').filter({ hasText: entry.old });
-      if (entry.plate) await row.getByText(entry.plate, { exact: true }).waitFor();
+      if (entry.plate) await row.getByText(entry.plate).waitFor();
       if (entry.id === 'single') {
         for (const e of scenarios.slice(1))
           await page.getByRole('row').filter({ hasText: e.old }).waitFor();
@@ -611,18 +659,20 @@ try {
         const other = page.getByRole('row').filter({ hasText: scenarios[3].plate });
         await other.waitFor();
         const search = page.getByRole('searchbox', {
-          name: 'Müşteri, telefon, plaka veya poliçe no',
+          name: /telefon, plaka veya poliçe/,
         });
         await search.fill('34aaa111');
         await search.press('Enter');
         await other.waitFor({ state: 'hidden' });
         await row.getByText(entry.plate).waitFor();
       }
-      const menuButton = row.getByRole('button', { name: 'İşlem', exact: true });
+      const menuButton = fromList
+        ? row.getByRole('link', { name: 'Yenile', exact: true })
+        : row.getByRole('button', { name: 'İşlem', exact: true });
       await menuButton.scrollIntoViewIfNeeded();
       assert.equal(await row.getByRole('link', { name: 'Teklifler' }).count(), 0);
       await row
-        .getByRole('link', { name: fromList ? 'Poliçeyi yenile' : 'Görüşmeyi aç', exact: true })
+        .getByRole('link', { name: fromList ? 'Yenile' : 'Görüşmeyi aç', exact: true })
         .click();
       if (!fromList)
         await page.getByRole('button', { name: 'Poliçeyi yenile', exact: true }).click();
@@ -683,7 +733,7 @@ try {
       );
       assert.equal(await noOverflow(), true);
       page.off('request', recordWon);
-      assert.equal(new globalThis.URL(page.url()).searchParams.get('vade'), 'near');
+      assert.equal(new globalThis.URL(page.url()).pathname, '/renewals');
       const result = await demo.db
         .prepare(
           "SELECT r.state,r.expiring_policy_id AS source,p.branch_id,p.customer_id,p.assignee_membership_id,p.gross_premium_minor FROM renewal_opportunities r JOIN renewal_policy_links l ON l.renewal_id=r.id AND l.status='ACTIVE' JOIN policies p ON p.id=l.new_policy_id WHERE r.id=?",
@@ -744,16 +794,9 @@ try {
     assert.equal(listedEarly.status(), 200);
     assert.equal((await listedEarly.json()).data.items[0].renewalAvailableOn, date(1));
     const earlyRow = page.getByRole('row').filter({ hasText: scenarios[0].old });
-    const earlyTrigger = earlyRow.getByRole('button', { name: 'İşlem', exact: true });
-    await earlyTrigger.scrollIntoViewIfNeeded();
-    await earlyTrigger.click();
-    assert.equal(await earlyTrigger.getAttribute('aria-expanded'), 'true');
-    await page.locator('.renewal-row-unavailable').waitFor({ state: 'attached' });
-    assert.equal(
-      await earlyRow.getByRole('link', { name: 'Poliçeyi yenile', exact: true }).count(),
-      0,
-    );
-    await earlyRow.getByRole('link', { name: 'Görüşmeyi aç', exact: true }).click();
+    await earlyRow.getByText(/tarihinde açılır/).waitFor();
+    assert.equal(await earlyRow.getByRole('link', { name: 'Yenile', exact: true }).count(), 0);
+    await earlyRow.getByRole('link', { name: 'Poliçeyi gör' }).click();
     assert.equal(
       await page.getByRole('button', { name: 'Poliçeyi yenile', exact: true }).isDisabled(),
       true,
@@ -877,7 +920,7 @@ try {
     console.info('RENEWAL_OPERATIONS PASS 21 open renewals across both customer offer pages');
   } else {
     stage = 'floating-menu';
-    await page.goto(origin + '/renewals');
+    await page.goto(origin + '/renewals?view=OPEN');
     const firstRow = page.getByRole('row').filter({ hasText: 'Deniz Yılmaz' });
     const trigger = firstRow.getByRole('button', { name: 'İşlem', exact: true });
     for (const width of [1440, 390, 320]) {
@@ -912,7 +955,7 @@ try {
 
     if (!process.argv.includes('--finish')) {
       stage = 'direct-renewal-without-offers';
-      await page.goto(origin + '/renewals');
+      await page.goto(origin + '/renewals?view=OPEN');
       await firstRow.getByRole('link', { name: 'Görüşmeyi aç' }).click();
       assert.equal(await page.getByRole('form', { name: 'Teklif tutarları' }).count(), 0);
       await page.getByRole('button', { name: 'Teklif geçmişi' }).click();
@@ -928,7 +971,7 @@ try {
 
     stage = 'quick-company-note';
     await page.setViewportSize({ width: 320, height: 900 });
-    await page.goto(origin + '/renewals');
+    await page.goto(origin + '/renewals?view=OPEN');
     await page.getByRole('button', { name: 'Vadesi geçen', exact: true }).click();
     await action('Sentetik Kurum', 'Not ekle');
     const note = page.getByRole('form', { name: 'Yeni not', exact: true });

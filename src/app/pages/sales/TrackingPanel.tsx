@@ -103,7 +103,7 @@ function TrackingList({
           customer={
             legacy ? { id: legacy.customerId, displayName: legacy.customerName } : customer!
           }
-          windowDays={list.data?.renewalWindowDays ?? 30}
+          windowDays={15}
           close={close}
           saved={(day) => {
             close();
@@ -242,7 +242,7 @@ function TrackingList({
   );
 }
 
-function TrackingForm({
+export function TrackingForm({
   customer,
   windowDays,
   saved,

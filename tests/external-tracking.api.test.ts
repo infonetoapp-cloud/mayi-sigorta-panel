@@ -28,6 +28,8 @@ beforeAll(async () => {
   await f.seed('track-foreign', 'OWNER', false, 'other');
   for (const [code, scope] of [
     ['customer.read', 'AGENCY'],
+    ['policy.read', 'AGENCY'],
+    ['renewal.read', 'AGENCY'],
     ['quote.read', 'AGENCY'],
     ['quote.manage', 'AGENCY'],
     ['task.create', 'UNSCOPED'],
@@ -182,15 +184,62 @@ it('accepts only one simultaneous tracking request and respects the exact call d
   expect(replies.map((r) => r.status).sort()).toEqual([201, 409]);
   const day = vi.spyOn(profile, 'istanbulToday');
   try {
+    const inbox = async (cookie = staff, params = '') =>
+      (
+        await data<{ tracking: TrackingPage['items'] }>(
+          await f.request('/api/renewals?inbox=1' + params, 'GET', cookie),
+        )
+      ).tracking;
     day.mockReturnValue('2032-11-11');
+    expect((await inbox()).some((r) => r.trackingLabel === 'Daire')).toBe(false);
+    expect(await inbox(staff, '&q=Daire')).toMatchObject([
+      { trackingLabel: 'Daire', manualDay: 1 },
+    ]);
+    expect(await inbox(foreign, '&q=Daire')).toEqual([]);
     expect((await list('due&q=Daire')).items).toEqual([]);
     for (const current of ['2032-11-12', '2032-12-13']) {
       day.mockReturnValue(current);
+      expect((await inbox()).filter((r) => r.trackingLabel === 'Daire')).toMatchObject([
+        { trackingLabel: 'Daire', manualDay: 1 },
+      ]);
       expect((await list('due&q=Daire', staff)).items).toMatchObject([
         { trackingLabel: 'Daire', manualDay: 1 },
       ]);
     }
   } finally {
     day.mockRestore();
+  }
+});
+
+it('keeps a case with no shared date visible and never substitutes another worker’s private reminder', async () => {
+  const hidden = '2098-01-04T06:00:00.000Z';
+  const created = await data<SalesCommandResult>(
+    await post(path(), {
+      context: 'NEW_BUSINESS',
+      branchId: 'b',
+      cycleDate: null,
+      dateBasis: 'MANUAL',
+      followup: { dueAt: hidden },
+      confirmSimilar: true,
+    }),
+    201,
+  );
+  const read = async (params: string) =>
+    data<{ tracking: TrackingPage['items']; nextCursor: string | null }>(
+      await f.request('/api/renewals?inbox=1&customerId=' + customerId + params, 'GET', staff),
+    );
+  const all = await read('');
+  expect(all.tracking.filter((entry) => entry.id === created.caseId)).toMatchObject([
+    { cycleDate: null, origin: 'CASE' },
+  ]);
+  expect(JSON.stringify(all)).not.toContain(hidden);
+  const first = await read('&limit=1');
+  if (first.nextCursor) {
+    const changed = await f.request(
+      '/api/renewals?inbox=1&limit=1&q=Deneme&cursor=' + encodeURIComponent(first.nextCursor),
+      'GET',
+      staff,
+    );
+    expect(changed.status).toBe(400);
   }
 });

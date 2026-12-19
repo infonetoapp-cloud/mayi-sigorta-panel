@@ -54,7 +54,8 @@ const fetcher = vi.fn(async (path: string) => {
     });
   if (path.endsWith('csrf-token')) return reply({ token: 'synthetic-csrf' });
   if (path.startsWith('/api/tasks/today')) return reply(workPage);
-  if (path.startsWith('/api/renewals?')) return reply({ items: [], nextCursor: null });
+  if (path.startsWith('/api/renewals?'))
+    return reply({ items: [], tracking: [], nextCursor: null });
   if (path.startsWith('/api/customers'))
     return reply({ items: [], hasMore: false, nextCursor: null });
   if (path.startsWith('/api/personnel')) return reply({ personnel: [], nextCursor: null });
@@ -85,7 +86,7 @@ it('opens Renewals and loads the queue only when requested', async () => {
   expect(screen.queryByRole('link', { name: 'Genel Bakış' })).toBeNull();
   expect(fetcher.mock.calls.map((call) => call[0])).toEqual([
     '/api/auth/session',
-    '/api/renewals?limit=20',
+    '/api/renewals?inbox=1&limit=20',
   ]);
   expect(screen.queryByRole('menuitem', { name: 'Çıkış Yap' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Hesap menüsü' }));

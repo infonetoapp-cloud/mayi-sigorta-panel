@@ -113,7 +113,8 @@ function analysisSelection(
       p.customer_id,p.id AS policy_id,c.assignee_membership_id AS customer_assignee,
       r.closed_at,p.branch_id,b.name AS branch,p.insurer_id,i.name AS insurer,
       p.currency AS old_currency,p.gross_premium_minor AS old_minor,
-      COALESCE(lr.id,'unspecified') AS reason_id,COALESCE(lr.name,'Neden belirtilmedi') AS reason,
+      CASE WHEN lr.code='OTHER' AND r.loss_reason_notes='Neden belirtilmedi' THEN 'unspecified' ELSE COALESCE(lr.id,'unspecified') END AS reason_id,
+      CASE WHEN lr.code='OTHER' AND r.loss_reason_notes='Neden belirtilmedi' THEN 'Neden belirtilmedi' ELSE COALESCE(lr.name,'Neden belirtilmedi') END AS reason,
       CASE WHEN lr.code='OTHER' AND r.state='LOST' THEN r.loss_reason_notes END AS loss_note,
       CASE WHEN p.end_date < ? THEN 1 ELSE 0 END AS overdue,
       CASE WHEN r.state='WON' AND NOT EXISTS (

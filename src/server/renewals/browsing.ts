@@ -1,3 +1,6 @@
+import { prepareTracking, type InboxPosition } from '../sales/tracking';
+import type { TrackingItem } from '../../shared/sales';
+import { istanbulToday } from '../../shared/customer-profile';
 import { z } from 'zod';
 import { issuedPolicyReference } from '../policies/issued-reference';
 import type { AuthenticatedUserContext } from '../auth/identity';
@@ -17,6 +20,7 @@ import { nextCycleCovered, originalRenewalId } from '../sales/next-cycle-coverag
 const key = z.string().regex(/^[A-Za-z0-9_.:-]{1,128}$/);
 export const renewalBrowseQuery = z
   .object({
+    inbox: z.enum(['1', 'today']).optional(),
     view: z.enum(['OPEN', 'CLOSED', 'LOST', 'NEXT', 'PORTFOLIO', 'ALL']).default('OPEN'),
     q: z.string().trim().max(80).default(''),
     customerId: key.optional(),
@@ -27,6 +31,7 @@ export const renewalBrowseQuery = z
     limit: z.coerce.number().int().min(1).max(50).default(20),
   })
   .strict()
+  .refine((v) => !v.inbox || (v.view === 'OPEN' && !v.from && !v.to && !v.policyId))
   .refine((value) => !value.from || !value.to || value.from <= value.to);
 type Query = z.infer<typeof renewalBrowseQuery>;
 const open = "r.state NOT IN ('WON','LOST','VOIDED')";
@@ -194,6 +199,15 @@ export async function browseRenewals(
 ): Promise<RenewalBrowsePage> {
   const scope = await renewalReadSelection(context, db),
     { where, values } = scope;
+  const today = query.inbox ? istanbulToday(new Date()) : undefined;
+  if (today && !query.q) {
+    if (query.inbox === 'today') {
+      where.push('p.end_date>=?');
+      values.push(today);
+    }
+    where.push("p.end_date<=date(?,'+15 days')");
+    values.push(today);
+  }
   if (query.view === 'OPEN')
     where.push(open, 'c.archived_at IS NULL', 'p.archived_at IS NULL', "p.status='ACTIVE'");
   if (query.view === 'CLOSED') where.push("r.state IN ('WON','LOST','VOIDED')");
@@ -302,14 +316,17 @@ export async function browseRenewals(
     scopes: scope.scopes,
     health: scope.health,
     filters,
+    ...(today ? { today } : {}),
   });
+  let after: InboxPosition | undefined;
   if (query.cursor) {
-    let cursor: { date: string; id: string; binding: string };
+    let cursor: { date: string; id: string; binding: string; source?: InboxPosition['source'] };
     try {
       cursor = z
         .object({
           date: nextCycle ? z.iso.datetime() : z.string().refine(isCanonicalDateOnly),
           id: key,
+          source: z.enum(['policy', 'tracking']).optional(),
           binding: z.string().length(64),
         })
         .strict()
@@ -317,23 +334,70 @@ export async function browseRenewals(
     } catch {
       throw new RenewalCommandError('INVALID_CURSOR', 400);
     }
-    if (cursor.binding !== binding) throw new RenewalCommandError('INVALID_CURSOR', 400);
-    where.push(`(${sortColumn}>? OR (${sortColumn}=? AND r.id>?))`);
-    values.push(cursor.date, cursor.date, cursor.id);
+    if (cursor.binding !== binding || !!today !== !!cursor.source)
+      throw new RenewalCommandError('INVALID_CURSOR', 400);
+    if (cursor.source) after = { date: cursor.date, id: cursor.id, source: cursor.source };
+    if (cursor.source === 'tracking') {
+      where.push('p.end_date>?');
+      values.push(cursor.date);
+    } else {
+      where.push(`(${sortColumn}>? OR (${sortColumn}=? AND r.id>?))`);
+      values.push(cursor.date, cursor.date, cursor.id);
+    }
   }
   const selection = [
-    portfolio ? recordColumns : columns,
+    portfolio || today ? recordColumns : columns,
     ...(nextCycle || portfolio
       ? ['n.id AS next_case_id,n.cycle_date AS next_cycle_date,n.date_basis AS next_date_basis']
       : []),
     ...(nextCycle ? ['t.due_at AS next_due_at'] : []),
   ].join(',');
-  const rows = await db
+  const statement = db
     .prepare(
       `SELECT ${selection} ${renewalReadFrom}${cycleFrom}${privateFrom} WHERE ${where.join(' AND ')} ORDER BY ${sortColumn},r.id LIMIT ?`,
     )
-    .bind(...values, query.limit + 1)
-    .all<Row>();
+    .bind(...values, query.limit + 1);
+  if (today) {
+    const external = await prepareTracking(
+      db,
+      context,
+      {
+        tracking: 'due',
+        q: query.q,
+        limit: query.limit,
+        ...(query.customerId ? { customerId: query.customerId } : {}),
+      },
+      { today, skipLate: query.inbox === 'today', ...(after ? { after } : {}) },
+    );
+    // One snapshot. Each input is already ordered by date then id. A stable
+    // date merge puts policies before tracking rows on ties, as in both predicates.
+    const [policies, tracking] = await db.batch([statement, external.statement]);
+    if (!policies?.success || !tracking?.success)
+      throw new RenewalCommandError('QUERY_FAILED', 500);
+    const all = [
+      ...(policies.results as unknown as Row[]).map((row) => ({
+        date: row.end_date,
+        source: 'policy' as const,
+        row,
+      })),
+      ...(tracking.results as unknown as TrackingItem[]).map((row) => ({
+        date: row.cycleDate ?? '9999-12-31',
+        source: 'tracking' as const,
+        row,
+      })),
+    ].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    const page = all.slice(0, query.limit),
+      last = page.at(-1);
+    return {
+      items: page.flatMap((x) => (x.source === 'policy' ? [item(x.row)] : [])),
+      tracking: page.flatMap((x) => (x.source === 'tracking' ? [x.row] : [])),
+      nextCursor:
+        all.length > query.limit && last
+          ? btoa(JSON.stringify({ date: last.date, source: last.source, id: last.row.id, binding }))
+          : null,
+    };
+  }
+  const rows = await statement.all<Row>();
   if (!rows.success) throw new RenewalCommandError('QUERY_FAILED', 500);
   const current = rows.results.slice(0, query.limit),
     last = current.at(-1);

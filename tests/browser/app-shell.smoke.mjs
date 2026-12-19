@@ -106,7 +106,7 @@ async function checkDelivery(page, index) {
     stage = 'read-only-renewal';
     await page.goto(host + '/renewals');
     const row = page.getByRole('row').filter({ hasText: 'Deniz Yılmaz' }).first();
-    const talk = row.getByRole('link', { name: 'Görüşmeyi aç' });
+    const talk = row.getByRole('link', { name: 'Poliçeyi gör' });
     await talk.waitFor();
     assert.equal(await row.getByRole('button', { name: 'İşlem', exact: true }).count(), 0);
     assert.equal(await row.getByRole('link', { name: 'Teklifler', exact: true }).count(), 0);
@@ -270,7 +270,7 @@ async function verifyLargePortfolio(page, index) {
   await rows.nth(19).waitFor();
   const readyMs = await page.evaluate(() => Math.round(globalThis.performance.now()));
   assert.equal(await rows.count(), 20);
-  const input = page.getByRole('searchbox', { name: 'Müşteri, telefon, plaka veya poliçe no' });
+  const input = page.getByRole('searchbox', { name: 'Ad, telefon, plaka veya poliçe numarası' });
   await input.fill('OLC-14987');
   const then = Date.now();
   await input.press('Enter');
@@ -295,6 +295,8 @@ async function verifyLargePortfolio(page, index) {
 }
 
 async function checkPortfolio(page, index) {
+  // Historic report and personal calendar links preserve their original filters.
+  await page.goto('https://localhost:8443/renewals?view=OPEN');
   if (index === 2) {
     stage = 'open-renewals';
     const firstConversation = page.getByRole('link', { name: 'Görüşmeyi aç', exact: true }).first();
@@ -431,7 +433,7 @@ async function checkNextCycle(page) {
   const year = new Date().getUTCFullYear() + 2;
   await seedOpportunity(page, 0, year + '-03-20', year + '-03-01T06:00:00.000Z');
   const open = page.getByRole('link', { name: 'Takibi aç', exact: true });
-  await page.getByRole('button', { name: 'Sonraki dönem', exact: true }).click();
+  await page.goto('https://localhost:8443/renewals?view=PORTFOLIO');
   await page.getByRole('link', { name: 'Çalışmayı aç', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Arama takvimim', exact: true }).click();
   await open.waitFor();
@@ -439,8 +441,8 @@ async function checkNextCycle(page) {
   await open.click();
   stage = 'next-cycle-detail';
   await page.getByRole('button', { name: 'Takip zamanını değiştir', exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Diğer işlemler', exact: true }).click();
-  await page.getByRole('button', { name: 'Poliçelendirilmedi', exact: true }).click();
+  await page.getByRole('button', { name: 'Sonuçlandır', exact: true }).click();
+  await page.getByRole('button', { name: 'Bu yıl bizden almadı', exact: true }).click();
   const due = page.getByLabel('Tekrar aranacak zaman · İstanbul (zorunlu)');
   stage = 'next-cycle-form';
   await due.waitFor();

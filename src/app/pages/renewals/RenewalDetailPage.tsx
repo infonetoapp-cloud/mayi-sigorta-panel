@@ -286,6 +286,7 @@ function Detail({ id }: { id: string }) {
               .filter(Boolean)
               .join(' · ')}
             action={
+              !(route.state?.inbox === true && isOutcome) &&
               !item.parentArchived && (
                 <div className="renewal-quick-actions">
                   {item.isOpen && allowed.renew && (
@@ -518,7 +519,12 @@ function Detail({ id }: { id: string }) {
             </div>
           ) : (
             <>
-              <div className="renewal-section-switch" role="group" aria-label="Yenileme bölümü">
+              <div
+                hidden={route.state?.inbox === true && isOutcome}
+                className="renewal-section-switch"
+                role="group"
+                aria-label="Yenileme bölümü"
+              >
                 <Button
                   variant="ghost"
                   aria-pressed={communication}
@@ -695,6 +701,12 @@ function Detail({ id }: { id: string }) {
                       directAction={
                         section === 'renew' ? 'renew' : section === 'lost' ? 'lost' : undefined
                       }
+                      recoverFollowup={
+                        route.state?.inbox === true && isOutcome && allowed.followup
+                          ? () => setSection('followup')
+                          : undefined
+                      }
+                      quickLoss={route.state?.inbox === true && section === 'lost'}
                       lossCycleFrom={item.policy.endDate}
                       onDismissRenewal={() => {
                         if (issueRequest) {
