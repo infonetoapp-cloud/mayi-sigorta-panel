@@ -1,3 +1,4 @@
+import { sharedDate } from './shared-date';
 import { z } from 'zod';
 import { istanbulToday, validBirthDate } from '../../shared/customer-profile';
 import { normalizePlate } from '../../shared/vehicles';
@@ -9,7 +10,7 @@ import {
   customerSearchTokens,
   CustomerSearchTermError,
 } from '../customers/search-terms';
-import { originalRenewalId, nextCycleCovered } from './next-cycle-coverage';
+import { trackingSource, nextCycleCovered } from './next-cycle-coverage';
 import { renewalReadGate } from './renewal-source';
 import { member, salesGate, SalesError } from './service';
 
@@ -36,7 +37,9 @@ export async function prepareTracking(
 ) {
   const q = query.parse(raw),
     m = member(ctx),
-    gate = salesGate(ctx);
+    gate = salesGate(ctx),
+    resolve = salesGate(ctx, true, 'update'),
+    correct = salesGate(ctx, true, 'shared-update');
   const windowDays = inbox
     ? 15
     : ((await db
@@ -45,7 +48,14 @@ export async function prepareTracking(
         .first<number>('renewal_window_days')) ?? 30);
   const today = inbox?.today ?? istanbulToday(new Date());
   const filters = ['s.agency_id=?', 'c.archived_at IS NULL', gate.sql];
-  const args: unknown[] = [m.agencyId, m.agencyId, m.agencyId, ...gate.args];
+  const args: unknown[] = [
+    m.agencyId,
+    m.agencyId,
+    ...resolve.args,
+    ...correct.args,
+    m.agencyId,
+    ...gate.args,
+  ];
   const date = inbox
     ? "coalesce(s.cycle_date,'9999-12-31')"
     : "coalesce(s.cycle_date,'0001-01-01')";
@@ -135,24 +145,27 @@ export async function prepareTracking(
   const statement = db
     .prepare(
       `WITH candidates AS (
-   SELECT s.id,s.agency_id,s.customer_id,s.branch_id,s.cycle_date,s.date_basis,s.data_classification,
+   SELECT s.id,s.agency_id,s.customer_id,s.branch_id,${sharedDate('s')} cycle_date,${sharedDate('s', true)} date_basis,s.data_classification,s.version,s.active_task_id,
      s.tracking_key,s.tracking_label,s.tracking_insurer_id,s.tracking_vehicle_id,s.predecessor_case_id,
-     NULL legacy_id,CASE WHEN s.tracking_key IS NULL AND s.predecessor_case_id IS NOT NULL THEN ${originalRenewalId('s')} END original_id
+     NULL legacy_id,${trackingSource} original_id
    FROM sales_cases s WHERE s.agency_id=? AND s.context_kind='NEW_BUSINESS' AND s.result='OPEN'
    UNION ALL
    SELECT old.id,old.agency_id,src.customer_id,src.branch_id,
      CASE WHEN src.status='ACTIVE' AND src.archived_at IS NULL THEN
        CASE WHEN strftime('%m-%d',src.end_date)='02-29' THEN date(src.end_date,'+1 year','-1 day') ELSE date(src.end_date,'+1 year') END END,
-     'MANUAL',branch.data_classification,NULL,NULL,NULL,NULL,NULL,old.id,old.id
+     'MANUAL',branch.data_classification,NULL,NULL,NULL,NULL,NULL,NULL,NULL,old.id,old.id
    FROM renewal_opportunities old JOIN policies src ON src.agency_id=old.agency_id AND src.id=old.expiring_policy_id
    JOIN insurance_branches branch ON branch.agency_id=src.agency_id AND branch.id=src.branch_id
    WHERE old.agency_id=? AND old.state='LOST'
     AND NOT EXISTS(SELECT 1 FROM loss_reasons lr WHERE lr.agency_id=old.agency_id AND lr.id=old.loss_reason_id AND lr.code='VEHICLE_SOLD')
     AND NOT EXISTS(SELECT 1 FROM sales_cases d WHERE d.agency_id=old.agency_id AND d.renewal_id=old.id AND d.current_result_id IS NOT NULL)
     AND NOT EXISTS(SELECT 1 FROM sales_cases d WHERE d.agency_id=old.agency_id AND d.customer_id=src.customer_id AND d.tracking_key='renewal:'||old.id AND d.result<>'VOIDED')
- ) SELECT s.id,c.id customerId,c.display_name customerName,b.name branchName,
+ ) SELECT s.id,s.version caseVersion,
+ EXISTS(SELECT 1 FROM tasks t WHERE t.agency_id=s.agency_id AND t.id=s.active_task_id AND t.status='OPEN' AND ${resolve.sql}) canResolve,
+ EXISTS(SELECT 1 FROM tasks t WHERE t.agency_id=s.agency_id AND t.id=s.active_task_id AND t.status='OPEN' AND ${correct.sql}) canCorrectDate,
+ c.id customerId,c.display_name customerName,b.name branchName,
    b.id branchId,coalesce(s.tracking_vehicle_id,pv.vehicle_id) vehicleId,coalesce((${manualDay}),0) manualDay,
-   CASE WHEN s.legacy_id IS NOT NULL THEN CASE WHEN s.cycle_date IS NULL THEN 'REVIEW' ELSE 'LEGACY' END
+   CASE WHEN s.legacy_id IS NOT NULL THEN CASE WHEN s.cycle_date IS NOT NULL OR (p.status='CANCELLED' AND p.archived_at IS NULL) THEN 'LEGACY' ELSE 'REVIEW' END
      WHEN s.original_id IS NOT NULL OR s.tracking_key LIKE 'renewal:%' THEN 'RENEWAL'
      WHEN s.tracking_key IS NOT NULL THEN 'EXTERNAL' ELSE 'CASE' END origin,
    s.cycle_date cycleDate,s.date_basis dateBasis,s.tracking_label trackingLabel,

@@ -1,3 +1,4 @@
+import { sharedDate } from './shared-date';
 import {
   salesWonCorrectionMutationSchema,
   salesWonCorrectionReceiptSchema,
@@ -105,7 +106,7 @@ export async function issueSalesWonCorrectionGrant(
   const command = salesWonCorrectionSchema.parse(input);
   const q = boundQuery(ctx, caseId, command);
   const target = await db
-    .prepare(`SELECT s.cycle_date cycleDate,s.predecessor_case_id predecessorCaseId ${q.sql}`)
+    .prepare(`SELECT ${sharedDate('s')} cycleDate,s.predecessor_case_id predecessorCaseId ${q.sql}`)
     .bind(...q.args)
     .first<{ cycleDate: string | null; predecessorCaseId: string | null }>();
   if (!target) throw new SalesError('CONFLICT');
@@ -315,7 +316,7 @@ export async function correctSalesWon(
   if (saved) return replay(saved);
   const target = await db
     .prepare(
-      `SELECT s.customer_id,s.cycle_date cycleDate,s.predecessor_case_id predecessorCaseId ${q.sql}`,
+      `SELECT s.customer_id,${sharedDate('s')} cycleDate,s.predecessor_case_id predecessorCaseId ${q.sql}`,
     )
     .bind(...q.args)
     .first<{ customer_id: string; cycleDate: string | null; predecessorCaseId: string | null }>();

@@ -1,3 +1,4 @@
+import { sharedDate } from './shared-date';
 import type { AuthenticatedUserContext as Context } from '../auth/identity';
 import { buildSafeAuditRecord } from '../mutations/audit';
 import { computePayloadHash } from '../mutations/canonical';
@@ -59,7 +60,7 @@ function readReceipt(db: D1Database, ctx: Context, key: string) {
 async function readEligibleReopen(db: D1Database, ctx: Context, caseId: string) {
   const r = await db
     .prepare(
-      `SELECT s.cycle_date cycleDate,s.predecessor_case_id predecessorCaseId,s.version caseVersion, v.id resultRevisionId,v.task_id taskId,
+      `SELECT ${sharedDate('s')} cycleDate,s.predecessor_case_id predecessorCaseId,s.version caseVersion, v.id resultRevisionId,v.task_id taskId,
     t.version taskVersion,v.receipt_id receiptId,s.customer_id customerId
     FROM sales_cases s JOIN sales_case_result_revisions v ON v.id=s.current_result_id AND v.agency_id=s.agency_id AND v.case_id=s.id
     JOIN tasks t ON t.agency_id=v.agency_id AND t.id=v.task_id

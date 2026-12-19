@@ -1,3 +1,4 @@
+import { sharedDate } from '../sales/shared-date';
 import type { AuthenticatedUserContext } from '../auth/identity';
 import { successorCovered } from '../sales/next-cycle-coverage';
 /** Same bounded due/id ordering as renewal rows. Actual GENERAL Tasks, no synthetic renewal. */
@@ -40,7 +41,7 @@ export function generalTaskSelect(
   ];
   if (!exactId && !customerId && m.type !== 'OWNER') where.push('t.assignee_membership_id=m.id');
   if (!exactId)
-    where.push(`NOT ${successorCovered("coalesce(s.cycle_date,date(t.due_at,'+3 hours'))")}`);
+    where.push(`NOT ${successorCovered(`coalesce(${sharedDate('s')},date(t.due_at,'+3 hours'))`)}`);
   if (queue === 'UNASSIGNED') where.push('t.assignee_membership_id IS NULL');
   if (queue === 'WORK' && m.type === 'OWNER') where.push('t.assignee_membership_id IS NOT NULL');
   const reassignment = `EXISTS(SELECT 1 FROM agency_memberships old JOIN users ou ON ou.id=old.user_id WHERE old.id=t.assignee_membership_id AND (old.status<>'ACTIVE' OR ou.status<>'ACTIVE'))`;

@@ -72,7 +72,14 @@ function analysisSelection(
   today: string,
   lostOnly = false,
 ) {
-  const where = [...scope.where];
+  const where = [
+    ...scope.where,
+    `NOT (r.state='LOST' AND EXISTS (
+ SELECT 1 FROM policy_lifecycle_targets target
+ JOIN policy_cancellations sale ON sale.agency_id=target.agency_id AND sale.id=target.cancellation_id
+ WHERE target.agency_id=r.agency_id AND target.renewal_id=r.id
+ AND sale.policy_id=p.id AND sale.reason_code='VEHICLE_SOLD'))`,
+  ];
   const values = [...scope.values];
   const byDueDate = query.period === 'due';
   if (byDueDate) {

@@ -383,7 +383,18 @@ export async function verifySalesLossRecovery(
         reject();
       if (c.nextCycle.mode === 'FOLLOW_UP') {
         const next = c.nextCycle,
-          f = r.followup;
+          f = r.followup,
+          previousDate =
+            history
+              .filter(
+                (event) =>
+                  event.agency_id === s!.agency_id &&
+                  event.case_id === s!.id &&
+                  event.event_code === 'SHARED_DATE' &&
+                  Number(event.case_version) < Number(rev.case_version),
+              )
+              .sort((a, b) => Number(b.case_version) - Number(a.case_version))[0]?.notes ??
+            s!.cycle_date;
         if (
           !f ||
           rev.followup_case_id !== f.caseId ||
@@ -398,7 +409,7 @@ export async function verifySalesLossRecovery(
               new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(
                 new Date(r.closedAt),
               ) ||
-              (s!.cycle_date && next.cycleDate <= String(s!.cycle_date))))
+              (previousDate && next.cycleDate <= String(previousDate))))
         )
           reject();
         const child = cases.find((x) => x.agency_id === s!.agency_id && x.id === f!.caseId),

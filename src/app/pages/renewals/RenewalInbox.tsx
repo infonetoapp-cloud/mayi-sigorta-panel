@@ -12,6 +12,7 @@ import { storedPolicyDate } from '../policies/policy-display';
 import { RenewalReturnNotice } from '../policies/PolicyNextSteps';
 import { FollowupQueueButton } from '../today-work/FollowupQueueButton';
 import { TrackingForm } from '../sales/TrackingPanel';
+import { SharedDateEditor } from './SharedDateEditor';
 import { RenewalContact } from './RenewalContact';
 import { RenewalDeadlineStatus } from './RenewalDeadlineStatus';
 import { renewalInboxSchema } from './renewal-browse-schemas';
@@ -26,6 +27,7 @@ export function RenewalInbox({ owner }: { owner: boolean }) {
     skipLate = params.has('today'),
     customerId = params.get('customerId');
   const [draft, setDraft] = useState(q);
+  const [editing, setEditing] = useState<TrackingItem>();
   const [legacy, setLegacy] = useState<TrackingItem>();
   const [notice, setNotice] = useState('');
   const today = istanbulDay();
@@ -62,7 +64,7 @@ export function RenewalInbox({ owner }: { owner: boolean }) {
   useEffect(() => {
     if (after && error?.status === 400 && !pending) navigate(q, undefined, skipLate, true);
   }, [after, error, pending]);
-  useRenewalResume(!loading && !legacy, () => {
+  useRenewalResume(!loading && !legacy && !editing, () => {
     if (after && today !== istanbulDay()) navigate(q, undefined, false, true);
     else revalidate();
   });
@@ -82,6 +84,13 @@ export function RenewalInbox({ owner }: { owner: boolean }) {
       policy: item,
       track: undefined,
     })),
+    ...(data?.previews ?? []).map((item) => ({
+      id: item.policy.id,
+      date: item.policy.endDate,
+      customer: item.customer,
+      policy: { ...item, preview: true as const },
+      track: undefined,
+    })),
     ...(data?.tracking ?? []).map((track) => ({
       id: track.id,
       date: track.cycleDate ?? '',
@@ -89,7 +98,15 @@ export function RenewalInbox({ owner }: { owner: boolean }) {
       track,
       policy: undefined,
     })),
-  ].sort((a, b) => (a.date || '9999-12-31').localeCompare(b.date || '9999-12-31'));
+  ].sort((a, b) => {
+    const order = (a.date || '9999-12-31').localeCompare(b.date || '9999-12-31');
+    if (order || !a.policy || !b.policy) return order;
+    return a.policy.policy.id < b.policy.policy.id
+      ? -1
+      : a.policy.policy.id > b.policy.policy.id
+        ? 1
+        : 0;
+  });
   const canJump =
     !q && !skipLate && !!data?.nextCursor && rows.every((row) => row.date && row.date < today);
   return (
@@ -116,7 +133,25 @@ export function RenewalInbox({ owner }: { owner: boolean }) {
       />
       <RenewalReturnNotice />
       {notice && <p role="status">{notice}</p>}
-      {legacy ? (
+      {editing ? (
+        <SharedDateEditor
+          entry={editing}
+          close={() => {
+            setEditing(undefined);
+            reload();
+          }}
+          saved={(first) => {
+            setEditing(undefined);
+            setNotice(
+              first > today
+                ? 'Tarih kaydedildi. ' + storedPolicyDate(first) + ' itibarıyla listede görünecek.'
+                : 'Tarih kaydedildi.',
+            );
+            if (after) navigate(q, undefined, false, true);
+            else reload();
+          }}
+        />
+      ) : legacy ? (
         <TrackingForm
           customer={{ id: legacy.customerId, displayName: legacy.customerName }}
           legacy={legacy}
@@ -127,7 +162,8 @@ export function RenewalInbox({ owner }: { owner: boolean }) {
             setNotice(
               'Vade kaydedildi. ' + storedPolicyDate(day) + ' itibarıyla listede görünecek.',
             );
-            reload();
+            if (after) navigate(q, undefined, false, true);
+            else reload();
           }}
         />
       ) : (
@@ -205,8 +241,9 @@ export function RenewalInbox({ owner }: { owner: boolean }) {
                 </thead>
                 <tbody role="rowgroup">
                   {rows.map(({ policy, track, id, date, customer }) => {
-                    const key = (policy ? 'policy:' : 'tracking:') + id;
-                    const path = '/renewals/' + encodeURIComponent(id);
+                    const preview = policy && 'preview' in policy;
+                    const key = policy ? 'policy:' + policy.policy.id : 'tracking:' + id;
+                    const path = (preview ? '/policies/' : '/renewals/') + encodeURIComponent(id);
                     const sales = '/sales-cases/' + encodeURIComponent(id);
                     const early = policy && isEarlyForRenewal(policy.renewalAvailableOn, today);
                     const manual = !!track?.manualDay;
@@ -290,12 +327,44 @@ export function RenewalInbox({ owner }: { owner: boolean }) {
                               />
                             </>
                           ) : (
-                            <span>Tarih eksik</span>
+                            <span>
+                              {track?.origin === 'LEGACY'
+                                ? 'İptal edildi · Tarih eksik'
+                                : 'Tarih eksik'}
+                            </span>
                           )}
+                          {track?.caseVersion &&
+                          track.canCorrectDate === 1 &&
+                          !legacyRecord &&
+                          allowed.editQuotes &&
+                          taskRead &&
+                          allowed.followup ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => {
+                                setNotice('');
+                                setEditing(track);
+                              }}
+                            >
+                              {date ? 'Tarihi düzelt' : 'Tarih ekle'}
+                            </Button>
+                          ) : null}
                         </td>
                         <td role="cell">
                           <div className="inbox-actions">
-                            {policy ? (
+                            {preview ? (
+                              <>
+                                <small>
+                                  {early
+                                    ? 'Yenileme ' +
+                                      storedPolicyDate(policy.renewalAvailableOn!) +
+                                      ' tarihinde açılır.'
+                                    : 'Yenileme henüz açılmadı.'}
+                                </small>
+                                {link('Poliçeyi gör', path)}
+                              </>
+                            ) : policy ? (
                               <>
                                 {early && (
                                   <small>
@@ -318,11 +387,21 @@ export function RenewalInbox({ owner }: { owner: boolean }) {
                               taskRead &&
                               taskCreate ? (
                                 <Button variant="outline" onClick={() => setLegacy(track)}>
-                                  Vadeyi doğrula
+                                  {date ? 'Vadeyi doğrula' : 'Tarih ekle'}
                                 </Button>
                               ) : (
                                 link('Kaydı incele', path)
                               )
+                            ) : track.canResolve === 0 ? (
+                              <>
+                                <small>
+                                  Sonuç için yetkili çalışan veya acente sahibi gerekir.
+                                </small>
+                                {link(
+                                  'Müşteriyi gör',
+                                  '/customers/' + encodeURIComponent(customer.id),
+                                )}
+                              </>
                             ) : (
                               <>
                                 {allowed.editQuotes &&
@@ -332,15 +411,8 @@ export function RenewalInbox({ owner }: { owner: boolean }) {
                                 {allowed.editQuotes &&
                                   taskRead &&
                                   link('Yenilenmedi', sales, false, 'operations')}
-                                {(!date || !allowed.editQuotes || !taskRead) &&
-                                  link(
-                                    !date && allowed.editQuotes && taskRead
-                                      ? 'Hatırlatma ayarla'
-                                      : 'Kaydı incele',
-                                    sales,
-                                    false,
-                                    'followup',
-                                  )}
+                                {(!allowed.editQuotes || !taskRead) &&
+                                  link('Kaydı incele', sales, false, 'followup')}
                               </>
                             )}
                           </div>

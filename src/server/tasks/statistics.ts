@@ -1,3 +1,4 @@
+import { sharedDate } from '../sales/shared-date';
 import { z } from 'zod';
 import { evaluateAuthorization } from '../auth/authorization';
 import type { AuthenticatedUserContext } from '../auth/identity';
@@ -174,7 +175,7 @@ export async function readTaskStatistics(
     WHERE ${filters.join(' AND ')}
       AND NOT ${workTaskCancelled('t')}
       AND (t.status='COMPLETED' OR (c.archived_at IS NULL
-        AND NOT ${successorCovered("coalesce(s.cycle_date,date(t.due_at,'+3 hours'))")}
+        AND NOT ${successorCovered(`coalesce(${sharedDate('s')},date(t.due_at,'+3 hours'))`)}
         AND (p.id IS NULL OR (p.status='ACTIVE' AND p.archived_at IS NULL))
         AND (r.id IS NULL OR (r.closed_at IS NULL AND r.state NOT IN ('WON','LOST','VOIDED') AND t.assignee_membership_id IS r.assignee_membership_id))))
   ), activity AS (

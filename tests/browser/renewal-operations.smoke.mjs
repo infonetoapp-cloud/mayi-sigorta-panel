@@ -447,6 +447,11 @@ try {
     const inbox = page.getByRole('table', { name: 'Yenileme kayıtları' });
     const summer = inbox.getByRole('row').filter({ hasText: 'Yazlık ev' });
     await summer.waitFor();
+    await summer.getByRole('button', { name: 'Tarihi düzelt' }).click();
+    await page.getByLabel('Poliçenin bitiş tarihi').fill(date(6));
+    assert(await noOverflow());
+    await btn('Tarihi kaydet').click();
+    await summer.locator('time[datetime="' + date(6) + '"]').waitFor();
     assert.equal(await inbox.getByText(/Diğer ev/).count(), 0);
     assert.equal(await page.getByText('Takibi aç', { exact: true }).count(), 0);
     assert((await inbox.getByRole('link', { name: 'Yenile', exact: true }).count()) > 0);
@@ -482,7 +487,7 @@ try {
     await issue.getByLabel(/^Poliçe numarası/).fill('VAD-TAK-100');
     assert.equal(await issue.getByLabel(/Kayıtlı teklif/).count(), 0);
     assert.equal(await issue.getByLabel(/^Branş/).inputValue(), 'renew-home');
-    assert.equal(await issue.getByLabel(/^Başlangıç tarihi/).inputValue(), date(4));
+    assert.equal(await issue.getByLabel(/^Başlangıç tarihi/).inputValue(), date(6));
     await issue.getByLabel(/^Brüt prim/).fill('2350');
     await issue.getByLabel(/^Ödeme yöntemi/).selectOption('demo-payment');
     await issue.getByRole('button', { name: 'Devam et', exact: true }).click();

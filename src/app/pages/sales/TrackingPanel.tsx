@@ -6,6 +6,7 @@ import { Button } from '../../components/ui/button';
 import { RecordEditorLayout } from '../../components/layout/RecordEditorLayout';
 import { useCustomerResource } from '../customers/customer-resource';
 import { CustomerNumberGuard } from '../customers/CustomerNumberGuard';
+import { SharedDateEditor } from '../renewals/SharedDateEditor';
 import { useRenewalResume } from '../renewals/use-renewal-resume';
 import { istanbulDay, shiftDeadlineDay } from '../renewals/renewal-deadline';
 import { storedPolicyDate } from '../policies/policy-display';
@@ -26,13 +27,15 @@ export function TrackingPanel(props: Props) {
   const read = useCan('quote.read'),
     manage = useCan('quote.manage'),
     task = useCan('task.read'),
-    create = useCan('task.create');
+    create = useCan('task.create'),
+    change = useCan('task.update');
   if (!read) return null;
   return (
     <TrackingList
       key={props.customer?.id ?? String(props.portfolio) + props.filters}
       {...props}
       canCreate={manage && task && create}
+      canEdit={manage && task && change}
     />
   );
 }
@@ -43,9 +46,11 @@ function TrackingList({
   filters,
   back,
   canCreate,
-}: Props & { canCreate: boolean }) {
+  canEdit,
+}: Props & { canCreate: boolean; canEdit: boolean }) {
   const [params, setParams] = useSearchParams();
   const [open, setOpen] = useState(!!customer && canCreate && params.get('tracking') === 'new');
+  const [editing, setEditing] = useState<TrackingItem>();
   const [legacy, setLegacy] = useState<TrackingItem>();
   const [success, setSuccess] = useState('');
   const [cursors, setCursors] = useState<string[]>([]);
@@ -55,7 +60,7 @@ function TrackingList({
   const after = cursors.at(-1);
   if (after) q.set('cursor', after);
   const list = useCustomerResource<TrackingPage>('/api/sales-cases?' + q.toString());
-  useRenewalResume(!open && !legacy && !list.loading, list.revalidate);
+  useRenewalResume(!editing && !open && !legacy && !list.loading, list.revalidate);
   const items = Array.isArray(list.data?.items)
     ? list.data.items.filter((r) => r.external === 1 || r.external === 0)
     : [];
@@ -69,6 +74,28 @@ function TrackingList({
       setParams(next, { replace: true });
     }
   }
+  if (editing)
+    return (
+      <SharedDateEditor
+        entry={editing}
+        close={() => {
+          setEditing(undefined);
+          list.reload();
+        }}
+        saved={(first) => {
+          setEditing(undefined);
+          setCursors([]);
+          setSuccess(
+            first > today
+              ? 'Tarih kaydedildi. ' +
+                  storedPolicyDate(first) +
+                  ' itibarıyla Yenilemeler’de görünecek.'
+              : 'Tarih kaydedildi.',
+          );
+          list.reload();
+        }}
+      />
+    );
   if (!customer && !items.length && !list.error && !after) return null;
   if (customer && !canCreate && !items.length && !list.error && !after) return null;
   return (
@@ -187,6 +214,18 @@ function TrackingList({
                     {r.origin === 'REVIEW' ? 'Vade bilinmiyor' : 'Tarih eksik · Kontrol edin'}
                   </small>
                 )}
+                {canEdit && r.canCorrectDate === 1 && r.caseVersion ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setSuccess('');
+                      setEditing(r);
+                    }}
+                  >
+                    {day ? 'Tarihi düzelt' : 'Tarih ekle'}
+                  </Button>
+                ) : null}
               </div>
               {r.origin === 'LEGACY' && canCreate ? (
                 <Button
@@ -196,7 +235,7 @@ function TrackingList({
                     setLegacy(r);
                   }}
                 >
-                  Vadeyi doğrula
+                  {day ? 'Vadeyi doğrula' : 'Tarih ekle'}
                 </Button>
               ) : r.origin === 'LEGACY' || r.origin === 'REVIEW' ? (
                 <Button variant="outline" asChild>
@@ -357,7 +396,7 @@ export function TrackingForm({
       />
       <RecordEditorLayout
         id={editor}
-        title={legacy ? 'Vadeyi doğrula' : 'Vade takibi ekle'}
+        title={legacy ? (legacy.cycleDate ? 'Vadeyi doğrula' : 'Tarih ekle') : 'Vade takibi ekle'}
         titleRef={heading}
         back="Vazgeç"
         onBack={close}
@@ -368,7 +407,9 @@ export function TrackingForm({
           {legacy ? (
             <p>
               {[legacy.branchName, legacy.policyNumber, legacy.plate].filter(Boolean).join(' · ')}.
-              Eski bitiş tarihine bir yıl eklendi. Güncel vadeyi kontrol edin.
+              {legacy.cycleDate
+                ? 'Eski bitiş tarihine bir yıl eklendi. Güncel vadeyi kontrol edin.'
+                : 'Eski poliçe iptal edildi. Yeni vadeyi biliyorsanız girin veya arama tarihi belirleyin. İptal kaydı değişmez.'}
             </p>
           ) : (
             <p>Prim veya poliçe numarası gerekmez.</p>

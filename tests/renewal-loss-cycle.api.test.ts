@@ -296,7 +296,7 @@ async function firstLoss(who = 'cycle-staff') {
 }
 type Followup = NonNullable<SalesLossResult['followup']>;
 function loseAgain(
-  task: Followup,
+  task: Omit<Followup, 'caseVersion'> & { caseVersion: number },
   year: number,
   dueAt = `${year}-01-29T06:00:00.000Z`,
   key = crypto.randomUUID(),
@@ -652,6 +652,30 @@ it('does not open a duplicate successor when the same vehicle already has next-p
   expect(response.status).toBe(409);
   expect(await response.json()).toMatchObject({ error: { code: 'NEXT_CYCLE_ALREADY_COVERED' } });
   expect(await counts()).toEqual(before);
+});
+it('corrects a shared successor date across both views, then carries forward only the new period', async () => {
+  const s = await firstLoss(),
+    q = '&q=' + s.policyId;
+  const corrected = await data<{ caseVersion: number; taskVersion: number }>(
+    await post('/api/sales-cases/' + s.next.caseId + '/followup', {
+      expectedCaseVersion: s.next.caseVersion,
+      sharedDate: '2028-03-12',
+      dateBasis: 'KNOWN_END_DATE',
+    }),
+  );
+  expect(corrected.taskVersion).toBe(s.next.taskVersion);
+  expect((await portfolio(q)).items).toMatchObject([
+    { opportunity: { caseId: s.next.caseId, cycleDate: '2028-03-12' } },
+  ]);
+  expect((await listNext(q)).items).toMatchObject([
+    { nextFollowup: { caseId: s.next.caseId, cycleDate: '2028-03-12', dueAt: s.next.dueAt } },
+  ]);
+  const result = await data<SalesLossResult>(
+    await loseAgain({ ...s.next, caseVersion: corrected.caseVersion }, 2029),
+  );
+  expect((await portfolio(q)).items).toMatchObject([
+    { opportunity: { caseId: result.followup!.caseId, cycleDate: '2029-02-28' } },
+  ]);
 });
 it('rejects stale case versions, cross-case identity and invalid next dates without partial closure', async () => {
   const s = await create(),
@@ -1145,9 +1169,155 @@ it('merges equal dates across sources with a single cursor and includes day 15, 
       ids.push(...[...page.items, ...page.tracking].map((x) => x.id));
       cursor = page.nextCursor;
     } while (cursor && ids.length < 6);
-    expect(ids).toEqual([...[openA.renewalId, openB.renewalId].sort(), lost.next.caseId]);
+    expect(ids).toEqual([
+      ...[openA, openB].sort((a, b) => (a.policyId < b.policyId ? -1 : 1)).map((s) => s.renewalId),
+      lost.next.caseId,
+    ]);
     expect(cursor).toBeNull();
   } finally {
     day.mockRestore();
   }
+});
+
+it('previews ungenerated policies from day 15 without creating work or duplicating a generated renewal', async () => {
+  const id = crypto.randomUUID();
+  await f.db
+    .prepare(
+      "INSERT INTO policies(id,agency_id,customer_id,insurer_id,product_id,branch_id,payment_method_id,assignee_membership_id,policy_number,normalized_policy_number,start_date,end_date,gross_premium_minor,currency) VALUES(?,'agency-auth-test','cycle-c','cycle-i','cycle-p','cycle-b','cycle-pay','membership-cycle-owner',?,?,'2031-01-20','2032-01-20',12345,'TRY')",
+    )
+    .bind(id, id, id.replaceAll('-', '').toUpperCase())
+    .run();
+  const window = async (days: number) =>
+    f.db
+      .prepare(
+        "INSERT INTO agency_settings(id,agency_id,default_insurer_id,renewal_window_days) VALUES('cycle-settings','agency-auth-test','cycle-i',?) ON CONFLICT(agency_id) DO UPDATE SET renewal_window_days=excluded.renewal_window_days",
+      )
+      .bind(days)
+      .run();
+  const read = async (query = '') =>
+    data<{
+      previews: { policy: { id: string }; renewalAvailableOn: string }[];
+      items: { id: string }[];
+    }>(
+      await f.request('/api/renewals?inbox=today&limit=50' + query, 'GET', cookies['cycle-owner']),
+    );
+  const day = vi.spyOn(profile, 'istanbulToday');
+  try {
+    await window(1);
+    day.mockReturnValue('2032-01-04');
+    expect((await read()).previews.map((x) => x.policy.id)).not.toContain(id);
+    expect((await read('&q=' + id)).previews).toMatchObject([
+      { policy: { id }, renewalAvailableOn: '2032-01-19' },
+    ]);
+    day.mockReturnValue('2032-01-05');
+    expect((await read()).previews.map((x) => x.policy.id)).toContain(id);
+    day.mockReturnValue('2032-01-21');
+    expect(
+      (
+        await data<{ previews: { policy: { id: string } }[] }>(
+          await f.request('/api/renewals?inbox=1&q=' + id, 'GET', cookies['cycle-owner']),
+        )
+      ).previews,
+    ).toMatchObject([{ policy: { id } }]);
+    await f.db
+      .prepare(
+        "INSERT INTO renewal_opportunities(id,agency_id,expiring_policy_id,assignee_membership_id) VALUES(?,'agency-auth-test',?,'membership-cycle-owner')",
+      )
+      .bind(id, id)
+      .run();
+    day.mockReturnValue('2032-01-19');
+    expect(await read('&q=' + id)).toMatchObject({ items: [{ id }], previews: [] });
+  } finally {
+    day.mockRestore();
+    await window(30);
+  }
+});
+
+it('a sale retires only the exact loss chain, including stale links, without removing history', async () => {
+  const s = await firstLoss('cycle-owner'),
+    other = await firstLoss('cycle-owner');
+  const cookie = cookies['cycle-owner'];
+  const inbox = async (id: string) =>
+    data<{ tracking: { id: string }[] }>(
+      await f.request('/api/renewals?inbox=1&q=' + id, 'GET', cookie),
+    );
+  expect((await inbox(s.policyId)).tracking).toMatchObject([{ id: s.next.caseId }]);
+  const path = '/api/policies/' + s.policyId;
+  const c = await data<{ policyVersion: number; targetSetFingerprint: string }>(
+    await f.request(path + '/cancellation-context', 'GET', cookie),
+  );
+  await data(
+    await post(path + '/cancel', {
+      expectedPolicyVersion: c.policyVersion,
+      targetSetFingerprint: c.targetSetFingerprint,
+      reasonCode: 'VEHICLE_SOLD',
+      reasonNotes: null,
+      cancellationDate: '2026-12-12',
+    }),
+  );
+  expect((await inbox(s.policyId)).tracking).toEqual([]);
+  expect((await portfolio('&q=' + s.policyId)).items).toEqual([]);
+  expect((await listNext('&q=' + s.policyId, 'cycle-owner')).items).toEqual([]);
+  expect((await inbox(other.policyId)).tracking).toMatchObject([{ id: other.next.caseId }]);
+  const stale = await post('/api/sales-cases/' + s.next.caseId + '/followup', {
+    expectedCaseVersion: 1,
+    sharedDate: '2030-02-28',
+    dateBasis: 'KNOWN_END_DATE',
+  });
+  expect([404, 409]).toContain(stale.status);
+  expect(
+    await f.db.prepare('SELECT version FROM sales_cases WHERE id=?').bind(s.next.caseId).first(),
+  ).toMatchObject({ version: 1 });
+});
+
+it('lets the owner enter a new date after non-sale cancellation without reviving a cancelled policy', async () => {
+  const s = await create('cycle-owner', true);
+  await f.db
+    .prepare(
+      "INSERT INTO loss_reasons(id,agency_id,code,name) VALUES('cycle-other-loss','agency-auth-test','OTHER','Diğer')",
+    )
+    .run();
+  const path = '/api/policies/' + s.policyId;
+  const c = await data<{
+    policyVersion: number;
+    targetSetFingerprint: string;
+    expectedRenewal: unknown;
+  }>(await f.request(path + '/cancellation-context', 'GET', cookies['cycle-owner']));
+  await data(
+    await post(path + '/cancel', {
+      expectedPolicyVersion: c.policyVersion,
+      targetSetFingerprint: c.targetSetFingerprint,
+      expectedRenewal: c.expectedRenewal,
+      lossReasonId: 'cycle-other-loss',
+      reasonCode: 'OTHER',
+      reasonNotes: 'İptal edildi',
+      cancellationDate: '2026-12-12',
+    }),
+  );
+  const read = async () =>
+    data<{ tracking: { id: string; cycleDate: string | null }[] }>(
+      await f.request('/api/renewals?inbox=1&q=' + s.policyId, 'GET', cookies['cycle-owner']),
+    );
+  expect((await read()).tracking).toMatchObject([
+    { id: s.renewalId, cycleDate: null, origin: 'LEGACY' },
+  ]);
+  const command = {
+    context: 'NEW_BUSINESS',
+    branchId: 'cycle-b',
+    cycleDate: '2028-01-25',
+    dateBasis: 'KNOWN_END_DATE',
+    tracking: { renewalId: s.renewalId },
+    followup: { dueAt: '2028-01-12T06:00:00.000Z' },
+  };
+  const created = await data<{ caseId: string }>(
+    await post('/api/customers/cycle-c/sales-cases', command),
+    201,
+  );
+  expect((await read()).tracking).toMatchObject([
+    { id: created.caseId, cycleDate: command.cycleDate },
+  ]);
+  expect((await post('/api/customers/cycle-c/sales-cases', command)).status).toBe(409);
+  expect(
+    await f.db.prepare('SELECT status FROM policies WHERE id=?').bind(s.policyId).first(),
+  ).toEqual({ status: 'CANCELLED' });
 });

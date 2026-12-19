@@ -202,6 +202,15 @@ it('closes its real renewal and primary Task atomically, leaving another policy 
   const result = (
     (await r.json()) as { data: { closedRenewalId: string; completedTaskId: string } }
   ).data;
+  const report = await f.request(
+    '/api/renewals/analysis?period=due&from=' + agencyToday + '&to=' + agencyDateAfter(15),
+    'GET',
+    owner,
+  );
+  expect(report.status, await report.clone().text()).toBe(200);
+  expect(await report.json()).toMatchObject({ data: { counts: { lost: 0 } } });
+  const sold = await f.request('/api/renewals?inbox=1&customerId=' + customerId, 'GET', owner);
+  expect(await sold.json()).toMatchObject({ data: { tracking: [] } });
   expect(
     await f.db
       .prepare('SELECT state,closed_by_membership_id FROM renewal_opportunities WHERE id=?')

@@ -32,6 +32,9 @@ export function trackingKey(value: z.infer<typeof salesCreateSchema>['tracking']
     : 'risk:' + (value.label ?? '').normalize('NFC').toLocaleLowerCase('tr-TR').replace(/\s+/g, '');
 }
 export interface TrackingItem {
+  caseVersion?: number | null;
+  canResolve?: number;
+  canCorrectDate?: number;
   id: string;
   customerId: string;
   customerName: string;
@@ -66,6 +69,12 @@ export const salesFollowupSchema = z.strictObject({
   ]),
   notes: z.string().trim().min(1).max(500).nullable(),
 });
+export const sharedDateSchema = z.strictObject({
+  expectedCaseVersion: version,
+  sharedDate: z.iso.date().refine(validBirthDate),
+  dateBasis: z.enum(['KNOWN_END_DATE', 'MANUAL']),
+});
+export const salesFollowupChangeSchema = z.union([salesFollowupSchema, sharedDateSchema]);
 export const salesAdoptSchema = z.strictObject({
   context: z.literal('RENEWAL'),
   renewalId: id,
@@ -84,7 +93,7 @@ export const salesResultSchema = z.strictObject({
 export type SalesCommandResult = z.infer<typeof salesResultSchema>;
 export const salesReceiptSchema = z.strictObject({
   result: salesResultSchema,
-  command: z.union([salesCreateSchema, salesFollowupSchema, salesAdoptSchema]),
+  command: z.union([salesCreateSchema, salesFollowupChangeSchema, salesAdoptSchema]),
   targetId: id,
 });
 export interface SalesCaseDto {

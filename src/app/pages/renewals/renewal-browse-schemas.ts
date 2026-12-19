@@ -55,6 +55,9 @@ export const renewalBrowsePageSchema = z.object({
     .array(
       z.object({
         id: text,
+        caseVersion: version.nullable().optional(),
+        canResolve: z.union([z.literal(0), z.literal(1)]).optional(),
+        canCorrectDate: z.union([z.literal(0), z.literal(1)]).optional(),
         customerId: text,
         customerName: text,
         branchName: text,
@@ -75,7 +78,11 @@ export const renewalBrowsePageSchema = z.object({
   nextCursor: text.nullable(),
 });
 
-export const renewalInboxSchema = renewalBrowsePageSchema.required({ tracking: true });
+export const renewalInboxSchema = renewalBrowsePageSchema.required({ tracking: true }).extend({
+  previews: z
+    .array(item.pick({ customer: true, policy: true, renewalAvailableOn: true }))
+    .default([]),
+});
 const detail = item.extend({
   issuedPolicyId: text.optional(),
   phone: nullableText,

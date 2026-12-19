@@ -64,6 +64,10 @@ export interface RenewalBrowseDetail extends RenewalBrowseItem {
   };
 }
 export interface RenewalBrowsePage {
+  readonly previews?: readonly Pick<
+    RenewalBrowseItem,
+    'customer' | 'policy' | 'renewalAvailableOn'
+  >[];
   readonly tracking?: readonly import('./sales').TrackingItem[];
   readonly items: readonly RenewalBrowseItem[];
   readonly nextCursor: string | null;

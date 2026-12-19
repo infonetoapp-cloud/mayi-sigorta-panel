@@ -1,3 +1,5 @@
+import { verifySalesRecovery } from '../scripts/recovery/sales-data-proof';
+import { verifySalesLossRecovery } from '../scripts/recovery/sales-loss-proof';
 // @vitest-environment node
 import { it, expect, afterAll, beforeAll, vi } from 'vitest';
 import * as profile from '../src/shared/customer-profile';
@@ -230,9 +232,41 @@ it('keeps a case with no shared date visible and never substitutes another worke
     );
   const all = await read('');
   expect(all.tracking.filter((entry) => entry.id === created.caseId)).toMatchObject([
-    { cycleDate: null, origin: 'CASE' },
+    { cycleDate: null, origin: 'CASE', canResolve: 0, canCorrectDate: 1 },
   ]);
   expect(JSON.stringify(all)).not.toContain(hidden);
+  const endpoint = 'sales-cases/' + created.caseId + '/followup';
+  const state = () => f.db.prepare('SELECT * FROM tasks WHERE id=?').bind(created.taskId).first();
+  const before = await state();
+  const key = crypto.randomUUID(),
+    command = { expectedCaseVersion: 1, sharedDate: '2030-01-03', dateBasis: 'KNOWN_END_DATE' };
+  const result = await data<SalesCommandResult>(await post(endpoint, command, key, staff));
+  expect(result.caseVersion).toBe(2);
+  expect(await data(await post(endpoint, command, key, staff))).toEqual(result);
+  expect((await post(endpoint, { ...command, sharedDate: '2032-01-01' })).status).toBe(409);
+  expect(
+    (await post(endpoint, { ...command, expectedCaseVersion: 2, sharedDate: '2030-02-30' })).status,
+  ).toBe(400);
+  expect(
+    (await read('&q=Deneme')).tracking.find((item) => item.id === created.caseId),
+  ).toMatchObject({ caseVersion: 2, cycleDate: command.sharedDate, dateBasis: 'KNOWN_END_DATE' });
+  const next = {
+    ...command,
+    expectedCaseVersion: 2,
+    sharedDate: '2032-06-16',
+    dateBasis: 'MANUAL',
+  };
+  const race = await Promise.all(
+    [staff, owner].map((cookie) => post(endpoint, next, crypto.randomUUID(), cookie)),
+  );
+  expect(race.map((x) => x.status).sort()).toEqual([200, 409]);
+  expect(await state()).toEqual(before);
+  expect(
+    await data(await f.request('/api/sales-cases/' + created.caseId, 'GET', owner)),
+  ).toMatchObject({ version: 3, cycleDate: next.sharedDate, dateBasis: 'MANUAL' });
+  const query = async (sql: string) => (await f.db.prepare(sql).all()).results;
+  await verifySalesRecovery(query);
+  await verifySalesLossRecovery(query);
   const first = await read('&limit=1');
   if (first.nextCursor) {
     const changed = await f.request(

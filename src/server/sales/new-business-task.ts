@@ -1,3 +1,4 @@
+import { soldSourceCase } from './next-cycle-coverage';
 import type { AuthenticatedUserContext as Context } from '../auth/identity';
 import { member, salesGate, SalesError } from './service';
 
@@ -52,7 +53,7 @@ export function newBusinessTaskQuery(
     ],
   };
 }
-export const openNewBusinessTask = `s.result='OPEN' AND s.current_result_id IS NULL AND s.active_task_id=t.id
+export const openNewBusinessTask = `NOT ${soldSourceCase} AND s.result='OPEN' AND s.current_result_id IS NULL AND s.active_task_id=t.id
   AND t.status='OPEN' AND c.archived_at IS NULL`;
 
 export async function readNewBusinessTask(
