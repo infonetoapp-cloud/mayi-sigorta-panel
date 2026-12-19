@@ -188,6 +188,31 @@ type Issued = {
   createdPolicy: boolean;
   policyVersion: number;
 };
+it('saves the tracked customer policy and its full payment exactly once on concurrent submission', async () => {
+  const { s, acceptance } = await accepted(),
+    body = issueBody(s, acceptance, 'finance'),
+    key = crypto.randomUUID();
+  Object.assign(body.result.policy, {
+    finance: {
+      dueDate: '',
+      initial: { amount: '12500.50', method: 'CASH', receivedDate: '2025-12-01' },
+    },
+  });
+  const replies = await Promise.all([post(issue(s), body, key), post(issue(s), body, key)]);
+  expect(replies.map((r) => r.status).sort()).toEqual([200, 201]);
+  const saved = await data<Issued>(replies[0]!, replies[0]!.status);
+  expect(
+    (
+      await f.db
+        .prepare(
+          'SELECT r.amount_minor,e.amount_minor paid FROM finance_receivables r JOIN finance_entries e ON e.receivable_id=r.id WHERE r.policy_id=?',
+        )
+        .bind(saved.policyId)
+        .all()
+    ).results,
+  ).toEqual([{ amount_minor: 1250050, paid: 1250050 }]);
+});
+
 it('creates a nonannual policy, completes the GENERAL Task, and exactly replays concurrent attempts', async () => {
   const { s, acceptance } = await accepted();
   expect(await data(await get(base(s.caseId) + '/issue-context'))).toMatchObject({

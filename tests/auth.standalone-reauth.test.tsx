@@ -11,7 +11,7 @@ const response = (data: unknown) =>
   new Response(JSON.stringify({ success: true, data }), {
     headers: { 'content-type': 'application/json' },
   });
-const initialReads = ['/api/renewals?limit=20', '/api/sales-cases?tracking=due'];
+const initialReads = ['/api/renewals?inbox=1&limit=20'];
 const reads = (requests: [string][]) =>
   requests
     .map(([path]) => path)
@@ -32,7 +32,7 @@ it('opens standalone NORMAL reauth without additional business requests or secre
     if (path === '/api/auth/csrf-token' || path === '/api/csrf-token')
       return response({ token: crypto.randomUUID() });
     if (path === '/api/auth/reauth') return response({ state: 'NORMAL' });
-    if (initialReads.includes(path)) return response({ items: [], nextCursor: null });
+    if (initialReads.includes(path)) return response({ items: [], tracking: [], nextCursor: null });
     throw new Error('Unexpected endpoint');
   });
   vi.stubGlobal('fetch', fetcher);
@@ -91,11 +91,10 @@ it('does not offer standalone reauth in ACTIVATION', async () => {
   await screen.findByText('Yeni şifrenizi belirleyin');
   expect(screen.queryByRole('button', { name: 'Şifremi doğrula' })).toBeNull();
 });
-it('preserves personnel pending-command continuation after its own reauth', async () => {
-  let verified = false;
+it('stops the owner command on session expiry without prompting or replaying it', async () => {
   let commandCount = 0;
   const fetcher = vi.fn(async (path: string) => {
-    if (path.startsWith('/api/personnel'))
+    if (path.startsWith('/api/personnel?'))
       return response({
         personnel: [
           {
@@ -113,14 +112,8 @@ it('preserves personnel pending-command continuation after its own reauth', asyn
       });
     if (path === '/api/auth/csrf-token' || path === '/api/csrf-token')
       return response({ token: crypto.randomUUID() });
-    if (path === '/api/auth/reauth') {
-      verified = true;
-      return response({});
-    }
-    if (path.endsWith('/grants'))
-      return verified
-        ? response({ grantEvidenceToken: crypto.randomUUID() })
-        : new Response(JSON.stringify({ error: { code: 'REAUTH_REQUIRED' } }), { status: 401 });
+    if (path === '/api/personnel/owner/grants')
+      return new Response(JSON.stringify({ error: { code: 'UNAUTHORIZED' } }), { status: 401 });
     if (path.endsWith('/commands')) {
       commandCount++;
       return response({});
@@ -134,10 +127,8 @@ it('preserves personnel pending-command continuation after its own reauth', asyn
   fireEvent.click(screen.getByRole('button', { name: 'Şifre sıfırla' }));
   fireEvent.change(screen.getByLabelText('Gerekçe'), { target: { value: 'Test recovery reason' } });
   fireEvent.click(screen.getByRole('button', { name: 'İşlemi onayla' }));
-  await screen.findByText('Şifrenizi doğrulayın');
+  await screen.findByText(/Oturum yenilenmeli/);
+  expect(screen.queryByText('Şifrenizi doğrulayın')).toBeNull();
+  expect(fetcher.mock.calls.some(([path]) => path === '/api/auth/reauth')).toBe(false);
   expect(commandCount).toBe(0);
-  fireEvent.change(screen.getByLabelText('Şifre'), { target: { value: crypto.randomUUID() } });
-  fireEvent.click(screen.getByRole('button', { name: 'Doğrula' }));
-  await waitFor(() => expect(commandCount).toBe(1));
-  await waitFor(() => expect(screen.queryByText('Şifrenizi doğrulayın')).toBeNull());
 });

@@ -1,3 +1,4 @@
+import { policyFinanceSchema } from '../../shared/finance';
 import { z } from 'zod';
 
 const id = z.string().trim().min(1).max(128);
@@ -80,6 +81,7 @@ const createSchema = z
     startDate: dateOnly,
     endDate: dateOnly,
     grossPremium: z.string().max(MAX_PREMIUM_LENGTH),
+    finance: policyFinanceSchema.optional(),
     currency,
     installmentCount: z.number().int().min(1).max(36).nullable(),
     status: policyStatus.default('ACTIVE'),

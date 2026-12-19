@@ -1,3 +1,5 @@
+import { VehicleBranchSetup } from './VehicleBranchSetup';
+import { PolicyCancelLink } from './PolicyCancelLink';
 import { usePolicyAccess } from './use-policy-access';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ArrowRight, Plus, Search, SlidersHorizontal } from 'lucide-react';
@@ -300,10 +302,13 @@ export default function PolicyListPage() {
         </p>
       )}
       {status === 'VEHICLE_REVIEW' && (
-        <p className="vehicle-review-help">
-          Bağlantısı eksik, araç bilgisi değişmiş veya aracı pasif olan poliçeler. Süresi dolanlar
-          da dahildir. Dönem bilgilerini poliçeyle karşılaştırın.
-        </p>
+        <>
+          <VehicleBranchSetup onRefresh={() => (cursor ? goToPage() : resource.reload())} />
+          <p className="vehicle-review-help">
+            Bağlantısı eksik, araç bilgisi değişmiş veya aracı pasif olan poliçeler. Süresi dolanlar
+            da dahildir. Dönem bilgilerini poliçeyle karşılaştırın.
+          </p>
+        </>
       )}
       <PolicyReadNotice {...resource} />
       {resource.error?.status === 400 && cursor && (
@@ -317,7 +322,7 @@ export default function PolicyListPage() {
             {status === 'VEHICLE_REVIEW'
               ? cursor
                 ? 'Bu sayfada kontrol edilecek poliçe kalmadı'
-                : 'Bu görünümde kontrol edilecek araç bağlantısı yok'
+                : 'Seçili filtrelerde kontrole açık branşlardan kayıt bulunamadı'
               : 'Poliçe bulunamadı'}
           </h2>
           <p>
@@ -412,6 +417,14 @@ export default function PolicyListPage() {
                         {vehicleIssueLabels[policy.labels.vehicleIssue]}{' '}
                         <ArrowRight size={14} aria-hidden="true" />
                       </Link>
+                    )}
+                    {access.update && access.customer && status !== 'VEHICLE_REVIEW' && (
+                      <PolicyCancelLink
+                        policy={policy}
+                        state={{ policyList: listUrl, listPositionKey }}
+                        remember={rememberPosition}
+                        target={policy.id}
+                      />
                     )}
                     {policy.archivedAt && policy.status !== 'ACTIVE' && (
                       <small>{policyStatusLabel[policy.status]}</small>

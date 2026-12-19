@@ -1,3 +1,4 @@
+import { NextRenewalChoice, noContactNote } from '../renewals/NextRenewalChoice';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { z } from 'zod';
@@ -38,6 +39,7 @@ const outcomeSchema = z.strictObject({
   exceptionCode: z.string().nullable(),
 });
 export function SalesLossSection({
+  directLoss,
   caseId,
   recordName,
   tracking = false,
@@ -50,9 +52,10 @@ export function SalesLossSection({
   recordName?: string;
   tracking?: boolean;
   result: string;
+  directLoss?: boolean;
   canOperate: () => boolean;
   onRisk: (risk: Risk) => void;
-  onChanged: () => void;
+  onChanged: (nextDate?: string | null) => void;
 }) {
   const id = useId(),
     base = `/api/sales-cases/${encodeURIComponent(caseId)}`;
@@ -81,6 +84,10 @@ export function SalesLossSection({
   const locked = busy || !!pending;
   const estimate = context?.cycleDate ? estimateNextRenewalDate(context.cycleDate) : '';
   const deadline = cycle || (known ? '' : estimate);
+  const compact =
+    directLoss &&
+    context?.canCreateFollowup &&
+    context.lossReasons.some((r) => r.id === reason && r.code === 'OTHER');
   const latest = validBirthDate(deadline) ? shiftDeadlineDay(deadline, -1) : '';
   const dateError = 'Takip için vade gününden önce bir tarih seçin.';
   function closeEditor() {
@@ -108,6 +115,13 @@ export function SalesLossSection({
     if (e instanceof CustomerReadError && [401, 403, 404].includes(e.status)) setDenied(true);
     setError(e instanceof Error ? e.message : 'Kayıt doğrulanamadı.');
   }
+  const directOpened = useRef(false);
+  useEffect(() => {
+    if (directLoss && result === 'OPEN' && !directOpened.current && !locked && canOperate()) {
+      directOpened.current = true;
+      void load();
+    }
+  });
   async function load() {
     if (locked || !canOperate()) return;
     setBusy(true);
@@ -117,6 +131,9 @@ export function SalesLossSection({
       if (c.caseId !== caseId) throw Error('Çalışma bilgisi eşleşmedi.');
       if (live.current) {
         setContext(c);
+        const neutral =
+          directLoss && c.canCreateFollowup && c.lossReasons.find((r) => r.code === 'OTHER');
+        if (neutral) setReason(neutral.id);
         if (!context && c.cycleDate && c.canCreateFollowup) {
           setDue(suggestRenewalReminder(estimateNextRenewalDate(c.cycleDate), c.renewalWindowDays));
         }
@@ -211,7 +228,7 @@ export function SalesLossSection({
         setEditing(false);
         setNotes('');
         onRisk({ dirty: false, unresolved: false });
-        onChanged();
+        onChanged(proof.followup?.cycleDate);
       }
     } catch (e) {
       if (live.current) failure(e);
@@ -223,8 +240,8 @@ export function SalesLossSection({
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (locked || conflict || denied || !context || !canOperate()) return;
-    const when = canonicalOccurrence(due);
-    if (!confirmed) {
+    const when = canonicalOccurrence(compact ? suggestRenewalReminder(deadline, 15) : due);
+    if (!confirmed && !compact) {
       setError('Kapanış özetini onaylayın.');
       return;
     }
@@ -367,190 +384,219 @@ export function SalesLossSection({
                     setError('');
                   }}
                 >
-                  <fieldset disabled={locked || conflict || denied}>
-                    <legend>Kapanış ve sonraki takip</legend>
-                    <label htmlFor={`${id}-reason`}>Poliçelendirilmedi nedeni (zorunlu)</label>
-                    <select
-                      id={`${id}-reason`}
-                      name="lossReasonId"
-                      required
-                      value={reason}
-                      onChange={(e) => setReason(e.target.value)}
-                    >
-                      <option value="">Neden seçin</option>
-                      {context.lossReasons.map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.name}
-                        </option>
-                      ))}
-                    </select>
-                    <label htmlFor={`${id}-notes`}>
-                      Kısa not {mode === 'NO_FOLLOW_UP' ? '(zorunlu)' : '(isteğe bağlı)'}
-                    </label>
-                    <textarea
-                      id={`${id}-notes`}
-                      name="notes"
-                      rows={3}
-                      maxLength={500}
-                      required={mode === 'NO_FOLLOW_UP'}
-                      value={notes}
-                      onChange={(e) => setNotes(e.target.value)}
-                    />
-                    <div className="sales-loss-choice">
-                      <input
-                        id={`${id}-yes`}
-                        name="mode"
-                        type="radio"
-                        value="FOLLOW_UP"
-                        checked={mode === 'FOLLOW_UP'}
-                        onChange={() => setMode('FOLLOW_UP')}
-                      />
-                      <label htmlFor={`${id}-yes`}>
-                        {tracking ? 'Gelecek yıl tekrar ara' : 'Sonraki dönem tekrar takip et'}
-                      </label>
-                    </div>
-                    <div className="sales-loss-choice">
-                      <input
-                        id={`${id}-no`}
-                        name="mode"
-                        type="radio"
-                        value="NO_FOLLOW_UP"
-                        checked={mode === 'NO_FOLLOW_UP'}
-                        onChange={() => setMode('NO_FOLLOW_UP')}
-                      />
-                      <label htmlFor={`${id}-no`}>Gerekçeli istisna: yeni takip açma</label>
-                    </div>
-                    {mode === 'FOLLOW_UP' ? (
-                      <>
-                        {!context.canCreateFollowup && (
-                          <p role="note">
-                            Yeni takip oluşturma yetkiniz yok veya branş aktif değil. Yetkili
-                            çalışan bu işlemi tamamlayabilir.
-                          </p>
-                        )}
-                        <label htmlFor={`${id}-cycle`}>Sonraki dönem tarihi (biliniyorsa)</label>
-                        <input
-                          id={`${id}-cycle`}
-                          name="cycleDate"
-                          type="date"
-                          value={cycle}
-                          required={known}
-                          onChange={(e) => {
-                            const value = e.target.value;
-                            setCycle(value);
-                            if (
-                              !due ||
-                              due === suggestRenewalReminder(deadline, context.renewalWindowDays)
-                            ) {
-                              setDue(
-                                suggestRenewalReminder(
-                                  value || estimate,
-                                  context.renewalWindowDays,
-                                ),
-                              );
-                            }
-                          }}
-                        />
-                        {!cycle && !known && estimate && (
-                          <p>
-                            Tahmini vade {estimate.split('-').reverse().join('.')}. Önceki vadeyi
-                            esas aldık.
-                          </p>
-                        )}
-                        <div className="sales-loss-choice">
-                          <input
-                            id={`${id}-known`}
-                            name="knownEnd"
-                            type="checkbox"
-                            checked={known}
-                            onChange={(e) => setKnown(e.target.checked)}
-                          />
-                          <label htmlFor={`${id}-known`}>
-                            Bu tarih müşterinin bilinen poliçe bitişidir
-                          </label>
-                        </div>
-                        <Button type="button" variant="outline" onClick={suggest}>
-                          Tarihe göre takip öner
-                        </Button>
-                        <label htmlFor={`${id}-due`}>
-                          Tekrar aranacak zaman · İstanbul (zorunlu)
-                        </label>
-                        <input
-                          id={`${id}-due`}
-                          name="dueAt"
-                          type="datetime-local"
-                          required
-                          max={latest ? latest + 'T23:59' : undefined}
-                          aria-invalid={error === dateError || undefined}
-                          onInvalid={(e) => {
-                            if (e.currentTarget.validity.rangeOverflow) setError(dateError);
-                          }}
-                          value={due}
-                          onChange={(e) => setDue(e.target.value)}
-                          aria-describedby={
-                            error === dateError ? `${id}-help ${id}-error` : `${id}-help`
-                          }
-                        />
-                        <p id={`${id}-help`}>
-                          {latest && (
-                            <>En geç {latest.split('-').reverse().join('.')} günü arayın. </>
-                          )}
-                          Yeni takip size atanır. Eski fiyatlar geçmişte kalır.
-                        </p>
-                      </>
-                    ) : (
-                      <>
-                        <label htmlFor={`${id}-exception`}>
-                          Yeni takip açmama nedeni (zorunlu)
-                        </label>
-                        <select
-                          id={`${id}-exception`}
-                          name="exceptionCode"
-                          required
-                          value={exception}
-                          onChange={(e) => setException(e.target.value)}
-                        >
-                          <option value="">İstisna seçin</option>
-                          <option value="NO_FURTHER_CONTACT">
-                            Müşteri tekrar iletişim istemiyor
-                          </option>
-                          <option value="DUPLICATE">Mükerrer çalışma</option>
-                          <option value="TECHNICAL_ERROR">Yanlış açılmış çalışma</option>
-                        </select>
-                        <p>
-                          Bu seçim yalnız bu çalışmayı kapatır; diğer müşteri kayıtlarını
-                          değiştirmez.
-                        </p>
-                      </>
-                    )}
-                  </fieldset>
-                  <div className="sales-loss-summary">
-                    <strong>Kapanış özeti</strong>
-                    <p>
-                      Mevcut çalışma ve takip işi kapanacak.{' '}
-                      {mode === 'FOLLOW_UP'
-                        ? `Yeni takip: ${canonicalOccurrence(due) ? interactionTime(canonicalOccurrence(due)!) : 'Henüz seçilmedi'}.`
-                        : 'Yeni takip oluşturulmayacak; gerekçeniz kaydedilecek.'}
-                    </p>
-                    <div className="sales-loss-choice">
-                      <input
-                        id={`${id}-confirm`}
-                        name="confirm"
-                        type="checkbox"
-                        required
-                        checked={confirmed}
-                        disabled={locked || conflict || denied}
-                        onChange={(e) => {
-                          e.stopPropagation();
-                          setConfirmed(e.target.checked);
+                  {compact ? (
+                    <fieldset disabled={locked || conflict || denied}>
+                      <NextRenewalChoice
+                        estimate={estimate}
+                        date={cycle}
+                        previous={context.cycleDate}
+                        onDate={(value) => {
+                          setCycle(value);
+                          setKnown(!!value);
+                        }}
+                        stopped={mode === 'NO_FOLLOW_UP'}
+                        onStop={(stop) => {
+                          setMode(stop ? 'NO_FOLLOW_UP' : 'FOLLOW_UP');
+                          setException(stop ? 'NO_FURTHER_CONTACT' : '');
+                          setNotes(stop ? noContactNote : '');
                         }}
                       />
-                      <label htmlFor={`${id}-confirm`}>Özeti kontrol ettim, kaydet</label>
-                    </div>
-                  </div>
+                    </fieldset>
+                  ) : (
+                    <>
+                      <fieldset disabled={locked || conflict || denied}>
+                        <legend>Kapanış ve sonraki takip</legend>
+                        <label htmlFor={`${id}-reason`}>Poliçelendirilmedi nedeni (zorunlu)</label>
+                        <select
+                          id={`${id}-reason`}
+                          name="lossReasonId"
+                          required
+                          value={reason}
+                          onChange={(e) => setReason(e.target.value)}
+                        >
+                          <option value="">Neden seçin</option>
+                          {context.lossReasons.map((r) => (
+                            <option key={r.id} value={r.id}>
+                              {r.name}
+                            </option>
+                          ))}
+                        </select>
+                        <label htmlFor={`${id}-notes`}>
+                          Kısa not {mode === 'NO_FOLLOW_UP' ? '(zorunlu)' : '(isteğe bağlı)'}
+                        </label>
+                        <textarea
+                          id={`${id}-notes`}
+                          name="notes"
+                          rows={3}
+                          maxLength={500}
+                          required={mode === 'NO_FOLLOW_UP'}
+                          value={notes}
+                          onChange={(e) => setNotes(e.target.value)}
+                        />
+                        <div className="sales-loss-choice">
+                          <input
+                            id={`${id}-yes`}
+                            name="mode"
+                            type="radio"
+                            value="FOLLOW_UP"
+                            checked={mode === 'FOLLOW_UP'}
+                            onChange={() => setMode('FOLLOW_UP')}
+                          />
+                          <label htmlFor={`${id}-yes`}>
+                            {tracking ? 'Gelecek yıl tekrar ara' : 'Sonraki dönem tekrar takip et'}
+                          </label>
+                        </div>
+                        <div className="sales-loss-choice">
+                          <input
+                            id={`${id}-no`}
+                            name="mode"
+                            type="radio"
+                            value="NO_FOLLOW_UP"
+                            checked={mode === 'NO_FOLLOW_UP'}
+                            onChange={() => setMode('NO_FOLLOW_UP')}
+                          />
+                          <label htmlFor={`${id}-no`}>Gerekçeli istisna: yeni takip açma</label>
+                        </div>
+                        {mode === 'FOLLOW_UP' ? (
+                          <>
+                            {!context.canCreateFollowup && (
+                              <p role="note">
+                                Yeni takip oluşturma yetkiniz yok veya branş aktif değil. Yetkili
+                                çalışan bu işlemi tamamlayabilir.
+                              </p>
+                            )}
+                            <label htmlFor={`${id}-cycle`}>
+                              Sonraki dönem tarihi (biliniyorsa)
+                            </label>
+                            <input
+                              id={`${id}-cycle`}
+                              name="cycleDate"
+                              type="date"
+                              value={cycle}
+                              required={known}
+                              onChange={(e) => {
+                                const value = e.target.value;
+                                setCycle(value);
+                                if (
+                                  !due ||
+                                  due ===
+                                    suggestRenewalReminder(deadline, context.renewalWindowDays)
+                                ) {
+                                  setDue(
+                                    suggestRenewalReminder(
+                                      value || estimate,
+                                      context.renewalWindowDays,
+                                    ),
+                                  );
+                                }
+                              }}
+                            />
+                            {!cycle && !known && estimate && (
+                              <p>
+                                Tahmini vade {estimate.split('-').reverse().join('.')}. Önceki
+                                vadeyi esas aldık.
+                              </p>
+                            )}
+                            <div className="sales-loss-choice">
+                              <input
+                                id={`${id}-known`}
+                                name="knownEnd"
+                                type="checkbox"
+                                checked={known}
+                                onChange={(e) => setKnown(e.target.checked)}
+                              />
+                              <label htmlFor={`${id}-known`}>
+                                Bu tarih müşterinin bilinen poliçe bitişidir
+                              </label>
+                            </div>
+                            <Button type="button" variant="outline" onClick={suggest}>
+                              Tarihe göre takip öner
+                            </Button>
+                            <label htmlFor={`${id}-due`}>
+                              Tekrar aranacak zaman · İstanbul (zorunlu)
+                            </label>
+                            <input
+                              id={`${id}-due`}
+                              name="dueAt"
+                              type="datetime-local"
+                              required
+                              max={latest ? latest + 'T23:59' : undefined}
+                              aria-invalid={error === dateError || undefined}
+                              onInvalid={(e) => {
+                                if (e.currentTarget.validity.rangeOverflow) setError(dateError);
+                              }}
+                              value={due}
+                              onChange={(e) => setDue(e.target.value)}
+                              aria-describedby={
+                                error === dateError ? `${id}-help ${id}-error` : `${id}-help`
+                              }
+                            />
+                            <p id={`${id}-help`}>
+                              {latest && (
+                                <>En geç {latest.split('-').reverse().join('.')} günü arayın. </>
+                              )}
+                              Yeni takip size atanır. Eski fiyatlar geçmişte kalır.
+                            </p>
+                          </>
+                        ) : (
+                          <>
+                            <label htmlFor={`${id}-exception`}>
+                              Yeni takip açmama nedeni (zorunlu)
+                            </label>
+                            <select
+                              id={`${id}-exception`}
+                              name="exceptionCode"
+                              required
+                              value={exception}
+                              onChange={(e) => setException(e.target.value)}
+                            >
+                              <option value="">İstisna seçin</option>
+                              <option value="NO_FURTHER_CONTACT">
+                                Müşteri tekrar iletişim istemiyor
+                              </option>
+                              <option value="DUPLICATE">Mükerrer çalışma</option>
+                              <option value="TECHNICAL_ERROR">Yanlış açılmış çalışma</option>
+                            </select>
+                            <p>
+                              Bu seçim yalnız bu çalışmayı kapatır; diğer müşteri kayıtlarını
+                              değiştirmez.
+                            </p>
+                          </>
+                        )}
+                      </fieldset>
+                      <div className="sales-loss-summary">
+                        <strong>Kapanış özeti</strong>
+                        <p>
+                          Mevcut çalışma ve takip işi kapanacak.{' '}
+                          {mode === 'FOLLOW_UP'
+                            ? `Yeni takip: ${canonicalOccurrence(due) ? interactionTime(canonicalOccurrence(due)!) : 'Henüz seçilmedi'}.`
+                            : 'Yeni takip oluşturulmayacak; gerekçeniz kaydedilecek.'}
+                        </p>
+                        <div className="sales-loss-choice">
+                          <input
+                            id={`${id}-confirm`}
+                            name="confirm"
+                            type="checkbox"
+                            required
+                            checked={confirmed}
+                            disabled={locked || conflict || denied}
+                            onChange={(e) => {
+                              e.stopPropagation();
+                              setConfirmed(e.target.checked);
+                            }}
+                          />
+                          <label htmlFor={`${id}-confirm`}>Özeti kontrol ettim, kaydet</label>
+                        </div>
+                      </div>
+                    </>
+                  )}
                   <div className="customer-form-actions record-editor-actions">
                     <Button type="submit" disabled={locked || conflict || denied}>
-                      Sonucu ve takibi kaydet
+                      {compact
+                        ? mode === 'NO_FOLLOW_UP'
+                          ? 'Takip açmadan kapat'
+                          : 'Yenilenmedi olarak kaydet'
+                        : 'Sonucu ve takibi kaydet'}
                     </Button>
                     <Button type="button" variant="outline" disabled={locked} onClick={closeEditor}>
                       Vazgeç

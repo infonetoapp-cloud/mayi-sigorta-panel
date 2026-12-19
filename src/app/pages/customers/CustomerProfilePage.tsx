@@ -63,6 +63,7 @@ import { CustomerBranchSummary } from './CustomerActiveBranches';
 import { LoadingSkeleton } from '../../components/ui/loading-skeleton';
 import { useCan, useDocumentAccess } from '../../access';
 import { RecordDocuments } from '../../components/RecordDocuments';
+import { PolicyCancelLink } from '../policies/PolicyCancelLink';
 import { usePolicyAccess } from '../policies/use-policy-access';
 import { useSelectedPolicy, useRenewalOpening } from '../policies/PolicyNextSteps';
 const primarySections = [
@@ -173,7 +174,8 @@ function RelatedPolicies({
   const route = useLocation();
   const [params, setParams] = useSearchParams();
   const pageKey = params.has('after') && !params.has('policiesAfter') ? 'after' : 'policiesAfter';
-  const canAddPolicy = useCanAddPolicy();
+  const access = usePolicyAccess();
+  const canAddPolicy = access.create;
   const cursor = params.get(pageKey);
   const query = new URLSearchParams({
     customerId,
@@ -248,7 +250,7 @@ function RelatedPolicies({
           {rows && (
             <ul className="customer-related-list">
               {rows.map((policy) => (
-                <li key={policy.id}>
+                <li key={policy.id} className="customer-policy-entry">
                   <Link
                     className="customer-section-record"
                     to={'/policies/' + encodeURIComponent(policy.id)}
@@ -284,6 +286,14 @@ function RelatedPolicies({
                     <PolicyPeriodBadge policy={{ ...policy, startDate: policy.startDate ?? '' }} />
                     <ChevronRight aria-hidden="true" size={17} />
                   </Link>
+                  {!archived && access.update && access.customer && (
+                    <PolicyCancelLink
+                      policy={policy}
+                      state={linkState}
+                      target={'policy:' + policy.id}
+                      remember={rememberPosition}
+                    />
+                  )}
                 </li>
               ))}
             </ul>

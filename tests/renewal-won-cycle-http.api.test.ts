@@ -48,6 +48,9 @@ async function snapshot() {
     'operation_receipts',
     'audit_events',
     'policies',
+    'finance_receivables',
+    'finance_entries',
+    'finance_revisions',
     'd1_cas_assertions',
   ])
     s[t] = (await f.db.prepare(`SELECT * FROM ${t} ORDER BY id`).all()).results;
@@ -209,6 +212,43 @@ it.each(['self', 'stale-policy', 'wrong-customer', 'incomplete', 'overflow'])(
     expect(await snapshot()).toBe(before);
   },
 );
+it('commits a renewal and partial payment together, rolls both back on a late failure and retries only once', async () => {
+  const s = await setup(),
+    url = `/api/renewals/${s.task.renewalId}/close-won`,
+    key = crypto.randomUUID();
+  const b = body(s, 'CREATE_POLICY', false);
+  const initial = { amount: '3.45', method: 'CARD', receivedDate: '2025-12-01' };
+  Object.assign(b.result.policy!, { finance: { dueDate: '2030-04-05', initial } });
+  const before = await snapshot();
+  await f.db
+    .prepare(
+      "CREATE TRIGGER fail_bundle BEFORE INSERT ON audit_events WHEN NEW.action='finance.create' BEGIN SELECT RAISE(ABORT,'TEST_AUDIT_FAILURE'); END",
+    )
+    .run();
+  try {
+    expect((await post(url, b, key)).status).toBe(500);
+    expect(await snapshot()).toBe(before);
+  } finally {
+    await f.db.prepare('DROP TRIGGER fail_bundle').run();
+  }
+  const result = await data<{ createdPolicyId: string }>(await post(url, b, key), 201);
+  const after = await snapshot();
+  expect(await data(await post(url, b, key))).toEqual(result);
+  initial.amount = '4.00';
+  expect((await post(url, b, key)).status).toBe(409);
+  expect(await snapshot()).toBe(after);
+  expect(
+    (
+      await f.db
+        .prepare(
+          'SELECT r.amount_minor,e.amount_minor paid,e.method FROM finance_receivables r JOIN finance_entries e ON e.receivable_id=r.id WHERE policy_id=?',
+        )
+        .bind(result.createdPolicyId)
+        .all()
+    ).results,
+  ).toEqual([{ amount_minor: 1000, paid: 345, method: 'CARD' }]);
+});
+
 it('rejects a cyclic LINK_POLICY through the real route with a definitive conflict and full rollback', async () => {
   const s = await setup(),
     r = crypto.randomUUID(),

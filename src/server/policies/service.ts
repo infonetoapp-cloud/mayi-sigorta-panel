@@ -1,3 +1,4 @@
+import { preparePolicyFinance } from '../finance/service';
 import { installmentSupported } from '../../shared/policy-payments';
 import { policyInstallmentStorage } from './payment-storage';
 import type { AuthenticatedUserContext } from '../auth/identity';
@@ -610,6 +611,7 @@ export async function createPolicy(
     payload: raw,
     command: {
       kind: 'create',
+      finance: await preparePolicyFinance(db, context, id, data),
       policyId: id,
       customerId: data.customerId,
       requiresAgencyAssign: assignee !== active.id,

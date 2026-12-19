@@ -79,8 +79,6 @@ it('pins a pending request then retries the identical uncertain body/key once an
     if (url.endsWith('csrf-token')) return Promise.resolve(reply({ token: 'csrf' }));
     if (url.startsWith('/api/customers?'))
       return Promise.resolve(reply({ items: [], hasMore: false, nextCursor: null }));
-    if (url === '/api/catalogs/insurers')
-      return Promise.resolve(reply([{ id: 'test-insurer', name: 'Sentetik sigortacı' }]));
     if (init?.method === 'POST' && ++writes === 1)
       return new Promise<Response>((_, fail) => {
         reject = fail;
@@ -90,13 +88,7 @@ it('pins a pending request then retries the identical uncertain body/key once an
   vi.stubGlobal('fetch', fetcher);
   mount();
   fill();
-  await screen.findByRole('option', { name: 'Sentetik sigortacı' });
-  fireEvent.change(screen.getByLabelText('Sigorta şirketi'), {
-    target: { value: 'test-insurer' },
-  });
-  fireEvent.change(screen.getByLabelText('Şirket müşteri no (isteğe bağlı)'), {
-    target: { value: '000-DRAFT-RETRY' },
-  });
+  expect(screen.queryByLabelText('Sigorta şirketi')).toBeNull();
   const submit = screen.getByRole('button', { name: 'Müşteriyi kaydet' });
   fireEvent.click(submit);
   fireEvent.click(submit);

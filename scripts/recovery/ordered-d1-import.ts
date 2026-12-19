@@ -1,6 +1,6 @@
 import { DatabaseSync, constants, type SQLInputValue } from 'node:sqlite';
 import { spawnSync } from 'node:child_process';
-import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
@@ -317,19 +317,19 @@ const literal = (value: SQLInputValue): string => {
 /** One canonical reorder primitive. Caller verifies immutable source identity first.
  * Tables/indexes precede data; trigger/view code cannot run during source decoding.
  * Output is derived transport, never a replacement backup or a restore PASS. */
-function decodeOrderedD1Import(exportSql: string, stagingPath: string): string {
+function decodeOrderedD1Import(exportSql: string): string {
   preflight(exportSql);
-  closeSync(openSync(stagingPath, 'wx', 0o600));
-  const staging = new DatabaseSync(stagingPath, {
+  const staging = new DatabaseSync(':memory:', {
     enableForeignKeyConstraints: false,
     allowExtension: false,
   });
   let deniedFunction = false;
   try {
     staging.enableDefensive(true);
-    // Bound disk use before running source statements, and keep journal I/O
-    // proportional to the database instead of committing each INSERT.
-    staging.exec('PRAGMA page_size=4096; PRAGMA max_page_count=32768; BEGIN;');
+    // Keep even intermediate tables and sorts in the isolated decoder's memory.
+    staging.exec(
+      'PRAGMA temp_store=MEMORY; PRAGMA page_size=4096; PRAGMA max_page_count=32768; BEGIN;',
+    );
     const tableColumns = new Map<string, string[]>();
     const authorize = (
       action: number,
@@ -552,7 +552,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   if (process.argv.length !== 3 || process.argv[2] !== '--decode-stdin') process.exit(2);
   try {
     const source = readFileSync(0, 'utf8');
-    process.stdout.write(decodeOrderedD1Import(source, resolve('staging.sqlite')));
+    process.stdout.write(decodeOrderedD1Import(source));
   } catch (error) {
     process.stderr.write(error instanceof OrderedImportFailure ? error.message : 'DECODER_FAILED');
     process.exitCode = 1;

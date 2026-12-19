@@ -364,7 +364,10 @@ it('contains malformed successful reads in each section and retries the exact pa
 
   broken = false;
   fireEvent.click(policyRetry);
-  await screen.findByRole('link', { name: /RELATED-1/ });
+  expect((await screen.findByRole('link', { name: /RELATED-1/ })).getAttribute('href')).toBe(
+    '/policies/related-policy',
+  );
+  expect(screen.queryByRole('link', { name: /İptal et · RELATED-1/ })).toBeNull();
   expect(screen.getAllByText(/Tarih kontrolü gerekiyor/).length).toBeGreaterThan(0);
   expect(fetcher.mock.calls.filter(([url]) => url.includes('/renewals'))).toHaveLength(1);
   fireEvent.click(renewalsRetry);

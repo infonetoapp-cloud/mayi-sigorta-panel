@@ -107,8 +107,18 @@ export const financeCommandSchema = z.discriminatedUnion('kind', [
     .strict(),
 ]);
 export type FinanceCommand = z.infer<typeof financeCommandSchema>;
+// The policy supplies the customer, currency and full debt. Only the actual receipt is editable.
+export const policyFinanceSchema = z.strictObject({
+  dueDate: financeCommandSchema.options[0].shape.dueDate,
+  initial: financeCommandSchema.options[0].shape.initial
+    .unwrap()
+    .omit({ referenceHash: true })
+    .optional(),
+});
+export type PolicyFinance = z.infer<typeof policyFinanceSchema>;
 export const financeQuerySchema = z
   .object({
+    desk: z.literal('1').optional(),
     view: z.enum(['OPEN', 'COLLECTED', 'ALL', 'REVIEW']).default('OPEN'),
     q: z.string().trim().max(80).default(''),
     due: z.enum(['ALL', 'OVERDUE', 'TODAY', 'UNDATED']).default('ALL'),
@@ -120,6 +130,8 @@ export const financeQuerySchema = z
   })
   .strict();
 export interface FinanceReceivable {
+  startDate?: string;
+  endDate?: string;
   id: string;
   policyId: string;
   customerId: string;
@@ -175,7 +187,16 @@ export interface FinanceDetail {
   verifiedEntry?: FinanceEntry | null;
   verifiedRevision?: FinanceRevision | null;
 }
+export interface FinanceMatches {
+  policies: (FinancePending['items'][number] & {
+    receivableId: string | null;
+    state: 'NEW' | 'PAID' | 'REVIEW';
+  })[];
+  customers: { customerId: string; customerName: string }[];
+  more: boolean;
+}
 export interface FinancePage {
+  matches?: FinanceMatches;
   hasPending?: boolean;
   items: FinanceReceivable[];
   nextCursor: string | null;
@@ -212,7 +233,7 @@ export interface FinancePending {
     | 'branchName'
     | 'policyId'
     | 'premiumMinor'
-  > & { startDate: string })[];
+  > & { startDate: string; endDate?: string })[];
   more: boolean;
 }
 export interface FinanceResult {

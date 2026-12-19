@@ -32,6 +32,7 @@ type PolicyUpdateChanges = {
 type Command =
   | {
       kind: 'create';
+      finance?: D1PreparedStatement[];
       policyId: string;
       customerId: string;
       requiresAgencyAssign: boolean;
@@ -386,7 +387,11 @@ function isReceiptRace(error: unknown): boolean {
 
 function mapBatchError(error: unknown): never {
   const message = error instanceof Error ? error.message : String(error);
-  if (message.includes('FINAL_AUTHORITY_RECHECK_FAILED')) throw new PolicyAuthorizationRaceError();
+  if (
+    message.includes('FINAL_AUTHORITY_RECHECK_FAILED') ||
+    message.includes('MEMBERSHIP_PERMISSION_NOT_FOUND')
+  )
+    throw new PolicyAuthorizationRaceError();
   if (message.includes('ASSIGNEE_NOT_ACTIVE'))
     throw new PolicyConstraintError('ASSIGNEE_NOT_ACTIVE');
   if (message.includes('POLICY_OPEN_DEPENDENCIES'))
@@ -553,6 +558,7 @@ export async function executePolicyCommand(
       receipt,
       business,
       changed,
+      ...(input.command.kind === 'create' ? (input.command.finance ?? []) : []),
       auditStatement(input, action, input.command.policyId, [input.command.kind], responseHash),
     ]);
   } catch (error) {

@@ -1,3 +1,7 @@
+import { sharedDate } from '../sales/shared-date';
+import { prepareTracking, type InboxPosition } from '../sales/tracking';
+import type { TrackingItem } from '../../shared/sales';
+import { istanbulToday } from '../../shared/customer-profile';
 import { z } from 'zod';
 import { issuedPolicyReference } from '../policies/issued-reference';
 import type { AuthenticatedUserContext } from '../auth/identity';
@@ -17,6 +21,7 @@ import { nextCycleCovered, originalRenewalId } from '../sales/next-cycle-coverag
 const key = z.string().regex(/^[A-Za-z0-9_.:-]{1,128}$/);
 export const renewalBrowseQuery = z
   .object({
+    inbox: z.enum(['1', 'today']).optional(),
     view: z.enum(['OPEN', 'CLOSED', 'LOST', 'NEXT', 'PORTFOLIO', 'ALL']).default('OPEN'),
     q: z.string().trim().max(80).default(''),
     customerId: key.optional(),
@@ -27,6 +32,7 @@ export const renewalBrowseQuery = z
     limit: z.coerce.number().int().min(1).max(50).default(20),
   })
   .strict()
+  .refine((v) => !v.inbox || (v.view === 'OPEN' && !v.from && !v.to && !v.policyId))
   .refine((value) => !value.from || !value.to || value.from <= value.to);
 type Query = z.infer<typeof renewalBrowseQuery>;
 const open = "r.state NOT IN ('WON','LOST','VOIDED')";
@@ -76,7 +82,7 @@ export async function renewalReadSelection(
 ) {
   const active = activeMembership(context),
     where = [
-      'r.agency_id=?',
+      'p.agency_id=?',
       'm.id=?',
       'm.user_id=?',
       "m.status='ACTIVE'",
@@ -107,7 +113,7 @@ export async function renewalReadSelection(
           ? 'c.assignee_membership_id=m.id'
           : action === 'policy.read'
             ? '(p.assignee_membership_id=m.id OR c.assignee_membership_id=m.id)'
-            : '(r.assignee_membership_id=m.id OR c.assignee_membership_id=m.id)',
+            : '(r.assignee_membership_id=m.id OR c.assignee_membership_id=m.id OR (r.id IS NULL AND p.assignee_membership_id=m.id))',
       );
   }
   const { health } = authorization;
@@ -135,7 +141,9 @@ const broadTaskRead = `(m.type='OWNER' OR EXISTS(SELECT 1 FROM membership_permis
 const followupColumns = `(SELECT min(ft.due_at) FROM tasks ft WHERE ft.agency_id=r.agency_id AND ft.renewal_id=r.id AND ft.kind='RENEWAL_FOLLOWUP' AND ft.status='OPEN' AND (${broadTaskRead} OR (ft.assignee_membership_id=m.id AND EXISTS(SELECT 1 FROM membership_permissions ty WHERE ty.membership_id=m.id AND ty.permission_code='task.read' AND ty.scope='ASSIGNED')))) AS followup_due_at,CASE WHEN ${broadTaskRead} THEN 1 ELSE 0 END AS followup_known`;
 const recordColumns = `${vehicleLabelSql} AS vehicle_label,${vehicleIssueSql('p')} AS vehicle_issue,r.id,r.state,r.version,r.closed_at,p.customer_id,c.display_name,p.id AS policy_id,p.policy_number,p.start_date,p.end_date,date(p.end_date,printf('-%d days',COALESCE(settings.renewal_window_days,30))) AS renewal_available_on,i.name AS insurer_name,b.name AS branch_name,p.gross_premium_minor,p.currency,c.archived_at AS customer_archived_at,p.archived_at AS policy_archived_at,p.status AS policy_status`;
 const columns = `${recordColumns},${followupColumns}`;
-export const renewalReadFrom = `FROM renewal_opportunities r JOIN policies p ON p.agency_id=r.agency_id AND p.id=r.expiring_policy_id JOIN customers c ON c.agency_id=p.agency_id AND c.id=p.customer_id JOIN insurers i ON i.agency_id=p.agency_id AND i.id=p.insurer_id JOIN insurance_branches b ON b.agency_id=p.agency_id AND b.id=p.branch_id JOIN agency_memberships m ON m.agency_id=r.agency_id JOIN users u ON u.id=m.user_id JOIN agencies a ON a.id=m.agency_id LEFT JOIN agency_settings settings ON settings.agency_id=r.agency_id`;
+const policyJoins = `JOIN customers c ON c.agency_id=p.agency_id AND c.id=p.customer_id JOIN insurers i ON i.agency_id=p.agency_id AND i.id=p.insurer_id JOIN insurance_branches b ON b.agency_id=p.agency_id AND b.id=p.branch_id JOIN agency_memberships m ON m.agency_id=p.agency_id JOIN users u ON u.id=m.user_id JOIN agencies a ON a.id=m.agency_id LEFT JOIN agency_settings settings ON settings.agency_id=p.agency_id`;
+export const renewalReadFrom = `FROM renewal_opportunities r JOIN policies p ON p.agency_id=r.agency_id AND p.id=r.expiring_policy_id ${policyJoins}`;
+const inboxFrom = `FROM policies p LEFT JOIN renewal_opportunities r ON r.agency_id=p.agency_id AND r.expiring_policy_id=p.id ${policyJoins}`;
 function item(row: Row): RenewalBrowseItem {
   return {
     id: row.id,
@@ -194,10 +202,28 @@ export async function browseRenewals(
 ): Promise<RenewalBrowsePage> {
   const scope = await renewalReadSelection(context, db),
     { where, values } = scope;
-  if (query.view === 'OPEN')
-    where.push(open, 'c.archived_at IS NULL', 'p.archived_at IS NULL', "p.status='ACTIVE'");
+  const today = query.inbox ? istanbulToday(new Date()) : undefined;
+  if (today && !query.q) {
+    if (query.inbox === 'today') {
+      where.push('p.end_date>=?');
+      values.push(today);
+    }
+    where.push("p.end_date<=date(?,'+15 days')");
+    values.push(today);
+  }
+  if (query.view === 'OPEN') {
+    where.push('c.archived_at IS NULL', 'p.archived_at IS NULL', "p.status='ACTIVE'");
+    if (today) {
+      // Preview even before generation. Never re-open a closed period or import a historical expiry.
+      where.push(
+        `(${open} OR (r.id IS NULL AND (p.end_date>=? OR p.end_date>=date(p.created_at,'+3 hours'))))`,
+      );
+      values.push(today);
+    } else where.push(open);
+  }
   if (query.view === 'CLOSED') where.push("r.state IN ('WON','LOST','VOIDED')");
   const nextCycle = query.view === 'NEXT';
+  const currentDate = sharedDate('n');
   const portfolio = query.view === 'PORTFOLIO';
   if (query.view === 'LOST' || nextCycle || portfolio) where.push("r.state='LOST'");
   if (nextCycle) {
@@ -211,7 +237,7 @@ export async function browseRenewals(
       'c.archived_at IS NULL',
       "(m.type='OWNER' OR EXISTS(SELECT 1 FROM membership_permissions x WHERE x.membership_id=m.id AND x.permission_code='quote.read' AND (x.scope='AGENCY' OR (x.scope='ASSIGNED' AND c.assignee_membership_id=m.id))))",
       "(n.data_classification='GENERAL' OR EXISTS(SELECT 1 FROM membership_permissions hp WHERE hp.membership_id=m.id AND hp.permission_code='sensitive.health.read' AND hp.scope='UNSCOPED'))",
-      `NOT ${nextCycleCovered('p', 'r', portfolio ? 'n.cycle_date' : "coalesce(n.cycle_date,date(t.due_at,'+3 hours'))")}`,
+      `NOT ${nextCycleCovered('p', 'r', portfolio ? currentDate : `coalesce(${currentDate},date(t.due_at,'+3 hours'))`)}`,
     );
   }
   // Shared dates, ordering and cursors must never depend on another person's task.
@@ -228,12 +254,12 @@ export async function browseRenewals(
   const sortColumn = nextCycle
     ? 't.due_at'
     : portfolio
-      ? "coalesce(n.cycle_date,'9999-12-31')"
+      ? `coalesce(${currentDate},'9999-12-31')`
       : 'p.end_date';
   const filterDate = nextCycle
     ? "date(t.due_at,'+3 hours')"
     : portfolio
-      ? 'n.cycle_date'
+      ? currentDate
       : 'p.end_date';
   if (query.customerId) {
     where.push('c.id=?');
@@ -290,7 +316,7 @@ export async function browseRenewals(
         upper(replace(replace(replace(replace(replace(replace(json_extract(v.details_json,'$.plate'),' ',''),'-',''),'.',''),'/',''),'ı','I'),'İ','I')) LIKE ?`);
       values.push(scope.active.agencyId, plate + '%');
     }
-    where.push(`r.expiring_policy_id IN (${candidates.join(' UNION ')})`);
+    where.push(`${today ? 'p.id' : 'r.expiring_policy_id'} IN (${candidates.join(' UNION ')})`);
   }
   const { cursor: ignored, ...filters } = query;
   void ignored;
@@ -302,14 +328,17 @@ export async function browseRenewals(
     scopes: scope.scopes,
     health: scope.health,
     filters,
+    ...(today ? { today, order: 2 } : {}),
   });
+  let after: InboxPosition | undefined;
   if (query.cursor) {
-    let cursor: { date: string; id: string; binding: string };
+    let cursor: { date: string; id: string; binding: string; source?: InboxPosition['source'] };
     try {
       cursor = z
         .object({
           date: nextCycle ? z.iso.datetime() : z.string().refine(isCanonicalDateOnly),
           id: key,
+          source: z.enum(['policy', 'tracking']).optional(),
           binding: z.string().length(64),
         })
         .strict()
@@ -317,23 +346,84 @@ export async function browseRenewals(
     } catch {
       throw new RenewalCommandError('INVALID_CURSOR', 400);
     }
-    if (cursor.binding !== binding) throw new RenewalCommandError('INVALID_CURSOR', 400);
-    where.push(`(${sortColumn}>? OR (${sortColumn}=? AND r.id>?))`);
-    values.push(cursor.date, cursor.date, cursor.id);
+    if (cursor.binding !== binding || !!today !== !!cursor.source)
+      throw new RenewalCommandError('INVALID_CURSOR', 400);
+    if (cursor.source) after = { date: cursor.date, id: cursor.id, source: cursor.source };
+    if (cursor.source === 'tracking') {
+      where.push('p.end_date>?');
+      values.push(cursor.date);
+    } else {
+      where.push(`(${sortColumn}>? OR (${sortColumn}=? AND ${today ? 'p.id' : 'r.id'}>?))`);
+      values.push(cursor.date, cursor.date, cursor.id);
+    }
   }
   const selection = [
-    portfolio ? recordColumns : columns,
+    portfolio || today ? recordColumns : columns,
     ...(nextCycle || portfolio
-      ? ['n.id AS next_case_id,n.cycle_date AS next_cycle_date,n.date_basis AS next_date_basis']
+      ? [
+          `n.id AS next_case_id,${currentDate} AS next_cycle_date,${sharedDate('n', true)} AS next_date_basis`,
+        ]
       : []),
     ...(nextCycle ? ['t.due_at AS next_due_at'] : []),
   ].join(',');
-  const rows = await db
+  const statement = db
     .prepare(
-      `SELECT ${selection} ${renewalReadFrom}${cycleFrom}${privateFrom} WHERE ${where.join(' AND ')} ORDER BY ${sortColumn},r.id LIMIT ?`,
+      `SELECT ${selection} ${today ? inboxFrom : renewalReadFrom}${cycleFrom}${privateFrom} WHERE ${where.join(' AND ')} ORDER BY ${sortColumn},${today ? 'p.id' : 'r.id'} LIMIT ?`,
     )
-    .bind(...values, query.limit + 1)
-    .all<Row>();
+    .bind(...values, query.limit + 1);
+  if (today) {
+    const external = await prepareTracking(
+      db,
+      context,
+      {
+        tracking: 'due',
+        q: query.q,
+        limit: query.limit,
+        ...(query.customerId ? { customerId: query.customerId } : {}),
+      },
+      { today, skipLate: query.inbox === 'today', ...(after ? { after } : {}) },
+    );
+    // One snapshot. Each input is already ordered by date then id. A stable
+    // date merge puts policies before tracking rows on ties, as in both predicates.
+    const [policies, tracking] = await db.batch([statement, external.statement]);
+    if (!policies?.success || !tracking?.success)
+      throw new RenewalCommandError('QUERY_FAILED', 500);
+    const all = [
+      ...(policies.results as unknown as Row[]).map((row) => ({
+        date: row.end_date,
+        source: 'policy' as const,
+        row,
+      })),
+      ...(tracking.results as unknown as TrackingItem[]).map((row) => ({
+        date: row.cycleDate ?? '9999-12-31',
+        source: 'tracking' as const,
+        row,
+      })),
+    ].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    const page = all.slice(0, query.limit),
+      last = page.at(-1);
+    return {
+      items: page.flatMap((x) => (x.source === 'policy' && x.row.id ? [item(x.row)] : [])),
+      previews: page.flatMap((x) => {
+        if (x.source !== 'policy' || x.row.id) return [];
+        const { customer, policy, renewalAvailableOn } = item(x.row);
+        return [{ customer, policy, renewalAvailableOn }];
+      }),
+      tracking: page.flatMap((x) => (x.source === 'tracking' ? [x.row] : [])),
+      nextCursor:
+        all.length > query.limit && last
+          ? btoa(
+              JSON.stringify({
+                date: last.date,
+                source: last.source,
+                id: last.source === 'policy' ? last.row.policy_id : last.row.id,
+                binding,
+              }),
+            )
+          : null,
+    };
+  }
+  const rows = await statement.all<Row>();
   if (!rows.success) throw new RenewalCommandError('QUERY_FAILED', 500);
   const current = rows.results.slice(0, query.limit),
     last = current.at(-1);

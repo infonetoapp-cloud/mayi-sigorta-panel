@@ -28,6 +28,8 @@ const receivable = z
     customerName: id,
     policyNumber: id,
     branchName: id,
+    startDate: date.optional(),
+    endDate: date.optional(),
     policyVersion: version.optional(),
     review: z.enum(['PREMIUM', 'INACTIVE', 'BLOCKED', 'CREDIT']).nullish(),
     premiumMinor: minor.optional(),
@@ -78,7 +80,36 @@ const summary = {
   today: date,
 };
 
+const party = {
+  customerName: id,
+  customerId: id,
+  policyNumber: id,
+  branchName: id,
+  plate: z.string().nullish(),
+  currency: amounts.currency,
+};
+const policyMatch = z.object({
+  ...party,
+  policyId: id,
+  premiumMinor: minor,
+  startDate: date,
+  endDate: date.optional(),
+});
 export const financePageSchema = z.object({
+  matches: z
+    .object({
+      policies: z.array(
+        policyMatch
+          .extend({
+            receivableId: id.nullable(),
+            state: z.enum(['NEW', 'PAID', 'REVIEW']),
+          })
+          .refine((p) => (p.state === 'NEW') === (p.receivableId === null)),
+      ),
+      customers: z.array(z.object({ customerId: id, customerName: id })),
+      more: z.boolean(),
+    })
+    .optional(),
   hasPending: z.boolean().optional(),
   ...summary,
   items: z.array(receivable),
@@ -106,14 +137,6 @@ const detail = z.object({
   verifiedRevision: revision.nullish(),
 }) satisfies z.ZodType<FinanceDetail>;
 
-const party = {
-  customerName: id,
-  customerId: id,
-  policyNumber: id,
-  branchName: id,
-  plate: z.string().nullish(),
-  currency: amounts.currency,
-};
 export const activityRead = z.object({
   items: z.array(entry.extend({ ...party, receivableId: id, originalDate: date.nullable() })),
   more: z.boolean(),
@@ -127,7 +150,7 @@ export const activityRead = z.object({
   ),
 });
 export const pendingRead = z.object({
-  items: z.array(z.object({ ...party, policyId: id, premiumMinor: minor, startDate: date })),
+  items: z.array(policyMatch),
   more: z.boolean(),
 });
 export function financeDetailFor(receivableId: string) {

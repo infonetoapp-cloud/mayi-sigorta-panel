@@ -74,7 +74,7 @@ it('OWNER bootstrap and break-glass parser retains explicit local/remote modes',
       expect(parse(['--mode', mode, location]).values.mode).toBe(mode);
 });
 
-it('remote agency CLI seeds the default payment methods in one batch without exposing credentials', () => {
+it('remote agency CLI seeds cancellation reasons and default payment methods in one batch without exposing credentials', () => {
   const cli = resolve('scripts/local-auth-admin.mjs');
   const result = spawnSync(
     process.execPath,
@@ -95,7 +95,10 @@ it('remote agency CLI seeds the default payment methods in one batch without exp
       posts++;const body=JSON.parse(init.body);
       const methods=body.batch?.filter(s=>s.sql.includes('INSERT INTO payment_methods')).map(s=>s.params[2]).sort();
       const expected=['CRM_CASH_TRANSFER','CRM_MAIL_ORDER','CRM_OPEN_TERM','CRM_VIRTUAL_POS'];
-      if(body.batch?.length!==9 || posts!==1 || JSON.stringify(methods)!==JSON.stringify(expected) || body.batch.some(s=>/(INSERT INTO|UPDATE) (users|agency_memberships|auth_identities|local_credentials|local_sessions)/.test(s.sql)))throw Error('BAD_COMPOSITION');
+      const reasons=body.batch?.filter(s=>s.sql.includes('INSERT INTO loss_reasons')).map(s=>s.params[2]).sort();
+      const requiredReasons=['CUSTOMER_REQUEST','OTHER','PAYMENT_DIFFICULTY','VEHICLE_SOLD'];
+      if(JSON.stringify(reasons)!==JSON.stringify(requiredReasons))throw Error('BAD_CANCELLATION_REASONS');
+      if(body.batch?.length!==5+requiredReasons.length+expected.length || posts!==1 || JSON.stringify(methods)!==JSON.stringify(expected) || body.batch.some(s=>/(INSERT INTO|UPDATE) (users|agency_memberships|auth_identities|local_credentials|local_sessions)/.test(s.sql)))throw Error('BAD_COMPOSITION');
       return Response.json({success:true,result:body.batch.map((s,i)=>({success:true,results:i===4?[{agency_id:'synthetic-remote-cli',correlation_id:'synthetic-correlation'}]:[]}))});
     };
     process.argv=[process.execPath,${JSON.stringify(cli)},'--mode','provision-agency','--remote','--account',account,'--d1',id,'--agency','synthetic-remote-cli','--key','synthetic-remote-key'];

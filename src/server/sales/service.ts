@@ -1,3 +1,5 @@
+import { soldSourceCase } from './next-cycle-coverage';
+import { sharedDate } from './shared-date';
 import { z } from 'zod';
 import { issuedPolicyReference } from '../policies/issued-reference';
 import { beforeCycleDate, remainingCycleDeadline } from '../../shared/sales-loss';
@@ -10,6 +12,7 @@ import {
   salesCreateSchema,
   trackingKey,
   salesFollowupSchema,
+  salesFollowupChangeSchema,
   salesResultSchema,
   salesReceiptSchema,
   type SalesCaseDto,
@@ -84,7 +87,7 @@ export function salesGate(
 }
 const joins = `JOIN customers c ON c.agency_id=s.agency_id AND c.id=s.customer_id JOIN insurance_branches b ON b.agency_id=s.agency_id AND b.id=s.branch_id JOIN agency_memberships m ON m.agency_id=s.agency_id JOIN users u ON u.id=m.user_id JOIN agencies a ON a.id=s.agency_id`;
 const readJoins = `${joins} ${renewalSourceJoins}`;
-const columns = `s.tracking_key IS NOT NULL isExternal,s.tracking_label trackingLabel,(SELECT json_extract(v.details_json,'$.plate') FROM customer_vehicles v WHERE v.agency_id=s.agency_id AND v.customer_id=s.customer_id AND v.id=s.tracking_vehicle_id) trackedPlate,s.id,s.customer_id customerId,c.display_name customerName,s.branch_id branchId,b.name branchName,s.data_classification dataClassification,s.context_kind context,CASE WHEN s.context_kind='RENEWAL' THEN r.state ELSE s.result END result,s.renewal_id renewalId,s.source_policy_id sourcePolicyId,s.cycle_date cycleDate,s.date_basis dateBasis,s.version,s.created_at createdAt,s.predecessor_case_id predecessorCaseId`;
+const columns = `s.tracking_key IS NOT NULL isExternal,s.tracking_label trackingLabel,(SELECT json_extract(v.details_json,'$.plate') FROM customer_vehicles v WHERE v.agency_id=s.agency_id AND v.customer_id=s.customer_id AND v.id=s.tracking_vehicle_id) trackedPlate,s.id,s.customer_id customerId,c.display_name customerName,s.branch_id branchId,b.name branchName,s.data_classification dataClassification,s.context_kind context,CASE WHEN s.context_kind='RENEWAL' THEN r.state ELSE s.result END result,s.renewal_id renewalId,s.source_policy_id sourcePolicyId,${sharedDate('s')} cycleDate,${sharedDate('s', true)} dateBasis,s.version,s.created_at createdAt,s.predecessor_case_id predecessorCaseId`;
 export async function listSales(db: D1Database, ctx: Ctx, raw: unknown) {
   const active = member(ctx);
   for (const action of ['customer.read', 'quote.read']) {
@@ -125,6 +128,7 @@ export async function listSales(db: D1Database, ctx: Ctx, raw: unknown) {
   }
   if (q.result === 'OPEN')
     where.push(
+      `NOT ${soldSourceCase}`,
       "(s.result='OPEN' OR (s.context_kind='RENEWAL' AND r.closed_at IS NULL AND r.state NOT IN ('WON','LOST','VOIDED') AND p.status='ACTIVE' AND p.archived_at IS NULL AND c.archived_at IS NULL))",
     );
   if (q.cursor) {
@@ -194,7 +198,7 @@ export async function salesTask(db: D1Database, ctx: Ctx, id: string) {
     }>([
       db
         .prepare(
-          `SELECT t.id taskId,t.version taskVersion,t.due_at dueAt,t.assignee_membership_id assigneeMembershipId FROM sales_cases s ${readJoins} JOIN tasks t ON t.agency_id=s.agency_id AND t.customer_id=s.customer_id AND ((s.context_kind='NEW_BUSINESS' AND t.id=s.active_task_id AND t.kind='GENERAL' AND EXISTS(SELECT 1 FROM sales_case_tasks l WHERE l.agency_id=s.agency_id AND l.case_id=s.id AND l.task_id=t.id)) OR (s.context_kind='RENEWAL' AND t.renewal_id=r.id AND t.kind='RENEWAL_FOLLOWUP' AND t.assignee_membership_id IS r.assignee_membership_id)) WHERE s.agency_id=? AND s.id=? AND t.status='OPEN' AND (s.result='OPEN' OR (s.context_kind='RENEWAL' AND r.closed_at IS NULL AND r.state NOT IN ('WON','LOST','VOIDED') AND p.status='ACTIVE' AND p.archived_at IS NULL AND c.archived_at IS NULL)) AND ${g.sql} AND ${renewalSourceReadGate}`,
+          `SELECT t.id taskId,t.version taskVersion,t.due_at dueAt,t.assignee_membership_id assigneeMembershipId FROM sales_cases s ${readJoins} JOIN tasks t ON t.agency_id=s.agency_id AND t.customer_id=s.customer_id AND ((s.context_kind='NEW_BUSINESS' AND t.id=s.active_task_id AND t.kind='GENERAL' AND EXISTS(SELECT 1 FROM sales_case_tasks l WHERE l.agency_id=s.agency_id AND l.case_id=s.id AND l.task_id=t.id)) OR (s.context_kind='RENEWAL' AND t.renewal_id=r.id AND t.kind='RENEWAL_FOLLOWUP' AND t.assignee_membership_id IS r.assignee_membership_id)) WHERE s.agency_id=? AND s.id=? AND t.status='OPEN' AND NOT ${soldSourceCase} AND (s.result='OPEN' OR (s.context_kind='RENEWAL' AND r.closed_at IS NULL AND r.state NOT IN ('WON','LOST','VOIDED') AND p.status='ACTIVE' AND p.archived_at IS NULL AND c.archived_at IS NULL)) AND ${g.sql} AND ${renewalSourceReadGate}`,
         )
         .bind(m.agencyId, id, ...g.args),
     ])
@@ -279,7 +283,9 @@ export async function writeSales(
   raw: unknown,
   key: string,
 ): Promise<{ data: SalesCommandResult; replayed: boolean }> {
-  const input = kind === 'create' ? salesCreateSchema.parse(raw) : salesFollowupSchema.parse(raw),
+  const input =
+      kind === 'create' ? salesCreateSchema.parse(raw) : salesFollowupChangeSchema.parse(raw),
+    correction = 'sharedDate' in input ? input : null,
     m = member(ctx),
     action = `sales.case.${kind}`,
     hash = await computePayloadHash({ action, targetId, input });
@@ -357,27 +363,31 @@ export async function writeSales(
     caseId = crypto.randomUUID();
     taskId = crypto.randomUUID();
   } else {
-    const f = salesFollowupSchema.parse(input);
+    const f = salesFollowupChangeSchema.parse(input);
     existing = await salesDetail(db, ctx, targetId);
     if (existing.context !== 'NEW_BUSINESS') throw new SalesError('RENEWAL_USE_EXISTING_WORKFLOW');
     const task = await salesTask(db, ctx, targetId);
     if (
       existing.result !== 'OPEN' ||
       existing.version !== f.expectedCaseVersion ||
-      task.taskId !== f.expectedTaskId ||
-      task.taskVersion !== f.expectedTaskVersion
+      ('expectedTaskId' in f &&
+        (task.taskId !== f.expectedTaskId || task.taskVersion !== f.expectedTaskVersion))
     )
       throw new SalesError('CONFLICT');
     const deadline = remainingCycleDeadline(existing.cycleDate, existing.predecessorCaseId);
-    if (deadline && (f.dueAt <= new Date().toISOString() || !beforeCycleDate(f.dueAt, deadline)))
+    if (
+      'dueAt' in f &&
+      deadline &&
+      (f.dueAt <= new Date().toISOString() || !beforeCycleDate(f.dueAt, deadline))
+    )
       throw new SalesError('NEXT_CYCLE_DATE_INVALID', 400);
     customerId = existing.customerId;
     branchId = existing.branchId;
     caseId = targetId;
     taskId = task.taskId;
     caseVersion = existing.version + 1;
-    taskVersion = task.taskVersion + 1;
-    dueAt = f.dueAt;
+    taskVersion = task.taskVersion + (correction ? 0 : 1);
+    dueAt = 'dueAt' in f ? f.dueAt : task.dueAt;
   }
   const p = await parent(db, ctx, customerId, branchId, true);
   if (p.c.archived_at || (kind === 'create' && p.b.status !== 'ACTIVE'))
@@ -399,7 +409,7 @@ export async function writeSales(
   const authority =
     kind === 'create'
       ? `SELECT 1 FROM (SELECT ? agency_id,? customer_id,? branch_id,? data_classification) s ${joins} JOIN (SELECT ? assignee_membership_id) t WHERE s.agency_id=? AND c.archived_at IS NULL AND b.status='ACTIVE' AND b.data_classification=? AND ${g.sql}`
-      : `SELECT 1 FROM sales_cases s ${joins} JOIN tasks t ON t.agency_id=s.agency_id AND t.id=s.active_task_id WHERE s.agency_id=? AND s.id=? AND c.archived_at IS NULL AND ${g.sql}`;
+      : `SELECT 1 FROM sales_cases s ${joins} JOIN tasks t ON t.agency_id=s.agency_id AND t.id=s.active_task_id WHERE s.agency_id=? AND s.id=? AND c.archived_at IS NULL AND NOT ${soldSourceCase} AND ${g.sql}`;
   statements.push(
     assertion(
       db,
@@ -431,7 +441,9 @@ export async function writeSales(
         JOIN policies p ON p.agency_id=r.agency_id AND p.id=r.expiring_policy_id AND p.branch_id=s.branch_id
         JOIN insurance_branches pb ON pb.agency_id=p.agency_id AND pb.id=p.branch_id
         LEFT JOIN policy_vehicle_snapshots pv ON pv.agency_id=p.agency_id AND pv.policy_id=p.id
-        WHERE r.state='LOST' AND p.archived_at IS NULL AND p.status='ACTIVE' AND pv.vehicle_id IS ?
+        WHERE r.state='LOST' AND p.archived_at IS NULL AND p.status IN ('ACTIVE','CANCELLED') AND pv.vehicle_id IS ?
+        AND NOT EXISTS(SELECT 1 FROM policy_cancellations pc WHERE pc.agency_id=p.agency_id AND pc.policy_id=p.id AND pc.reason_code='VEHICLE_SOLD')
+        AND NOT EXISTS(SELECT 1 FROM loss_reasons lr WHERE lr.agency_id=r.agency_id AND lr.id=r.loss_reason_id AND lr.code='VEHICLE_SOLD')
         AND ${renewalReadGate} AND m.id=?
         AND NOT EXISTS(SELECT 1 FROM sales_cases d WHERE d.agency_id=s.agency_id AND
         ((d.renewal_id=r.id AND d.current_result_id IS NOT NULL) OR (d.tracking_key='renewal:'||r.id AND d.result<>'VOIDED')))`,
@@ -498,17 +510,18 @@ export async function writeSales(
         .bind(crypto.randomUUID(), m.agencyId, caseId, taskId, now),
     );
   } else {
-    const f = salesFollowupSchema.parse(input);
-    statements.push(
-      db
-        .prepare(
-          "UPDATE tasks SET due_at=?,version=version+1,updated_at=? WHERE agency_id=? AND id=? AND version=? AND status='OPEN' AND kind='GENERAL'",
-        )
-        .bind(dueAt, now, m.agencyId, taskId, f.expectedTaskVersion),
-      db
-        .prepare('INSERT INTO d1_cas_assertions(id,expected,actual) VALUES(?,1,changes())')
-        .bind(crypto.randomUUID()),
-    );
+    const f = salesFollowupChangeSchema.parse(input);
+    if ('expectedTaskId' in f)
+      statements.push(
+        db
+          .prepare(
+            "UPDATE tasks SET due_at=?,version=version+1,updated_at=? WHERE agency_id=? AND id=? AND version=? AND status='OPEN' AND kind='GENERAL'",
+          )
+          .bind(dueAt, now, m.agencyId, taskId, f.expectedTaskVersion),
+        db
+          .prepare('INSERT INTO d1_cas_assertions(id,expected,actual) VALUES(?,1,changes())')
+          .bind(crypto.randomUUID()),
+      );
     statements.push(
       db
         .prepare(
@@ -539,7 +552,7 @@ export async function writeSales(
         now,
       ),
   );
-  const follow = kind === 'followup' ? salesFollowupSchema.parse(input) : null;
+  const follow = kind === 'followup' && !correction ? salesFollowupSchema.parse(input) : null;
   statements.push(
     db
       .prepare(
@@ -550,10 +563,10 @@ export async function writeSales(
         m.agencyId,
         caseId,
         caseVersion,
-        kind === 'create' ? 'CREATED' : 'RESCHEDULED',
+        kind === 'create' ? 'CREATED' : correction ? 'SHARED_DATE' : 'RESCHEDULED',
         taskId,
-        follow?.reasonCode ?? null,
-        follow?.notes ?? null,
+        correction?.dateBasis ?? follow?.reasonCode ?? null,
+        correction?.sharedDate ?? follow?.notes ?? null,
         ctx.userId,
         m.id,
         operationId,

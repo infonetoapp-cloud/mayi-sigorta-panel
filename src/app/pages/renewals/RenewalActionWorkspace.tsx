@@ -106,6 +106,8 @@ export function RenewalActionWorkspace({
   showFollowup,
   directAction,
   issueRequest,
+  quickLoss,
+  recoverFollowup,
   lossCycleFrom,
   onDismissRenewal,
   onRisk,
@@ -116,6 +118,8 @@ export function RenewalActionWorkspace({
   showFollowup: boolean;
   directAction?: 'renew' | 'lost';
   issueRequest?: { revisionId: string; n: number };
+  quickLoss?: boolean;
+  recoverFollowup?: () => void;
   lossCycleFrom?: string;
   onDismissRenewal: () => void;
   onRisk: (risk: TaskOperationRisk) => void;
@@ -208,6 +212,16 @@ export function RenewalActionWorkspace({
                 : 'Açık takip bulunmuyor.'}
           </p>
         )}
+      {recoverFollowup &&
+        !record.loading &&
+        !record.error &&
+        !task &&
+        !planning.loading &&
+        !outcomeTask && (
+          <Button type="button" variant="outline" onClick={recoverFollowup}>
+            Takip bilgilerini kontrol et
+          </Button>
+        )}
       {planning.error && (
         <Button variant="outline" onClick={planning.reload}>
           Takip planını kontrol et
@@ -245,6 +259,7 @@ export function RenewalActionWorkspace({
         <div key={outcomeTask.taskId}>
           <div hidden={showFollowup}>
             <RenewalOutcomesSection
+              quickLoss={quickLoss}
               cycleEnabled
               directAction={directAction}
               issueRequest={issueRequest}

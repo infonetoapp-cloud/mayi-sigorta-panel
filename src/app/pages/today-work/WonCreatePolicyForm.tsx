@@ -1,3 +1,9 @@
+import {
+  usePolicyFinance,
+  PolicyFinanceReview,
+  policySaveLabel,
+} from '../finance/PolicyFinanceFields';
+import type { PolicyFinance } from '../../../shared/finance';
 import { istanbulDay } from '../renewals/renewal-deadline';
 import { vehicleLabel } from '../../../shared/vehicles';
 import { PolicyCurrency, PolicyPeriodFields } from '../policies/PolicyEntryFields';
@@ -35,6 +41,7 @@ import {
   WonPriceOptionStatus,
 } from './won-price-options';
 export interface CreatePolicySnapshot {
+  finance?: PolicyFinance;
   customerId: string;
   insurerId: string;
   branchId: string;
@@ -294,6 +301,8 @@ export function WonCreatePolicyForm({
     });
   }, []);
   function change(key: keyof PolicyDraft, value: string) {
+    if (key === 'currency') finance.reset();
+    if (key === 'paymentMethodId') finance.paymentChanged();
     onEdit?.();
     if (key === 'endDate') endEdited.current = !!value;
     const suggestEnd = key === 'startDate' && !endEdited.current;
@@ -353,6 +362,7 @@ export function WonCreatePolicyForm({
         ?.focus();
       return null;
     }
+    if (!finance.validate()) return null;
     if (differences().length && !reason) {
       setError('Teklif ile poliçe arasındaki farkın nedenini seçin.');
       return null;
@@ -376,6 +386,7 @@ export function WonCreatePolicyForm({
         : {}),
       policy: {
         customerId: task.customerId,
+        ...(finance.value ? { finance: finance.value } : {}),
         insurerId: draft.insurerId,
         branchId: draft.branchId,
         productId: draft.productId,
@@ -408,6 +419,7 @@ export function WonCreatePolicyForm({
   const [reviewSignature, setReviewSignature] = useState('');
   const payments = policyPaymentChoices(catalogs?.paymentMethods ?? []);
   const method = payments.find((r) => r.id === draft.paymentMethodId);
+  const finance = usePolicyFinance(draft, method?.code, onEdit);
   const range = method ? policyInstallmentRange(method.code, method.maxInstallments) : null;
   const blocked = disabled || busy;
   const products = catalogs ? matchingPolicyProducts(catalogs, draft) : [];
@@ -456,7 +468,10 @@ export function WonCreatePolicyForm({
     }
     setQuote(q);
     setPrice(chosenPrice);
-    if (switched) setReason('');
+    if (switched) {
+      finance.reset();
+      setReason('');
+    }
     setError('');
     setDraft((d) => {
       const next = { ...d };
@@ -755,8 +770,7 @@ export function WonCreatePolicyForm({
       )}
       {step !== 1 && !(directRenewal && step === 0) && (
         <p className="issue-help">
-          Sigorta şirketinde düzenlenen poliçeyi CRM'e kaydediyorsunuz. Bu işlem ödeme çekmez veya
-          tahsilat kaydetmez.
+          Bu işlem müşteriden para çekmez. Yalnızca aldığınız ödemeyi girin.
         </p>
       )}
       <fieldset disabled={blocked}>
@@ -995,6 +1009,7 @@ export function WonCreatePolicyForm({
                 </div>
               </details>
             )}
+            {finance.fields}
             {(quote || price) && differences().length > 0 && (
               <div className="issue-difference">
                 <p>Seçilen tekliften farklı: {differences().join(', ')}.</p>
@@ -1081,6 +1096,13 @@ export function WonCreatePolicyForm({
                     : ' · Tek çekim / taksitsiz'}
                 </dd>
               </div>
+              {review.policy.finance && (
+                <PolicyFinanceReview
+                  finance={review.policy.finance}
+                  premium={review.policy.grossPremium}
+                  currency={review.policy.currency}
+                />
+              )}
               {review.differenceReasonCode && (
                 <div>
                   <dt>Teklif farkı</dt>
@@ -1111,7 +1133,7 @@ export function WonCreatePolicyForm({
           )}
           {!(directRenewal && step === 0) && (
             <Button type="submit" disabled={!!sourcePolicyId && !sourcePolicy}>
-              {step === 2 ? 'Poliçeyi kaydet' : 'Devam et'}
+              {step === 2 ? policySaveLabel(review?.policy.finance, 'Poliçeyi kaydet') : 'Devam et'}
             </Button>
           )}
         </div>

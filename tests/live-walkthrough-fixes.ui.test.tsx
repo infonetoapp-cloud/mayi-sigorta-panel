@@ -97,14 +97,12 @@ describe('new customer form', () => {
     vi.stubGlobal('fetch', fetcher);
     return fetcher;
   }
-  it('preselects the agency default insurer without marking the form as changed', async () => {
-    insurersAnd(() => undefined);
+  it('leaves the insurer choice to policy creation and does not load the catalog', async () => {
+    const fetcher = insurersAnd(() => undefined);
     mount('/customers/new');
-    await waitFor(() =>
-      expect((screen.getByLabelText('Sigorta şirketi') as unknown as HTMLSelectElement).value).toBe(
-        'usual',
-      ),
-    );
+    expect(await screen.findByLabelText('Ad')).toBeTruthy();
+    expect(screen.queryByLabelText('Sigorta şirketi')).toBeNull();
+    expect(fetcher.mock.calls.some(([url]) => url === '/api/catalogs/insurers')).toBe(false);
   });
   it('points to an existing customer with the same phone instead of blocking', async () => {
     const fetcher = insurersAnd((url) =>
@@ -168,7 +166,7 @@ describe('policy list views', () => {
 });
 
 describe('renewal follow-up and closure', () => {
-  it('shows each open renewal’s next follow-up, flags late ones and missing ones', async () => {
+  it('keeps open renewals visible regardless of private task state without separate follow-up warnings', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) =>
@@ -190,15 +188,19 @@ describe('renewal follow-up and closure', () => {
                 },
               ],
               nextCursor: null,
+              tracking: [],
             })
           : reply(null, 404),
       ),
     );
     mount('/renewals');
-    expect(await screen.findByText('Takip planlanmadı')).toBeTruthy();
-    expect(screen.getByText('Takip gecikti')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Vadesi geçen' })).toBeTruthy();
-    expect(screen.getAllByRole('columnheader', { name: 'Sıradaki takip' })).toHaveLength(1);
+    expect(await screen.findByText('Takipsiz Müşteri')).toBeTruthy();
+    expect(screen.getByText('Örnek Müşteri')).toBeTruthy();
+    expect(screen.getByText('Görünmeyen Takip')).toBeTruthy();
+    expect(screen.queryByText('Takip planlanmadı')).toBeNull();
+    expect(screen.queryByText('Takip gecikti')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Vadesi geçen' })).toBeNull();
+    expect(screen.queryByRole('columnheader', { name: 'Sıradaki takip' })).toBeNull();
     expect(screen.queryByText('İletişim bekleniyor')).toBeNull();
   });
   it('says why, when and by whom a lost renewal was closed', async () => {

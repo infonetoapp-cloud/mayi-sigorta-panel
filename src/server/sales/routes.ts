@@ -1,3 +1,4 @@
+import { FinanceError } from '../finance/service';
 import {
   correctSalesWon,
   issueSalesWonCorrectionGrant,
@@ -55,7 +56,7 @@ export function registerSalesRoutes(app: Hono<{ Bindings: Env }>, deps: AppDepen
     message = 'İşlem tamamlanamadı. Güncel kaydı ve yetkilerinizi kontrol edin.',
   ) => c.json({ success: false, error: { code, message } }, status);
   const error = (c: Context<{ Bindings: Env }>, e: unknown) =>
-    e instanceof SalesError || e instanceof RenewalCommandError
+    e instanceof SalesError || e instanceof RenewalCommandError || e instanceof FinanceError
       ? fail(
           c,
           e.status,

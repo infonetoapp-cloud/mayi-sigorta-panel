@@ -1,3 +1,5 @@
+import { verifySalesRecovery } from '../scripts/recovery/sales-data-proof';
+import { verifySalesLossRecovery } from '../scripts/recovery/sales-loss-proof';
 // @vitest-environment node
 import { it, expect, afterAll, beforeAll, vi } from 'vitest';
 import * as profile from '../src/shared/customer-profile';
@@ -28,6 +30,8 @@ beforeAll(async () => {
   await f.seed('track-foreign', 'OWNER', false, 'other');
   for (const [code, scope] of [
     ['customer.read', 'AGENCY'],
+    ['policy.read', 'AGENCY'],
+    ['renewal.read', 'AGENCY'],
     ['quote.read', 'AGENCY'],
     ['quote.manage', 'AGENCY'],
     ['task.create', 'UNSCOPED'],
@@ -182,15 +186,94 @@ it('accepts only one simultaneous tracking request and respects the exact call d
   expect(replies.map((r) => r.status).sort()).toEqual([201, 409]);
   const day = vi.spyOn(profile, 'istanbulToday');
   try {
+    const inbox = async (cookie = staff, params = '') =>
+      (
+        await data<{ tracking: TrackingPage['items'] }>(
+          await f.request('/api/renewals?inbox=1' + params, 'GET', cookie),
+        )
+      ).tracking;
     day.mockReturnValue('2032-11-11');
+    expect((await inbox()).some((r) => r.trackingLabel === 'Daire')).toBe(false);
+    expect(await inbox(staff, '&q=Daire')).toMatchObject([
+      { trackingLabel: 'Daire', manualDay: 1 },
+    ]);
+    expect(await inbox(foreign, '&q=Daire')).toEqual([]);
     expect((await list('due&q=Daire')).items).toEqual([]);
     for (const current of ['2032-11-12', '2032-12-13']) {
       day.mockReturnValue(current);
+      expect((await inbox()).filter((r) => r.trackingLabel === 'Daire')).toMatchObject([
+        { trackingLabel: 'Daire', manualDay: 1 },
+      ]);
       expect((await list('due&q=Daire', staff)).items).toMatchObject([
         { trackingLabel: 'Daire', manualDay: 1 },
       ]);
     }
   } finally {
     day.mockRestore();
+  }
+});
+
+it('keeps a case with no shared date visible and never substitutes another worker’s private reminder', async () => {
+  const hidden = '2098-01-04T06:00:00.000Z';
+  const created = await data<SalesCommandResult>(
+    await post(path(), {
+      context: 'NEW_BUSINESS',
+      branchId: 'b',
+      cycleDate: null,
+      dateBasis: 'MANUAL',
+      followup: { dueAt: hidden },
+      confirmSimilar: true,
+    }),
+    201,
+  );
+  const read = async (params: string) =>
+    data<{ tracking: TrackingPage['items']; nextCursor: string | null }>(
+      await f.request('/api/renewals?inbox=1&customerId=' + customerId + params, 'GET', staff),
+    );
+  const all = await read('');
+  expect(all.tracking.filter((entry) => entry.id === created.caseId)).toMatchObject([
+    { cycleDate: null, origin: 'CASE', canResolve: 0, canCorrectDate: 1 },
+  ]);
+  expect(JSON.stringify(all)).not.toContain(hidden);
+  const endpoint = 'sales-cases/' + created.caseId + '/followup';
+  const state = () => f.db.prepare('SELECT * FROM tasks WHERE id=?').bind(created.taskId).first();
+  const before = await state();
+  const key = crypto.randomUUID(),
+    command = { expectedCaseVersion: 1, sharedDate: '2030-01-03', dateBasis: 'KNOWN_END_DATE' };
+  const result = await data<SalesCommandResult>(await post(endpoint, command, key, staff));
+  expect(result.caseVersion).toBe(2);
+  expect(await data(await post(endpoint, command, key, staff))).toEqual(result);
+  expect((await post(endpoint, { ...command, sharedDate: '2032-01-01' })).status).toBe(409);
+  expect(
+    (await post(endpoint, { ...command, expectedCaseVersion: 2, sharedDate: '2030-02-30' })).status,
+  ).toBe(400);
+  expect(
+    (await read('&q=Deneme')).tracking.find((item) => item.id === created.caseId),
+  ).toMatchObject({ caseVersion: 2, cycleDate: command.sharedDate, dateBasis: 'KNOWN_END_DATE' });
+  const next = {
+    ...command,
+    expectedCaseVersion: 2,
+    sharedDate: '2032-06-16',
+    dateBasis: 'MANUAL',
+  };
+  const race = await Promise.all(
+    [staff, owner].map((cookie) => post(endpoint, next, crypto.randomUUID(), cookie)),
+  );
+  expect(race.map((x) => x.status).sort()).toEqual([200, 409]);
+  expect(await state()).toEqual(before);
+  expect(
+    await data(await f.request('/api/sales-cases/' + created.caseId, 'GET', owner)),
+  ).toMatchObject({ version: 3, cycleDate: next.sharedDate, dateBasis: 'MANUAL' });
+  const query = async (sql: string) => (await f.db.prepare(sql).all()).results;
+  await verifySalesRecovery(query);
+  await verifySalesLossRecovery(query);
+  const first = await read('&limit=1');
+  if (first.nextCursor) {
+    const changed = await f.request(
+      '/api/renewals?inbox=1&limit=1&q=Deneme&cursor=' + encodeURIComponent(first.nextCursor),
+      'GET',
+      staff,
+    );
+    expect(changed.status).toBe(400);
   }
 });

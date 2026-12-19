@@ -168,11 +168,12 @@ async function verifyOwnerWorkflow(page, role) {
   await firstName.fill('Denetim');
   await page.getByLabel('Soyad', { exact: true }).fill('Sentetik');
   const save = page.getByRole('button', { name: 'Müşteriyi kaydet', exact: true });
-  const customerNumber = page.getByLabel('Şirket müşteri no (isteğe bağlı)', { exact: true });
-  await page.getByLabel('Sigorta şirketi', { exact: true }).selectOption('demo-insurer');
+  assert.equal(await page.getByLabel('Sigorta şirketi', { exact: true }).count(), 0);
+  const birthday = page.getByLabel('Doğum tarihi');
+  await birthday.fill('2999-01-01');
   await save.click();
   assert.equal(
-    await customerNumber.evaluate((element) => element === globalThis.document.activeElement),
+    await birthday.evaluate((element) => element === globalThis.document.activeElement),
     true,
   );
   stage = 'customer-draft-dialog';
@@ -183,7 +184,7 @@ async function verifyOwnerWorkflow(page, role) {
   await draft.waitFor({ state: 'hidden' });
   assert.equal(await firstName.inputValue(), 'Denetim');
   stage = 'customer-save';
-  await customerNumber.fill('000421');
+  await birthday.fill('2000-02-29');
   await save.click();
   await page.getByRole('heading', { name: 'Denetim Sentetik', exact: true }).waitFor();
   stage = 'sales-create';

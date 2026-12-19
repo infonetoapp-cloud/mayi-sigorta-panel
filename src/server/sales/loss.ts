@@ -1,3 +1,5 @@
+import { soldSourceCase } from './next-cycle-coverage';
+import { sharedDate } from './shared-date';
 import { member, salesGate, SalesError, salesDetail } from './service';
 import type { AuthenticatedUserContext } from '../auth/identity';
 import { computePayloadHash } from '../mutations/canonical';
@@ -51,10 +53,10 @@ async function source(
         .prepare(
           `SELECT s.version caseVersion,s.customer_id customerId,s.branch_id branchId,
  CASE WHEN s.data_classification='HEALTH' OR b.data_classification='HEALTH' THEN 'HEALTH' ELSE 'GENERAL' END classification,
- s.cycle_date cycleDate,s.result,s.active_task_id activeTaskId,t.id taskId,t.version taskVersion,t.status taskStatus,b.status branchStatus,c.archived_at archived,
+ ${sharedDate('s')} cycleDate,s.result,s.active_task_id activeTaskId,t.id taskId,t.version taskVersion,t.status taskStatus,b.status branchStatus,c.archived_at archived,
  ${coverageDate ? successorCovered('?') : '0'} covered,
  CASE WHEN ${createGate} THEN 1 ELSE 0 END canCreate ${joins}
- WHERE s.agency_id=? AND s.id=? AND ${linked} AND ${g.sql} AND t.id=${taskId ? '?' : 's.active_task_id'} LIMIT 2`,
+ WHERE s.agency_id=? AND s.id=? AND ${linked} AND ${g.sql} ${taskId ? '' : `AND NOT ${soldSourceCase}`} AND t.id=${taskId ? '?' : 's.active_task_id'} LIMIT 2`,
         )
         .bind(
           ...(coverageDate ? [coverageDate, coverageDate] : []),
@@ -313,7 +315,7 @@ export async function closeSalesLost(
   const statements: D1PreparedStatement[] = [
     db
       .prepare(
-        `INSERT INTO d1_cas_assertions(id,expected,actual,failure_code) SELECT ?,1,CASE WHEN EXISTS(SELECT 1 ${joins} WHERE ${authority}) THEN 1 ELSE 0 END,'MEMBERSHIP_PERMISSION_NOT_FOUND'`,
+        `INSERT INTO d1_cas_assertions(id,expected,actual,failure_code) SELECT ?,1,CASE WHEN EXISTS(SELECT 1 ${joins} WHERE ${authority} AND NOT ${soldSourceCase}) THEN 1 ELSE 0 END,'MEMBERSHIP_PERMISSION_NOT_FOUND'`,
       )
       .bind(crypto.randomUUID(), ...args),
     db

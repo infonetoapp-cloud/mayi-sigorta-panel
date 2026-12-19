@@ -38,6 +38,7 @@ const endSession = () => {
 };
 
 export function SalesIssueSection({
+  directCreate,
   tracking,
   caseId,
   expectedTaskId,
@@ -47,6 +48,7 @@ export function SalesIssueSection({
   onRisk,
   onChanged,
 }: {
+  directCreate?: boolean;
   tracking?: { label: string; startDate?: string };
   caseId: string;
   expectedTaskId: string;
@@ -73,6 +75,7 @@ export function SalesIssueSection({
   const heading = useRef<HTMLHeadingElement>(null),
     alert = useRef<HTMLParagraphElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const directOpened = useRef(false);
   const handledRequest = useRef<typeof issueRequest>(undefined);
   const unresolved = busy || formBusy || !!pending;
   function closeEditor() {
@@ -102,6 +105,11 @@ export function SalesIssueSection({
   }, [error]);
 
   useEffect(() => {
+    if (directCreate && !directOpened.current && !issueRequest && !context && canOperate()) {
+      directOpened.current = true;
+      void load('CREATE_POLICY');
+      return;
+    }
     if (!issueRequest || handledRequest.current === issueRequest || context || !canOperate())
       return;
     handledRequest.current = issueRequest;

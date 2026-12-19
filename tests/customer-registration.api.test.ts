@@ -50,6 +50,119 @@ async function create(payload: unknown, key = crypto.randomUUID(), cookie = owne
 async function count() {
   return (await f.db.prepare('SELECT count(*) n FROM customers').first<{ n: number }>())!.n;
 }
+it('creates an individual with optional encrypted identity and birth date, masks the result and replays only the same input', async () => {
+  const nationalId = '4'.repeat(11),
+    key = crypto.randomUUID();
+  const payload = { ...individual, nationalId, birthDate: '2000-02-29' };
+  const response = await create(payload, key);
+  expect(response.status).toBe(201);
+  const body = (await response.json()) as {
+    data: { id: string; hasIdentity: boolean; identityMasked: string; birthDate: string };
+  };
+  expect(JSON.stringify(body).includes(nationalId)).toBe(false);
+  expect(body.data).toMatchObject({
+    hasIdentity: true,
+    identityMasked: '***',
+    birthDate: payload.birthDate,
+  });
+  const id = body.data.id;
+  const row = await f.db.prepare('SELECT * FROM customers WHERE id=?').bind(id).first();
+  expect(row?.identity_type).toBe('TCKN');
+  expect(row?.identity_ciphertext).toBeTruthy();
+  expect(row?.identity_search_hash).toBeTruthy();
+  expect(JSON.stringify(row).includes(nationalId)).toBe(false);
+  const replay = await create(payload, key);
+  expect(replay.status).toBe(201);
+  expect(await replay.json()).toMatchObject({ data: { id } });
+  expect((await create({ ...payload, nationalId: '5'.repeat(11) }, key)).status).toBe(409);
+  const root = '/api/customers/' + id;
+  const details = await f.request(root, 'GET', owner);
+  expect((await details.text()).includes(nationalId)).toBe(false);
+  expect((await f.request(root + '/identity', 'GET', denied)).status).toBe(403);
+  const revealed = await f.request(root + '/identity', 'GET', owner);
+  expect(revealed.status).toBe(200);
+  expect(
+    ((await revealed.json()) as { data: { identityValue: string } }).data.identityValue ===
+      nationalId,
+  ).toBe(true);
+  const search = await f.request(
+    '/api/customers/search-sensitive',
+    'POST',
+    owner,
+    { identityType: 'TCKN', identityValue: nationalId },
+    await f.csrf(owner),
+  );
+  expect(search.status).toBe(200);
+  expect(await search.json()).toMatchObject({ data: [{ id, identityMasked: '***' }] });
+  for (const table of ['operation_receipts', 'audit_events']) {
+    const contents = await f.db.prepare('SELECT * FROM ' + table).all();
+    expect(JSON.stringify(contents.results).includes(nationalId)).toBe(false);
+  }
+  expect(
+    await f.db
+      .prepare('SELECT id FROM external_customer_references WHERE customer_id=?')
+      .bind(id)
+      .first(),
+  ).toBeNull();
+});
+it('rejects malformed or cross-type identity, invalid date and denied identity writes without creating partial customers', async () => {
+  const before = await count(),
+    nationalId = '7'.repeat(11);
+  for (const payload of [
+    { ...individual, nationalId: ' ' },
+    { ...individual, nationalId: '1'.repeat(10) },
+    { ...individual, nationalId: '2'.repeat(12) },
+    { ...individual, nationalId: 'abc' },
+    { ...company, nationalId },
+    { ...individual, nationalId, birthDate: '2025-02-29' },
+    { ...individual, nationalId, birthDate: '2999-01-01' },
+  ]) {
+    const result = await create(payload);
+    expect(result.status).toBe(400);
+    expect((await result.text()).includes(nationalId)).toBe(false);
+  }
+  expect((await create({ ...individual, nationalId }, crypto.randomUUID(), denied)).status).toBe(
+    403,
+  );
+  expect(await count()).toBe(before);
+  expect(
+    (await create({ ...individual, birthDate: '1996-02-29' }, crypto.randomUUID(), denied)).status,
+  ).toBe(201);
+});
+it('prevents simultaneous duplicate registration even with different names, without leaking the existing customer', async () => {
+  const before = await count(),
+    nationalId = '6'.repeat(11);
+  const attempts = await Promise.all(
+    ['Bir', 'İki'].map((firstName) => create({ ...individual, firstName, nationalId })),
+  );
+  expect(attempts.map((x) => x.status).sort()).toEqual([201, 409]);
+  const saved = (await attempts.find((x) => x.status === 201)!.json()) as { data: { id: string } };
+  const conflict = await attempts.find((x) => x.status === 409)!.text();
+  expect(conflict.includes(nationalId) || conflict.includes(saved.data.id)).toBe(false);
+  expect(JSON.parse(conflict)).toMatchObject({ error: { code: 'CUSTOMER_REGISTRATION_CONFLICT' } });
+  expect(await count()).toBe(before + 1);
+});
+it('rolls back the new person and the identity when saving the audit fails, then permits a safe retry', async () => {
+  const key = crypto.randomUUID(),
+    payload = { ...individual, nationalId: '3'.repeat(11) },
+    before = await count();
+  await f.db.exec(
+    "CREATE TRIGGER fail_registration BEFORE INSERT ON audit_events WHEN NEW.action='customer.create' BEGIN SELECT RAISE(ABORT,'fixture'); END;",
+  );
+  try {
+    expect((await create(payload, key)).status).not.toBe(201);
+    expect(await count()).toBe(before);
+    expect(
+      await f.db
+        .prepare('SELECT id FROM operation_receipts WHERE idempotency_key=?')
+        .bind(key)
+        .first(),
+    ).toBeNull();
+  } finally {
+    await f.db.exec('DROP TRIGGER fail_registration;');
+  }
+  expect((await create(payload, key)).status).toBe(201);
+});
 it('repairs missing legacy company identifiers through their existing authorized operations', async () => {
   const id = 'reg-legacy-company';
   const root = `/api/customers/${id}`;

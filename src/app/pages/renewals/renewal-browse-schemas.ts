@@ -51,9 +51,38 @@ const item = z.object({
 
 export const renewalBrowsePageSchema = z.object({
   items: z.array(item),
+  tracking: z
+    .array(
+      z.object({
+        id: text,
+        caseVersion: version.nullable().optional(),
+        canResolve: z.union([z.literal(0), z.literal(1)]).optional(),
+        canCorrectDate: z.union([z.literal(0), z.literal(1)]).optional(),
+        customerId: text,
+        customerName: text,
+        branchName: text,
+        branchId: text,
+        cycleDate: nullableText,
+        dateBasis: z.enum(['KNOWN_END_DATE', 'MANUAL']),
+        trackingLabel: nullableText,
+        plate: nullableText,
+        insurerName: nullableText,
+        policyNumber: nullableText,
+        external: z.number(),
+        origin: z.enum(['EXTERNAL', 'RENEWAL', 'LEGACY', 'REVIEW', 'CASE']),
+        vehicleId: nullableText,
+        manualDay: z.number(),
+      }),
+    )
+    .optional(),
   nextCursor: text.nullable(),
 });
 
+export const renewalInboxSchema = renewalBrowsePageSchema.required({ tracking: true }).extend({
+  previews: z
+    .array(item.pick({ customer: true, policy: true, renewalAvailableOn: true }))
+    .default([]),
+});
 const detail = item.extend({
   issuedPolicyId: text.optional(),
   phone: nullableText,

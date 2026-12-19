@@ -1,0 +1,180 @@
+.renewal-inbox {
+  container: inbox / inline-size;
+  min-width: 0;
+}
+.inbox-search,
+.inbox-links,
+.inbox-actions {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+.inbox-search {
+  margin-block: var(--space-3);
+}
+.inbox-links {
+  margin-bottom: var(--space-2);
+}
+.inbox-search input {
+  min-width: 0;
+  flex: 1;
+  min-height: 2.75rem;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+  padding-inline: 0.875rem;
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+}
+.inbox-list {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.inbox-list table {
+  width: 100%;
+  text-align: start;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+}
+.inbox-list :is(th, td) {
+  text-align: start;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+  padding: 0.85rem 1rem;
+}
+.inbox-list thead th {
+  background: var(--table-heading);
+  font-size: 0.875rem;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.inbox-list thead th:first-child {
+  border-start-start-radius: var(--radius);
+}
+.inbox-list thead th:last-child {
+  border-start-end-radius: var(--radius);
+  text-align: end;
+  width: 16rem;
+}
+.inbox-list thead th:nth-child(3) {
+  width: 12rem;
+}
+.inbox-list tbody tr + tr > * {
+  border-top: 1px solid var(--border);
+}
+.inbox-list tbody tr:is(:focus-within, :hover) {
+  background: var(--tabs-surface);
+}
+.inbox-list small:not(:empty),
+.inbox-list time {
+  display: block;
+  font-size: 0.9rem;
+  font-weight: 400;
+  margin-block: 0.25rem;
+}
+.inbox-list small {
+  color: var(--muted-foreground);
+}
+.inbox-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.inbox-actions small {
+  text-align: end;
+}
+.inbox-actions [data-slot='button'] {
+  min-height: 2.65rem;
+}
+@container inbox (max-width: 53rem) {
+  .inbox-list {
+    border: 0;
+    background: none;
+  }
+  .inbox-list table,
+  .inbox-list tbody {
+    display: block;
+  }
+  .inbox-list thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .inbox-list tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.25rem 0.75rem;
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    background: var(--card);
+    margin-bottom: 0.75rem;
+    padding: 0.875rem;
+  }
+  .inbox-list tbody tr + tr > * {
+    border-top: 0;
+  }
+  .inbox-list tbody :is(th, td) {
+    padding: 0;
+  }
+  .inbox-list tbody td:not(.inbox-date) {
+    grid-column: 1/-1;
+  }
+  .inbox-list tbody .inbox-date {
+    grid-column: 2;
+    grid-row: 1;
+    text-align: end;
+    max-width: 9rem;
+  }
+  .inbox-actions {
+    margin-top: 0.5rem;
+  }
+  .inbox-actions [data-slot='button'] {
+    flex: 1;
+    min-height: 2.75rem;
+  }
+  .inbox-actions small {
+    text-align: start;
+  }
+}
+@container inbox (max-width: 22rem) {
+  .inbox-list tbody tr {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .inbox-list tbody .inbox-date {
+    grid-column: 1;
+    grid-row: auto;
+    max-width: none;
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    flex-wrap: wrap;
+    text-align: start;
+  }
+  .inbox-search button svg {
+    display: none;
+  }
+}
+
+.next-renewal-choice {
+  display: grid;
+  gap: 1rem;
+  max-width: 34rem;
+}
+.next-renewal-choice p {
+  margin: 0;
+}
+.next-renewal-choice label.next-renewal-stop {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-height: 2.75rem;
+}
+.next-renewal-choice input[type='checkbox'] {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+}

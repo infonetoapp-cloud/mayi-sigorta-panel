@@ -127,7 +127,7 @@ it('keeps a duplicate draft but never offers an override', async () => {
     target: { value: record.receivable.dueDate },
   });
   fireEvent.click(screen.getByLabelText('Borç tutarını onaylıyorum'));
-  fireEvent.click(screen.getByRole('button', { name: 'Alacağı kaydet' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Borcu kaydet' }));
   await screen.findByText(/zaten bir borç kaydı var/);
   expect(amount.value).toBe('100');
   expect(fetcher).toHaveBeenCalledTimes(1);
@@ -201,7 +201,8 @@ it('fills the current balance and agency date without submitting a collection', 
   const fetcher = vi.fn();
   vi.stubGlobal('fetch', fetcher);
   mount();
-  fireEvent.click(screen.getByRole('button', { name: 'Kalan tutarı kullan' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Tamamını aldım' }));
+  fireEvent.change(screen.getByLabelText('Tahsilat tarihi *'), { target: { value: '2026-11-11' } });
   fireEvent.click(screen.getByRole('button', { name: /^Bugün$/ }));
   expect((screen.getByLabelText('Tutar (TRY) *') as HTMLInputElement).value).toBe('100,00');
   expect((screen.getByLabelText('Tahsilat tarihi *') as HTMLInputElement).value).toBe(record.today);
@@ -281,17 +282,24 @@ it('keeps a conflict draft and explicitly compares fresh balance before adopting
         ? reply(null, 409)
         : reply({ receivableId: 'f1', version: 3, entryId: 'e1' })
       : reply(
-          posts === 1 ? updated : { ...updated, receivable: { ...updated.receivable, version: 3 } },
+          posts === 1
+            ? { ...updated, receivable: { ...updated.receivable, dueDate: '2026-12-20' } }
+            : { ...updated, receivable: { ...updated.receivable, version: 3 } },
         ),
   );
   vi.stubGlobal('fetch', fetcher);
   mount();
   fill();
+  fireEvent.change(screen.getByLabelText(/Yeni vade \(isteğe bağlı\)/), {
+    target: { value: '2026-12-10' },
+  });
+  fireEvent.click(screen.getByLabelText('Bu tutarı acentenin aldığını onaylıyorum'));
   fireEvent.click(screen.getByRole('button', { name: 'Tahsilatı kaydet' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Güncel bilgileri karşılaştır' }));
+  expect(await screen.findByText(/Vade başka bir işlemde değişti/)).toBeTruthy();
   fireEvent.click(await screen.findByRole('button', { name: 'Güncel bilgilerle devam et' }));
   expect((screen.getByLabelText('Tutar (TRY) *') as HTMLInputElement).value).toBe('30.00');
-  expect(screen.getByText(/Kalan alacak/).textContent).toContain('70,00');
+  expect(screen.getByText(/Mevcut borç/).textContent).toContain('70,00');
   fireEvent.click(screen.getByLabelText('Bu tutarı acentenin aldığını onaylıyorum'));
   fireEvent.click(screen.getByRole('button', { name: 'Tahsilatı kaydet' }));
   await waitFor(() => expect(posts).toBe(2));
@@ -299,6 +307,7 @@ it('keeps a conflict draft and explicitly compares fresh balance before adopting
     String(fetcher.mock.calls.filter(([, i]) => i?.method === 'POST')[1]![1]?.body),
   );
   expect(body.expectedVersion).toBe(2);
+  expect(body.nextDueDate).toBeUndefined();
 });
 it('requires a correction reason and appends a reversal without presenting it as a refund', async () => {
   const reverse = {
@@ -349,7 +358,11 @@ it('uses server totals for the filtered collection and does not offer writes to 
     </MemoryRouter>,
   );
   await screen.findByRole('rowheader', { name: /Örnek Müşteri/ });
-  expect(screen.queryByRole('button', { name: 'Borç ekle' })).toBeNull();
+  expect(
+    screen.queryByRole('button', {
+      name: /Borç ekle|Ödeme veya borç ekle|Ödeme ekle|Borcu doğrula|Borç ve ilk ödeme/i,
+    }),
+  ).toBeNull();
   expect(screen.getByLabelText('Filtrelenmiş kayıtların toplamı').textContent).toContain('700,00');
 });
 
@@ -420,7 +433,7 @@ it('isolates malformed list and detail responses and retries the same filters an
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Detayı aç' })),
   );
   const requests = fetcher.mock.calls.map(([path]) => path);
-  const listUrl = '/api/finance/receivables?view=ALL&due=TODAY&cursor=page-2';
+  const listUrl = '/api/finance/receivables?view=OPEN&desk=1&cursor=page-2';
   expect(requests.filter((path) => path.startsWith('/api/finance/receivables?'))).toEqual([
     listUrl,
     listUrl,
@@ -458,6 +471,24 @@ it('shows one creation heading and keeps collection ahead of balance corrections
       if (url.pathname === '/api/finance/receivables')
         return reply({
           items: url.searchParams.has('policyId') ? [] : [record.receivable],
+          ...(url.searchParams.get('desk') && url.searchParams.has('policyId')
+            ? {
+                matches: {
+                  policies: [
+                    {
+                      ...record.receivable,
+                      policyId: 'p1',
+                      premiumMinor: 10000,
+                      startDate: '2026-01-01',
+                      receivableId: null,
+                      state: 'NEW',
+                    },
+                  ],
+                  customers: [],
+                  more: false,
+                },
+              }
+            : {}),
           nextCursor: null,
           canManage: true,
           totals: [],
@@ -474,12 +505,12 @@ it('shows one creation heading and keeps collection ahead of balance corrections
       <FinancePage />
     </MemoryRouter>,
   );
-  fireEvent.click(await screen.findByRole('button', { name: 'Borç ekle' }));
-  const form = await screen.findByRole('form', { name: 'Acente alacağı oluştur' });
+  fireEvent.click(await screen.findByRole('button', { name: 'Borcu doğrula' }));
+  const form = await screen.findByRole('form', { name: 'Borç ve ilk ödeme' });
   expect(
     screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
-  ).toEqual(['Acente alacağı oluştur']);
-  expect(form.contains(screen.getByRole('button', { name: 'Alacağı kaydet' }))).toBe(true);
+  ).toEqual(['Borç ve ilk ödeme']);
+  expect(form.contains(screen.getByRole('button', { name: 'Borcu kaydet' }))).toBe(true);
   expect(form.contains(screen.getByRole('button', { name: 'Vazgeç' }))).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
   creation.unmount();

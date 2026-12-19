@@ -1,3 +1,4 @@
+import { AccessProvider } from '../src/app/access';
 import { CustomerIdentitySection } from '../src/app/components/CustomerIdentitySection';
 import type { CustomerDetailDto } from '../src/shared/types';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -26,20 +27,24 @@ function PolicyDestination() {
 function mount(
   lookup: (url: string) => Promise<Response> = async () =>
     response({ items: [], hasMore: false, nextCursor: null }),
+  permissions: string[] = ['sensitive.identity.read', 'sensitive.identity.write'],
 ) {
   const fetcher = vi.mocked(fetch),
     original = fetcher.getMockImplementation();
   fetcher.mockImplementation((url, init) =>
-    String(url) === '/api/catalogs/insurers'
-      ? Promise.resolve(response([{ id: 'insurer-test', name: 'Test Sigorta' }]))
-      : String(url).startsWith('/api/customers?')
-        ? lookup(String(url))
-        : original!(url, init),
+    String(url).startsWith('/api/customers?') ? lookup(String(url)) : original!(url, init),
   );
   return render(
     <MemoryRouter initialEntries={['/customers/new']}>
       <Routes>
-        <Route path="/customers/new" element={<CustomerCreatePage />} />
+        <Route
+          path="/customers/new"
+          element={
+            <AccessProvider activeSession owner permissions={permissions}>
+              <CustomerCreatePage />
+            </AccessProvider>
+          }
+        />
         <Route path="/customers/:customerId" element={<h1>Modern müşteri profili</h1>} />
         <Route path="/policies/new" element={<PolicyDestination />} />
       </Routes>
@@ -130,7 +135,6 @@ it('checks a single-word company without sending a tax number to search', async 
     pageOf({ ...existing, type: 'COMPANY', displayName: 'Deniz' }),
   );
   const writes = duplicateLookup(lookup);
-  await fillNumber();
   fireEvent.change(screen.getByLabelText('Müşteri türü'), { target: { value: 'COMPANY' } });
   fireEvent.change(screen.getByLabelText('Şirket unvanı'), { target: { value: 'Deniz' } });
   fireEvent.change(screen.getByLabelText('Vergi no (zorunlu)'), {
@@ -177,18 +181,8 @@ it('ends the protected session when the CSRF request discovers revocation', asyn
   document.removeEventListener('mayi-session-ended', ended);
 });
 async function fill() {
-  await fillNumber();
   fireEvent.change(screen.getByLabelText('Ad'), { target: { value: 'Deniz' } });
   fireEvent.change(screen.getByLabelText('Soyad'), { target: { value: 'Yılmaz' } });
-}
-async function fillNumber() {
-  await screen.findByRole('option', { name: 'Test Sigorta' });
-  fireEvent.change(screen.getByLabelText('Sigorta şirketi'), {
-    target: { value: 'insurer-test' },
-  });
-  fireEvent.change(screen.getByLabelText('Şirket müşteri no (isteğe bağlı)'), {
-    target: { value: '000123' },
-  });
 }
 it('validates inline without requests then creates an individual with server-owned authority', async () => {
   const fetcher = vi.fn(async (url: string, _init?: RequestInit) =>
@@ -231,7 +225,6 @@ it('keeps ambiguous creation locked and retries the exact key/body without a dup
     type: 'INDIVIDUAL',
     firstName: 'Deniz',
     lastName: 'Yılmaz',
-    insurerNumber: { insurerId: 'insurer-test', customerNumber: '000123' },
     email: null,
     phone: null,
     address: null,
@@ -263,7 +256,6 @@ it('creates a company without hidden individual fields and keeps safe duplicate/
     type: 'COMPANY',
     companyTitle: 'Deneme AŞ',
     taxNumber: '0012345678',
-    insurerNumber: { insurerId: 'insurer-test', customerNumber: '000123' },
     email: null,
     phone: null,
     address: null,
@@ -327,7 +319,6 @@ it('sends a real employee membership and date-only birthday; supports manual ref
   fireEvent.change(screen.getByLabelText('Şirket unvanı'), {
     target: { value: 'Sentetik Şirket' },
   });
-  await fillNumber();
   fireEvent.change(screen.getByLabelText('Vergi no (zorunlu)'), {
     target: { value: '0012345678' },
   });
@@ -360,7 +351,7 @@ it('focuses a future birthday error without submitting the customer', async () =
   expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
 });
 
-it('omits a cleared number from registration', async () => {
+it('registers without insurer, company number or extra catalog requests', async () => {
   const fetcher = vi.fn(async (url: string, _init?: RequestInit) =>
     url.endsWith('csrf-token')
       ? response({ token: 'csrf' })
@@ -369,13 +360,81 @@ it('omits a cleared number from registration', async () => {
   vi.stubGlobal('fetch', fetcher);
   mount();
   await fill();
-  fireEvent.change(screen.getByLabelText('Şirket müşteri no (isteğe bağlı)'), {
-    target: { value: '  ' },
-  });
+  expect(screen.queryByLabelText('Sigorta şirketi')).toBeNull();
+  expect(screen.queryByLabelText(/Şirket müşteri no/)).toBeNull();
+  expect(fetcher.mock.calls.some(([url]) => url.includes('/catalogs/'))).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: 'Müşteriyi kaydet' }));
   await screen.findByRole('heading', { name: 'Modern müşteri profili' });
   const post = fetcher.mock.calls.find(([url]) => url === '/api/customers');
   expect(JSON.parse(String(post?.[1]?.body))).not.toHaveProperty('insurerNumber');
+});
+it('keeps optional identity and birth date together, masks on blur, and excludes identity from lookups', async () => {
+  const fetcher = vi.fn(async (url: string, _init?: RequestInit) =>
+    url.endsWith('csrf-token')
+      ? response({ token: 'csrf' })
+      : response({ id: 'new-customer' }, 201),
+  );
+  vi.stubGlobal('fetch', fetcher);
+  mount();
+  await fill();
+  const input = screen.getByLabelText('T.C. kimlik no') as HTMLInputElement;
+  const dob = screen.getByLabelText('Doğum tarihi');
+  expect(dob.closest('fieldset')).toBe(input.closest('fieldset'));
+  expect(dob.closest('details')).toBeNull();
+  expect(input.required).toBe(false);
+  expect(input.autocomplete).toBe('off');
+  const secret = '4'.repeat(11);
+  fireEvent.focus(input);
+  fireEvent.change(input, { target: { value: secret + '5' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Müşteriyi kaydet' }));
+  expect(await screen.findByText(/11 rakam/)).toBeTruthy();
+  expect(fetcher.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+  fireEvent.change(input, { target: { value: secret } });
+  fireEvent.blur(input);
+  expect(input.value.includes(secret)).toBe(false);
+  fireEvent.input(dob, { target: { value: '2000-02-29' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Müşteriyi kaydet' }));
+  await screen.findByRole('heading', { name: 'Modern müşteri profili' });
+  expect(fetcher.mock.calls.some(([url]) => String(url).includes(secret))).toBe(false);
+  const payload = JSON.parse(
+    String(fetcher.mock.calls.find(([, init]) => init?.method === 'POST')?.[1]?.body),
+  );
+  expect(payload.nationalId === secret).toBe(true);
+  expect(payload.birthDate).toBe('2000-02-29');
+  expect(payload).not.toHaveProperty('insurerNumber');
+});
+it('does not infer identity permission from ownership and still allows a simple individual', async () => {
+  const fetcher = vi.fn(async (url: string, _init?: RequestInit) =>
+    url.endsWith('csrf-token')
+      ? response({ token: 'csrf' })
+      : response({ id: 'new-customer' }, 201),
+  );
+  vi.stubGlobal('fetch', fetcher);
+  mount(undefined, ['sensitive.identity.read']);
+  await fill();
+  expect(screen.queryByLabelText('T.C. kimlik no')).toBeNull();
+  fireEvent.change(screen.getByLabelText('Müşteri türü'), { target: { value: 'COMPANY' } });
+  expect(screen.queryByLabelText(/Vergi no/)).toBeNull();
+  expect(screen.getByText(/Kurumsal kayıt için/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Müşteri türü'), { target: { value: 'INDIVIDUAL' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Müşteriyi kaydet' }));
+  await screen.findByRole('heading', { name: 'Modern müşteri profili' });
+});
+it('erases identity and birthday on changing type and never carries the tax number back', async () => {
+  vi.stubGlobal('fetch', vi.fn());
+  mount();
+  await fill();
+  const change = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  change('T.C. kimlik no', '7'.repeat(11));
+  change('Doğum tarihi', '1991-10-20');
+  change('Müşteri türü', 'COMPANY');
+  change('Vergi no (zorunlu)', '6'.repeat(10));
+  change('Müşteri türü', 'INDIVIDUAL');
+  for (const name of ['T.C. kimlik no', 'Doğum tarihi'])
+    expect((screen.getByLabelText(name) as HTMLInputElement).value).toBe('');
+  change('Müşteri türü', 'COMPANY');
+  expect((screen.getByLabelText('Vergi no (zorunlu)') as HTMLInputElement).value).toBe('');
 });
 it('requires a tax number for companies before submitting', async () => {
   const fetcher = vi.fn(async (_url: string, _init?: RequestInit) => response({ token: 'csrf' }));
@@ -384,7 +443,6 @@ it('requires a tax number for companies before submitting', async () => {
   await fill();
   fireEvent.change(screen.getByLabelText('Müşteri türü'), { target: { value: 'COMPANY' } });
   fireEvent.change(screen.getByLabelText('Şirket unvanı'), { target: { value: 'Sentetik' } });
-  await fillNumber();
   fireEvent.click(screen.getByRole('button', { name: 'Müşteriyi kaydet' }));
   const tax = screen.getByLabelText('Vergi no (zorunlu)') as HTMLInputElement;
   expect(document.activeElement).toBe(tax);
@@ -395,26 +453,27 @@ it('requires a tax number for companies before submitting', async () => {
   expect(fetcher.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
 });
 
-it('allows correcting an atomically rejected duplicate company customer number without unlocking uncertain writes', async () => {
+it('allows correcting an atomically rejected duplicate identity without unlocking uncertain writes', async () => {
   const fetcher = vi.fn(async (url: string, _init?: RequestInit) =>
     url.endsWith('csrf-token')
       ? response({ token: 'csrf' })
-      : response(null, 409, 'DUPLICATE_EXTERNAL_REFERENCE'),
+      : response(null, 409, 'CUSTOMER_REGISTRATION_CONFLICT'),
   );
   vi.stubGlobal('fetch', fetcher);
   mount();
   await fill();
+  fireEvent.change(screen.getByLabelText('T.C. kimlik no'), { target: { value: '7'.repeat(11) } });
   fireEvent.click(screen.getByRole('button', { name: 'Müşteriyi kaydet' }));
-  await screen.findByText(/müşteri no başka bir müşteride kayıtlı/);
-  const input = screen.getByLabelText('Şirket müşteri no (isteğe bağlı)') as HTMLInputElement;
+  await screen.findByText(/mevcut müşteri kayıtlarını/);
+  const input = screen.getByLabelText('T.C. kimlik no') as HTMLInputElement;
   expect(input.closest('fieldset')?.disabled).toBe(false);
-  fireEvent.change(input, { target: { value: '000124' } });
+  fireEvent.change(input, { target: { value: '8'.repeat(11) } });
   fireEvent.click(screen.getByRole('button', { name: 'Müşteriyi kaydet' }));
   await act(async () => {});
   const writes = fetcher.mock.calls.filter(([, init]) => init?.method === 'POST');
   expect(writes).toHaveLength(2);
   expect(JSON.parse(String(writes[1]![1]!.body))).toMatchObject({
-    insurerNumber: { customerNumber: '000124' },
+    nationalId: '8'.repeat(11),
   });
   expect(writes[1]![1]!.headers).not.toEqual(writes[0]![1]!.headers);
 });

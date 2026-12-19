@@ -53,6 +53,7 @@ export async function verifySalesCommand(
     accepted = { ...a, result: salesResultSchema.parse(data.data) };
     const command = JSON.parse(a.body) as {
       context?: string;
+      sharedDate?: string;
       expectedPrimaryTaskId?: string;
       expectedPrimaryTaskVersion?: number;
       followup?: { dueAt: string };
@@ -66,10 +67,14 @@ export async function verifySalesCommand(
         ? accepted.result!.caseVersion !== 1 ||
           accepted.result!.taskId !== command.expectedPrimaryTaskId ||
           accepted.result!.taskVersion !== command.expectedPrimaryTaskVersion
-        : accepted.result!.dueAt !== (command.followup?.dueAt ?? command.dueAt) ||
-          accepted.result!.caseVersion !== (command.expectedCaseVersion ?? 0) + 1 ||
-          accepted.result!.taskVersion !== (command.expectedTaskVersion ?? 0) + 1 ||
-          (command.expectedTaskId && accepted.result!.taskId !== command.expectedTaskId)
+        : command.sharedDate
+          ? accepted.result!.caseVersion !== (command.expectedCaseVersion ?? 0) + 1 ||
+            a.url !==
+              '/api/sales-cases/' + encodeURIComponent(accepted.result!.caseId) + '/followup'
+          : accepted.result!.dueAt !== (command.followup?.dueAt ?? command.dueAt) ||
+            accepted.result!.caseVersion !== (command.expectedCaseVersion ?? 0) + 1 ||
+            accepted.result!.taskVersion !== (command.expectedTaskVersion ?? 0) + 1 ||
+            (command.expectedTaskId && accepted.result!.taskId !== command.expectedTaskId)
     )
       throw Error('İşlem yanıtı gönderilen takiple eşleşmedi.');
     onAccepted(accepted);

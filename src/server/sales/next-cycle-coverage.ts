@@ -16,19 +16,30 @@ export function originalRenewalId(sale: 's' | 'n') {
   ) SELECT renewal_id FROM lineage WHERE renewal_id IS NOT NULL)`;
 }
 
+// Confirmed historical dates retain their precise source key across periods.
+export const trackingSource = `CASE WHEN s.tracking_key LIKE 'renewal:%' THEN substr(s.tracking_key,9)
+ WHEN s.predecessor_case_id IS NOT NULL THEN ${originalRenewalId('s')} END`;
+function sold(policy: string) {
+  return `EXISTS (SELECT 1 FROM policy_cancellations sale
+ WHERE sale.agency_id=${policy}.agency_id AND sale.policy_id=${policy}.id AND sale.reason_code='VEHICLE_SOLD')`;
+}
+export const soldSourceCase = `EXISTS (SELECT 1 FROM renewal_opportunities sold_r
+ JOIN policy_cancellations sale ON sale.agency_id=sold_r.agency_id AND sale.policy_id=sold_r.expiring_policy_id
+ WHERE sold_r.agency_id=s.agency_id AND sold_r.id=${trackingSource} AND sale.reason_code='VEHICLE_SOLD')`;
+
 export function successorCovered(date: string) {
   return `EXISTS (
     SELECT 1 FROM renewal_opportunities renewal
     JOIN policies source ON source.agency_id=renewal.agency_id AND source.id=renewal.expiring_policy_id
-    WHERE s.predecessor_case_id IS NOT NULL AND renewal.agency_id=s.agency_id
-      AND renewal.id=${originalRenewalId('s')} AND renewal.state='LOST'
+    WHERE renewal.agency_id=s.agency_id
+      AND renewal.id=${trackingSource} AND renewal.state='LOST'
       AND ${nextCycleCovered('source', 'renewal', date)}
   )`;
 }
 
 /** A shared customer or branch alone does not establish that two overlapping policies cover the same risk. */
 export function nextCycleCovered(policy: string, renewal: string, date: string) {
-  return `EXISTS (
+  return `(${sold(policy)} OR EXISTS (
     SELECT 1 FROM policies replacement
     WHERE replacement.agency_id=${policy}.agency_id AND replacement.customer_id=${policy}.customer_id
       AND replacement.id<>${policy}.id AND replacement.status='ACTIVE' AND replacement.archived_at IS NULL
@@ -44,5 +55,5 @@ export function nextCycleCovered(policy: string, renewal: string, date: string) 
           WHERE old_vehicle.agency_id=${policy}.agency_id AND old_vehicle.policy_id=${policy}.id
         ))
       )
-  )`;
+  ))`;
 }

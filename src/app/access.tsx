@@ -23,6 +23,17 @@ export function useDocumentAccess() {
   };
 }
 
+// Sensitive identity permissions are explicit for owners as well as staff.
+export function useCustomerIdentityEntry() {
+  const { activeSession, owner, permissions } = useContext(AccessContext);
+  return (
+    !!activeSession &&
+    !!permissions?.includes('sensitive.identity.read') &&
+    permissions.includes('sensitive.identity.write') &&
+    (owner || (permissions.includes('customer.read') && permissions.includes('customer.update')))
+  );
+}
+
 export function useFinanceAccess() {
   const { activeSession, owner, permissions } = useContext(AccessContext);
   return (

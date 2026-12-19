@@ -3,6 +3,7 @@ import {
   salesReceiptSchema,
   salesCreateSchema,
   salesFollowupSchema,
+  sharedDateSchema,
   salesAdoptSchema,
 } from '../../src/shared/sales';
 import { computePayloadHash } from '../../src/server/mutations/canonical';
@@ -168,7 +169,12 @@ export async function verifySalesRecovery(
                   : s.active_task_id),
       ),
       ls = links.filter((l) => l.agency_id === s.agency_id && l.case_id === s.id),
-      hs = allHistory.filter((h) => h.event_code === 'CREATED' || h.event_code === 'RESCHEDULED');
+      hs = allHistory.filter(
+        (h) =>
+          h.event_code === 'CREATED' ||
+          h.event_code === 'RESCHEDULED' ||
+          h.event_code === 'SHARED_DATE',
+      );
     if (successor) {
       const parent = cases.find(
         (p) => p.agency_id === s.agency_id && p.id === s.predecessor_case_id,
@@ -236,7 +242,8 @@ export async function verifySalesRecovery(
         !savedTask ||
         r.taskId !== h.task_id ||
         r.operationId !== o!.id ||
-        h.event_code !== (creation ? 'CREATED' : 'RESCHEDULED') ||
+        h.event_code !==
+          (creation ? 'CREATED' : 'sharedDate' in saved.command ? 'SHARED_DATE' : 'RESCHEDULED') ||
         o!.action !== (creation ? 'sales.case.create' : 'sales.case.followup') ||
         o!.status !== 'COMPLETED' ||
         o!.response_status !== (creation ? 201 : 200) ||
@@ -274,6 +281,17 @@ export async function verifySalesRecovery(
           s.created_by_user_id !== h.actor_user_id ||
           savedTask!.created_by_membership_id !== h.actor_membership_id ||
           savedTask!.created_by_user_id !== h.actor_user_id
+        )
+          reject();
+      } else if (h.event_code === 'SHARED_DATE') {
+        const c = sharedDateSchema.parse(saved.command);
+        if (
+          saved.targetId !== s.id ||
+          c.expectedCaseVersion !== Number(h.case_version) - 1 ||
+          h.notes !== c.sharedDate ||
+          h.reason_code !== c.dateBasis ||
+          r.taskVersion < (previousTaskVersions.get(h.task_id) ?? Number.MAX_SAFE_INTEGER) ||
+          Number(savedTask!.version) < r.taskVersion
         )
           reject();
       } else {
@@ -320,13 +338,15 @@ export async function verifySalesRecovery(
   if (
     verified.size !== receipts.length ||
     audits.length !== receipts.length ||
-    history.filter((h) => ['CREATED', 'RESCHEDULED', 'ADOPTED'].includes(String(h.event_code)))
-      .length !== receipts.length ||
+    history.filter((h) =>
+      ['CREATED', 'RESCHEDULED', 'SHARED_DATE', 'ADOPTED'].includes(String(h.event_code)),
+    ).length !== receipts.length ||
     history.some(
       (h) =>
         ![
           'CREATED',
           'RESCHEDULED',
+          'SHARED_DATE',
           'ADOPTED',
           'PRICE_CREATED',
           'PRICE_REVISED',

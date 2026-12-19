@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent } from 'react';
 import type { ApiResponse, PolicyDetailDto } from '../../../shared/types';
 import {
   cancellationReasons,
+  validCancellationPeriod,
   policyLifecycleResultSchema,
   type PolicyLifecycleContext,
   type PolicyLifecycleResult,
@@ -34,7 +35,9 @@ const voidReasons = { DUPLICATE: 'Mükerrer kayıt', TECHNICAL_ERROR: 'Hatalı k
 export function PolicyLifecycleSection({
   policy,
   onUpdated,
+  direct,
 }: {
+  direct?: { label: string; dismiss: () => void };
   policy: PolicyDetailDto;
   onUpdated: (p: PolicyDetailDto) => void;
 }) {
@@ -75,8 +78,17 @@ export function PolicyLifecycleSection({
       returnTo.current = null;
     }
   }, [context, review]);
+  const openDirect = useEffectEvent(() => void start('cancel'));
+  const isDirect = !!direct;
+  useEffect(() => {
+    if (isDirect && policy.status === 'ACTIVE' && !policy.archivedAt) openDirect();
+  }, [isDirect, policy.status, policy.archivedAt]);
   const locked = busy || !!attempt || blocked;
   const options = kind === 'void' ? voidReasons : cancellationReasons;
+  const unavailable = (code: string) =>
+    kind === 'cancel' &&
+    !!context?.expectedRenewal &&
+    !context.lossReasons.some((item) => item.code === code);
   const editorTitle = review
     ? 'İşlem özeti'
     : kind === 'cancel'
@@ -84,6 +96,7 @@ export function PolicyLifecycleSection({
       : 'Hatalı kayıt bilgileri';
   function closeEditor() {
     if (!kind || locked) return;
+    if (direct) return direct.dismiss();
     returnTo.current = kind;
     setContext(null);
     setKind(null);
@@ -98,22 +111,52 @@ export function PolicyLifecycleSection({
     setMessage('');
     try {
       const current = keepDraft ? await readPolicyDetail(policy.id) : policy;
+      if (keepDraft && current.id === policy.id && current.status !== 'ACTIVE') {
+        if (!live.current) return;
+        setContext(null);
+        setKind(null);
+        setStale(false);
+        onUpdated(current);
+        setMessage('Bu poliçe başka bir işlemle kapatılmış. İkinci kayıt oluşturulmadı.');
+        return;
+      }
       const c = await readCustomerResource<PolicyLifecycleContext>(
         `${base}/${next === 'cancel' ? 'cancellation-context' : 'void-context'}`,
       );
       if (!live.current) return;
-      if (!c.eligible || c.policyVersion !== current.version)
+      if (
+        !c.eligible ||
+        c.policyId !== policy.id ||
+        current.id !== policy.id ||
+        current.status !== 'ACTIVE' ||
+        c.status !== current.status ||
+        c.startDate !== current.startDate ||
+        c.endDate !== current.endDate ||
+        c.policyVersion !== current.version
+      )
         throw Error('Poliçe değişmiş veya işleme uygun değil. Sayfayı yenileyin.');
+      if (next === 'cancel' && !validCancellationPeriod(c.startDate, c.endDate))
+        throw Error('Önce poliçenin başlangıç ve bitiş tarihlerini düzeltin.');
+      if (next === 'cancel' && c.startDate > istanbulToday())
+        throw Error('Poliçe henüz başlamadı. İptal tarihi poliçe döneminde olmalı.');
       if (keepDraft) onUpdated(current);
+      if (
+        keepDraft &&
+        reason &&
+        next === 'cancel' &&
+        c.expectedRenewal &&
+        !c.lossReasons.some((item) => item.code === reason)
+      )
+        setReason('');
       setContext(c);
       setStale(false);
       setKind(next);
       setReview(false);
-      if (!keepDraft) {
+      if (!keepDraft || !context) {
         setReason('');
         setNotes('');
         const today = istanbulToday();
-        setDate(next === 'cancel' && c.endDate < today ? c.endDate : today);
+        setDate(next === 'cancel' && c.endDate < today ? '' : today);
       }
     } catch (e) {
       if (live.current) setError(e instanceof Error ? e.message : 'İşlem bilgileri yüklenemedi.');
@@ -124,6 +167,7 @@ export function PolicyLifecycleSection({
   }
   async function confirm(saved: Attempt) {
     const r = saved.result!;
+    const command = JSON.parse(saved.body) as { cancellationDate: string; reasonCode: string };
     const [fresh, events] = await Promise.all([
       readPolicyDetail(policy.id),
       readCustomerResource<HistoryEntry[]>(`${base}/cancellations`),
@@ -131,7 +175,13 @@ export function PolicyLifecycleSection({
     if (
       fresh.version < r.policyVersion ||
       fresh.status !== r.status ||
-      !events.some((h) => h.id === r.eventId && h.status === r.status)
+      !events.some(
+        (h) =>
+          h.id === r.eventId &&
+          h.status === r.status &&
+          h.eventDate === command.cancellationDate &&
+          h.reasonCode === command.reasonCode,
+      )
     )
       throw Error('Kayıt henüz doğrulanamadı.');
     if (!live.current) return;
@@ -178,13 +228,17 @@ export function PolicyLifecycleSection({
         if (response.status === 401) {
           invalidateCsrfToken();
           document.dispatchEvent(new Event('mayi-session-ended'));
-          setBlocked(true);
         }
-        if (response.status === 403) {
-          invalidateCsrfToken();
+        if (response.status === 403) invalidateCsrfToken();
+        if ([401, 403, 404].includes(response.status)) {
           setBlocked(true);
+          setAttempt(null);
+          setContext(null);
+          setKind(null);
+          throw Error(
+            'Bu kayda erişilemiyor. İşlemi tekrarlamadan önce poliçe geçmişini yetkili bir kişiyle kontrol edin.',
+          );
         }
-        if (response.status === 404) setBlocked(true);
         // Only documented rejections prove that this request did not commit.
         if (
           [400, 413, 415].includes(response.status) ||
@@ -241,7 +295,7 @@ export function PolicyLifecycleSection({
       title.current?.focus();
       return;
     }
-    if (!review) {
+    if (kind === 'void' && !review) {
       setReview(true);
       setError('');
       return;
@@ -250,7 +304,7 @@ export function PolicyLifecycleSection({
       expectedPolicyVersion: context.policyVersion,
       cancellationDate: date,
       reasonCode: reason,
-      reasonNotes: notes.trim() || null,
+      reasonNotes: kind === 'cancel' && reason !== 'OTHER' ? null : notes.trim() || null,
       targetSetFingerprint: context.targetSetFingerprint,
       ...(context.expectedRenewal
         ? {
@@ -267,14 +321,23 @@ export function PolicyLifecycleSection({
     <Card className={context ? 'policy-lifecycle policy-editor-workspace' : 'policy-lifecycle'}>
       {!context && (
         <CardHeader>
-          <CardTitle>İptal ve kayıt düzeltme</CardTitle>
+          <CardTitle>
+            {direct
+              ? policy.customer.displayName + ' · ' + policy.policyNumber
+              : 'İptal ve kayıt düzeltme'}
+          </CardTitle>
         </CardHeader>
       )}
       <CardContent>
         <CustomerNumberGuard
           protectSearch
-          dirty={!!context}
-          unresolved={!!attempt || busy}
+          dirty={
+            !!context &&
+            (!direct ||
+              !!reason ||
+              date !== (context.endDate < istanbulToday() ? '' : istanbulToday()))
+          }
+          unresolved={!!attempt || (busy && !!context)}
           label="Poliçe işlemi"
         />
         {message && (
@@ -288,7 +351,17 @@ export function PolicyLifecycleSection({
           </p>
         )}
         {busy && <p role="status">İşlem kontrol ediliyor…</p>}
-        {!context && policy.status === 'ACTIVE' && !policy.archivedAt && (
+        {!context && direct && (
+          <div className="customer-form-actions">
+            <Button variant="outline" onClick={direct.dismiss}>
+              {direct.label}
+            </Button>
+            {error && !busy && !blocked && policy.status === 'ACTIVE' && (
+              <Button onClick={() => void start('cancel', true)}>Yeniden kontrol et</Button>
+            )}
+          </div>
+        )}
+        {!context && !blocked && !direct && policy.status === 'ACTIVE' && !policy.archivedAt && (
           <div className="customer-form-actions">
             <Button
               ref={cancelTrigger}
@@ -313,15 +386,24 @@ export function PolicyLifecycleSection({
             id={`${uid}-heading`}
             title={editorTitle}
             titleRef={title}
-            back="Poliçe işlemlerine dön"
+            back={direct?.label ?? 'Poliçe işlemlerine dön'}
             onBack={closeEditor}
             locked={locked}
             context={
-              <p>
-                {policy.policyNumber} · {policy.insurer.name}
-                <br />
-                {policy.customer.displayName}
-              </p>
+              <div className="policy-cancel-context">
+                <strong>{policy.customer.displayName}</strong>
+                <span>
+                  {policy.branch.name}
+                  {policy.vehicle?.details.plate && (
+                    <strong> · {policy.vehicle.details.plate}</strong>
+                  )}
+                </span>
+                <strong>{policy.policyNumber}</strong>
+                <span>{policy.insurer.name}</span>
+                <span>
+                  {policyDate(policy.startDate)} – {policyDate(policy.endDate)}
+                </span>
+              </div>
             }
           >
             <form
@@ -329,7 +411,16 @@ export function PolicyLifecycleSection({
               action={`${base}/${kind}`}
               method="post"
               onSubmit={submit}
+              onKeyDown={(e) => {
+                if (kind === 'cancel' && e.key === 'Enter' && e.target instanceof HTMLInputElement)
+                  e.preventDefault();
+              }}
             >
+              {kind === 'cancel' && (
+                <p className="policy-cancel-notice">
+                  Şirkette gerçekleşen iptali kaydedin. Şirkete talep gönderilmez.
+                </p>
+              )}
               {!review ? (
                 <fieldset disabled={locked} className="policy-lifecycle-fields">
                   <legend>
@@ -342,14 +433,24 @@ export function PolicyLifecycleSection({
                           type="radio"
                           name="reason"
                           value={code}
+                          disabled={unavailable(code)}
                           checked={reason === code}
                           required
-                          onChange={() => setReason(code)}
+                          onChange={() => {
+                            setReason(code);
+                            setError('');
+                          }}
                         />
-                        <span>{label}</span>
+                        <span>
+                          {label}
+                          {unavailable(code) && ' (pasif)'}
+                        </span>
                       </label>
                     ))}
                   </div>
+                  {Object.keys(options).some(unavailable) && (
+                    <p role="status">Pasif iptal nedenleri için acente yöneticisine başvurun.</p>
+                  )}
                   <label htmlFor={`${uid}-date`}>
                     {kind === 'cancel' ? 'İptal tarihi' : 'İşlem tarihi'} (zorunlu)
                   </label>
@@ -367,18 +468,25 @@ export function PolicyLifecycleSection({
                     value={date}
                     onChange={(e) => setDate(e.target.value)}
                   />
-                  <label htmlFor={`${uid}-notes`}>
-                    Açıklama {reason === 'OTHER' ? '(zorunlu)' : '(isteğe bağlı)'}
-                  </label>
-                  <textarea
-                    id={`${uid}-notes`}
-                    name="notes"
-                    rows={3}
-                    maxLength={500}
-                    required={reason === 'OTHER'}
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                  />
+                  {kind === 'cancel' && context.endDate < istanbulToday() && (
+                    <small>Poliçe süresi dolmuş. Şirketteki iptal tarihini girin.</small>
+                  )}
+                  {(kind === 'void' || reason === 'OTHER') && (
+                    <>
+                      <label htmlFor={`${uid}-notes`}>
+                        Açıklama {reason === 'OTHER' ? '(zorunlu)' : '(isteğe bağlı)'}
+                      </label>
+                      <textarea
+                        id={`${uid}-notes`}
+                        name="notes"
+                        rows={3}
+                        maxLength={500}
+                        required={reason === 'OTHER'}
+                        value={notes}
+                        onChange={(e) => setNotes(e.target.value)}
+                      />
+                    </>
+                  )}
                 </fieldset>
               ) : (
                 <div className="policy-lifecycle-summary">
@@ -409,18 +517,35 @@ export function PolicyLifecycleSection({
                   </p>
                 </div>
               )}
+              {kind === 'cancel' && (
+                <div className="policy-cancel-impact">
+                  <p>
+                    Yalnız{' '}
+                    {policy.vehicle?.details.plate &&
+                      policy.vehicle.details.plate + ' plakalı aracın '}
+                    {policy.policyNumber} numaralı{' '}
+                    {policy.vehicle?.details.plate ? 'poliçesi' : 'poliçe'} iptal edilir.
+                    {context.expectedRenewal && ' Açık yenilemesi kapanır.'}
+                    {reason === 'VEHICLE_SOLD' && ' Bu poliçe için gelecek yıl takip açılmaz.'}
+                  </p>
+                  <p>
+                    Diğer poliçeler, geçmiş ve tahsilatlar korunur. Varsa bakiyeyi Tahsilatlar’da
+                    kontrol edin. Otomatik iade yapılmaz.
+                  </p>
+                </div>
+              )}
               <div className="customer-form-actions record-editor-actions">
                 {!attempt && (
                   <Button
                     type="submit"
-                    variant={review ? 'danger' : 'default'}
-                    disabled={locked || stale}
+                    variant={review || kind === 'cancel' ? 'danger' : 'default'}
+                    disabled={locked || stale || (!!reason && unavailable(reason))}
                   >
-                    {review
-                      ? kind === 'cancel'
-                        ? 'İptali kaydet'
-                        : 'Geçersiz kaydı kaydet'
-                      : 'Özeti gör'}
+                    {kind === 'cancel'
+                      ? 'İptali kaydet'
+                      : review
+                        ? 'Geçersiz kaydı kaydet'
+                        : 'Özeti gör'}
                   </Button>
                 )}
                 {review && !attempt && (

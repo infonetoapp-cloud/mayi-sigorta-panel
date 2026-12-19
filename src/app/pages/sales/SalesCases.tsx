@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { CustomerActivity } from '../customers/CustomerPresence';
 import { CalendarClock } from 'lucide-react';
-import { Link, useLocation, useParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { BackLink } from '../../components/layout/BackLink';
 import type { InsuranceBranchDto, TodayTaskDto } from '../../../shared/types';
 import { type SalesCaseDto, type SalesCommandResult } from '../../../shared/sales';
@@ -547,6 +547,10 @@ function SalesCasesList({
 function SalesCase({ id }: { id: string }) {
   const route = useLocation();
   const renewalQueue = renewalListReturn(route.state);
+  const navigate = useNavigate();
+  const fromInbox = !!renewalQueue && route.state?.inbox === true;
+  const [returnMessage, setReturnMessage] = useState('');
+
   const workReturn = useWorkReturnTarget();
   const summary = useCustomerResource<SalesCaseDto>(`/api/sales-cases/${encodeURIComponent(id)}`),
     task = useCustomerResource<Task>(
@@ -561,7 +565,13 @@ function SalesCase({ id }: { id: string }) {
     [message, setMessage] = useState(''),
     [validation, setValidation] = useState('');
   const [requestedSection, setSection] = useState<CaseSection | undefined>(
-    route.state?.salesReturnSection === 'followup' ? 'followup' : undefined,
+    route.state?.salesReturnSection === 'followup'
+      ? 'followup'
+      : renewalQueue &&
+          (route.state?.salesReturnSection === 'policy' ||
+            route.state?.salesReturnSection === 'operations')
+        ? route.state.salesReturnSection
+        : undefined,
   );
   const followupEditorId = useId();
   const [priceRisk, setPriceRisk] = useState<PriceRisk>({ dirty: false, unresolved: false });
@@ -578,6 +588,24 @@ function SalesCase({ id }: { id: string }) {
   const issueActive = issueRisk.dirty || issueRisk.unresolved;
   const correctionActive = correctionRisk.dirty || correctionRisk.unresolved;
   const customerId = summary.data?.customerId;
+  useEffect(() => {
+    if (
+      !fromInbox ||
+      !renewalQueue ||
+      !returnMessage ||
+      issueActive ||
+      lossRisk.dirty ||
+      lossRisk.unresolved
+    )
+      return;
+    void navigate(renewalQueue.to, {
+      replace: true,
+      state: {
+        ...(issuedPolicy ? { savedPolicy: issuedPolicy } : renewalQueue.state),
+        renewalNotice: returnMessage,
+      },
+    });
+  }, [fromInbox, renewalQueue, returnMessage, issueActive, lossRisk, issuedPolicy, navigate]);
   const historyReturn = customerHistoryReturn(route.state, customerId);
   const fromCustomer = customerId && route.state?.salesOriginCustomerId === customerId;
   const customerTarget = customerId && `/customers/${encodeURIComponent(customerId)}?section=sales`;
@@ -769,6 +797,12 @@ function SalesCase({ id }: { id: string }) {
       {summary.data && (
         <>
           <div
+            hidden={
+              !!renewalQueue &&
+              route.state?.inbox &&
+              newBusinessOpen &&
+              (section === 'policy' || section === 'operations')
+            }
             className="workspace-tabs sales-record-tabs"
             role="group"
             aria-label="Teklif çalışması bölümü"
@@ -861,6 +895,9 @@ function SalesCase({ id }: { id: string }) {
               summary.data.result === 'OPEN' &&
               task.data && (
                 <SalesIssueSection
+                  directCreate={
+                    !!renewalQueue && route.state?.inbox === true && section === 'policy'
+                  }
                   tracking={{
                     label: recordName,
                     startDate:
@@ -890,6 +927,10 @@ function SalesCase({ id }: { id: string }) {
                     setIssueRequest(undefined);
                     setReopenedTaskId(null);
                     if (customerId) setIssuedPolicy({ policyId: result.policyId, customerId });
+                    if (fromInbox) {
+                      setReturnMessage('Poliçe kaydı doğrulandı ve takip kapatıldı.');
+                      return;
+                    }
                     setSection('prices');
                     task.reload();
                     summary.reload();
@@ -1050,6 +1091,9 @@ function SalesCase({ id }: { id: string }) {
           <div className="sales-record-section" hidden={section !== 'operations'}>
             {summary.data.context === 'NEW_BUSINESS' && (
               <SalesLossSection
+                directLoss={
+                  !!renewalQueue && route.state?.inbox === true && section === 'operations'
+                }
                 tracking={tracking}
                 caseId={id}
                 recordName={recordName}
@@ -1063,7 +1107,17 @@ function SalesCase({ id }: { id: string }) {
                   !correctionActive
                 }
                 onRisk={onLossRisk}
-                onChanged={() => {
+                onChanged={(nextDate) => {
+                  if (fromInbox) {
+                    setReturnMessage(
+                      nextDate
+                        ? 'Yenilenmedi. Sonraki vade ' +
+                            cycleLabel(nextDate) +
+                            ' olarak kaydedildi.'
+                        : 'Yenilenmedi. Yeni takip açılmadı.',
+                    );
+                    return;
+                  }
                   summary.reload();
                   task.reload();
                   setReopenedTaskId(null);
@@ -1073,6 +1127,7 @@ function SalesCase({ id }: { id: string }) {
             )}
             {summary.data.context === 'NEW_BUSINESS' &&
               summary.data.result === 'OPEN' &&
+              !fromInbox &&
               task.data && (
                 <SalesCaseCorrectionSection
                   operation="void"

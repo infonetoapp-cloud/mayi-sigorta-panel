@@ -654,8 +654,8 @@
   }
 }
 .finance-page .finance-main {
-  inline-size: min(100%, 36rem);
-  grid-template-columns: 0.75fr 1fr 1.18fr;
+  inline-size: min(100%, 24rem);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .finance-page .finance-main [data-slot='button'],
 .finance-page .finance-due [data-slot='button'] {
@@ -723,7 +723,185 @@
     overflow-wrap: anywhere;
     padding: 0.35rem 0.1rem;
   }
-  .finance-page .finance-main {
-    grid-template-columns: 0.8fr 1fr 1.12fr;
+}
+
+.finance-list > search,
+.finance-matches {
+  min-inline-size: 0;
+}
+.finance-saved {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+.finance-matches [data-slot='button'],
+.finance-saved [data-slot='button'],
+.finance-page #payment-search {
+  min-block-size: 3rem;
+}
+.finance-page #payment-search {
+  font-size: max(1rem, 1em);
+}
+
+.finance-filter-panel {
+  min-inline-size: 0;
+}
+.finance-filter-panel summary {
+  color: var(--primary);
+  font-weight: 600;
+  cursor: pointer;
+  padding-block: 0.65rem;
+}
+.finance-filter-panel .finance-due + .finance-due {
+  margin-block-start: 0.5rem;
+}
+
+.finance-lookup,
+.finance-reset,
+.finance-sums {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+}
+.finance-lookup input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.7rem 0.9rem;
+  background: var(--card);
+  color: inherit;
+}
+.finance-lookup button[data-slot='button'] {
+  min-height: 3rem;
+}
+.finance-reset,
+.finance-sums {
+  flex-wrap: wrap;
+}
+.finance-sums {
+  color: var(--muted-foreground);
+  font-size: 0.92rem;
+}
+.finance-sums strong {
+  font-size: 1.1rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+}
+.payment-table .finance-row-buttons {
+  justify-content: flex-end;
+}
+.payment-table thead th:last-child {
+  text-align: end;
+}
+.payment-table .finance-money strong {
+  font-size: 1.02rem;
+}
+.payment-table .finance-late small {
+  color: inherit;
+}
+@container operation-table (width < 51rem) {
+  .payment-table tbody th,
+  .payment-table tbody .operation-row-action {
+    grid-column: 1/-1;
+    justify-self: stretch;
+  }
+  .payment-table .finance-row-buttons button[data-slot='button'] {
+    flex: 1;
+    min-height: 2.75rem;
+  }
+  .payment-table tbody .finance-money {
+    white-space: normal;
+  }
+}
+@container operations (width < 30rem) {
+  .finance-lookup button span {
+    display: none;
+  }
+  .finance-lookup input {
+    font-size: 1rem;
+    padding-inline: 0.55rem;
+  }
+  .finance-lookup input::placeholder {
+    font-size: 0.83rem;
+  }
+}
+
+.finance-query {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.finance-query input {
+  width: 100%;
+}
+.finance-query input::-webkit-search-cancel-button {
+  display: none;
+}
+.finance-query:has(button) input {
+  padding-inline-end: 3rem;
+}
+.finance-query button[data-slot='button'] {
+  position: absolute;
+  inset-inline-end: 0;
+  top: 0;
+  min-width: 2.75rem;
+}
+
+.finance-field {
+  min-width: 0;
+  display: grid;
+  gap: var(--space-1);
+}
+.finance-field-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  min-height: 2.35rem;
+}
+.finance-page .finance-field-title label {
+  margin: 0;
+}
+.finance-field-title button[data-slot='button'] {
+  color: var(--primary);
+  padding-inline: 0.25rem;
+  min-height: 2.35rem;
+}
+.payment-due {
+  grid-column: 1/-1;
+  min-width: 0;
+}
+.payment-due summary {
+  cursor: pointer;
+  color: var(--primary);
+  font-weight: 600;
+  padding-block: 0.6rem;
+}
+.payment-due label {
+  max-width: 26rem;
+}
+.payment-entry .finance-balance {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  padding-block: 0.55rem;
+}
+@container operations (width < 32rem) {
+  .finance-page .payment-entry .finance-confirm {
+    padding-block: 0.5rem;
+  }
+  .payment-entry .finance-fields {
+    gap: 0.5rem;
+  }
+  .payment-entry .finance-balance {
+    margin: 0;
+  }
+  .payment-entry .record-editor-actions {
+    padding-top: 0.6rem;
   }
 }

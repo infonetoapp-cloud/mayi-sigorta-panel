@@ -1,7 +1,11 @@
 import { z } from 'zod';
 import { validBirthDate } from './customer-profile';
+const calendarDay = z.iso.date();
+export function validCancellationPeriod(start: string, end: string) {
+  return calendarDay.safeParse(start).success && calendarDay.safeParse(end).success && start <= end;
+}
 export const cancellationReasons = {
-  VEHICLE_SOLD: 'Araç / sigortalı varlık satıldı',
+  VEHICLE_SOLD: 'Araç veya konut satıldı',
   PAYMENT_DIFFICULTY: 'Ödeme yapılamadı',
   CUSTOMER_REQUEST: 'Müşteri talebi',
   OTHER: 'Diğer',

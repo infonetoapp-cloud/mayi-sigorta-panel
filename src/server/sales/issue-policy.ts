@@ -1,3 +1,4 @@
+import { preparePolicyFinance } from '../finance/service';
 import { policyInstallmentStorage } from '../policies/payment-storage';
 import { z } from 'zod';
 import {
@@ -380,6 +381,7 @@ export async function issueSalesPolicy(
           now,
         ),
     );
+    statements.push(...(await preparePolicyFinance(db, ctx, policyId, p)));
   } else {
     const target = await loadWonPolicy(db, actor.agencyId, input.result.policyId);
     if (

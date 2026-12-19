@@ -1,3 +1,4 @@
+import { usePolicyFinance, policySaveLabel } from '../finance/PolicyFinanceFields';
 import { istanbulDay } from '../renewals/renewal-deadline';
 import { registrationInsurer } from '../customers/customer-creation';
 import { policyInstallmentRange } from '../../../shared/policy-payments';
@@ -128,6 +129,7 @@ export function PolicyForm({
   const endEdited = useRef(false);
   const payments = policyPaymentChoices(catalogs.paymentMethods, policy?.paymentMethodId);
   const method = payments.find((item) => item.id === draft.paymentMethodId);
+  const finance = usePolicyFinance(draft, method?.code);
   const range = method ? policyInstallmentRange(method.code, method.maxInstallments) : null;
   const branch = catalogs.branches.find((item) => item.id === draft.branchId);
   const products = matchingPolicyProducts(catalogs, draft);
@@ -346,9 +348,10 @@ export function PolicyForm({
       setError('En az bir sözleşme bilgisini değiştirin.');
       return;
     }
+    if (!policy && !finance.validate()) return;
     const body = policy
       ? { ...changed, expectedVersion: (comparison ?? policy).version }
-      : { ...contractValues(draft), customerId: customer.id };
+      : { ...contractValues(draft), customerId: customer.id, finance: finance.value };
     void send({
       url: policy ? `/api/policies/${encodeURIComponent(policy.id)}` : '/api/policies',
       method: policy ? 'PATCH' : 'POST',
@@ -357,6 +360,8 @@ export function PolicyForm({
     });
   }
   function change(key: keyof PolicyDraft, value: string) {
+    if (key === 'currency') finance.reset();
+    if (key === 'paymentMethodId') finance.paymentChanged();
     if (key === 'endDate' && !policy) endEdited.current = !!value;
     const suggestEnd = key === 'startDate' && !policy && !endEdited.current;
     setDraft((previous) => {
@@ -643,6 +648,7 @@ export function PolicyForm({
                   </p>
                 ) : null}
               </div>
+              {!policy && finance.fields}
               {policy && (
                 <p className="customer-legacy-hint">
                   Eski katalog değerleri siz değiştirene kadar korunur.
@@ -716,7 +722,7 @@ export function PolicyForm({
                   ? comparison
                     ? 'Karşılaştırdım, değişiklikleri kaydet'
                     : 'Değişiklikleri kaydet'
-                  : 'Poliçeyi oluştur'}
+                  : policySaveLabel(finance.value, 'Poliçeyi oluştur')}
               </Button>
               <Button asChild variant="outline">
                 <Link

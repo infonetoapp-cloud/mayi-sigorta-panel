@@ -4,6 +4,7 @@ import { computePayloadHash } from '../mutations/canonical';
 import { buildSafeAuditRecord } from '../mutations/audit';
 import { istanbulToday } from '../../shared/customer-profile';
 import {
+  validCancellationPeriod,
   policyLifecycleRequestSchema,
   policyLifecycleReceiptSchema,
   type PolicyLifecycleContext,
@@ -396,7 +397,9 @@ export async function executePolicyLifecycle(
   if (
     input.cancellationDate > istanbulToday() ||
     (kind === 'cancel' &&
-      (input.cancellationDate < p.start_date || input.cancellationDate > p.end_date))
+      (!validCancellationPeriod(p.start_date, p.end_date) ||
+        input.cancellationDate < p.start_date ||
+        input.cancellationDate > p.end_date))
   )
     throw new PolicyLifecycleError('POLICY_CANCELLATION_DATE_INVALID', 400);
   const allowed =

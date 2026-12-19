@@ -114,7 +114,6 @@
 }
 
 .policy-detail-actions,
-.policy-detail-main-nav,
 .policy-detail-other-nav {
   display: flex;
   flex-wrap: wrap;
@@ -175,8 +174,18 @@
     inset 0 0 0 1px var(--tab-border);
 }
 
+.policy-detail-nav:not(:has(> a)) {
+  justify-content: flex-end;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  margin-block-end: 0.5rem;
+}
+.policy-detail-more:not([open]) summary {
+  color: var(--selected-text);
+}
 .policy-detail-more[open] {
-  flex-basis: 100%;
+  flex: 1 1 20rem;
 }
 
 .policy-detail-other-nav {
@@ -195,18 +204,8 @@
     justify-self: start;
   }
 
-  .policy-detail-main-nav,
-  .policy-detail-more {
+  .policy-detail-more[open] {
     flex-basis: 100%;
-  }
-
-  .policy-detail-main-nav {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .policy-detail-main-nav > a:last-child {
-    grid-column: 1 / -1;
   }
 
   .policy-detail-nav a {

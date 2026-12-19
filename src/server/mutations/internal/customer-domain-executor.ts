@@ -1068,12 +1068,13 @@ async function planCommand(
       };
     }
     case 'customer.create': {
-      if (
-        (command.type === 'COMPANY' && !command.identity) ||
-        (command.type !== 'COMPANY' && command.identity)
-      )
+      if (command.type === 'COMPANY' && !command.identity)
         throw new DomainConstraintViolationError('CUSTOMER_REGISTRATION_REQUIRED');
       // Güvenlik Kuralı: Yeni müşterinin sorumlusu (assignee) her zaman aktörün kendi üyeliğidir.
+      // Check the keyed lookup inside the insert. Two simultaneous registrations
+      // cannot both create the same individual, even when their names differ.
+      const personalHash =
+        command.type === 'INDIVIDUAL' ? (command.identity?.searchHash ?? null) : null;
       const insertStmt = db
         .prepare(
           `INSERT INTO customers (
@@ -1082,7 +1083,8 @@ async function planCommand(
              birth_date, occupation, occupation_search_key, reference_membership_id, reference_name, reference_search_key,
              identity_type, identity_ciphertext, identity_iv, identity_tag, identity_search_hash, identity_key_version
            ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-             WHERE (? IS NULL OR EXISTS(SELECT 1 FROM insurers WHERE agency_id=? AND id=? AND status='ACTIVE')) AND (? IS NULL OR EXISTS(SELECT 1 FROM agency_memberships m JOIN users u ON u.id=m.user_id WHERE m.agency_id=? AND m.id=? AND m.status='ACTIVE' AND u.status='ACTIVE' AND u.display_name=?))`,
+             WHERE (? IS NULL OR NOT EXISTS(SELECT 1 FROM customers WHERE agency_id=? AND identity_type='TCKN' AND identity_search_hash=?))
+             AND (? IS NULL OR EXISTS(SELECT 1 FROM insurers WHERE agency_id=? AND id=? AND status='ACTIVE')) AND (? IS NULL OR EXISTS(SELECT 1 FROM agency_memberships m JOIN users u ON u.id=m.user_id WHERE m.agency_id=? AND m.id=? AND m.status='ACTIVE' AND u.status='ACTIVE' AND u.display_name=?))`,
         )
         .bind(
           command.customerId,
@@ -1104,12 +1106,15 @@ async function planCommand(
           command.referenceMembershipId ?? null,
           command.referenceName ?? null,
           command.referenceName ? referenceSearchKey(command.referenceName) : null,
-          command.identity ? 'VKN' : null,
+          command.identity ? (command.type === 'INDIVIDUAL' ? 'TCKN' : 'VKN') : null,
           command.identity?.ciphertext ?? null,
           command.identity?.iv ?? null,
           command.identity?.tag ?? null,
           command.identity?.searchHash ?? null,
           command.identity?.keyVersion ?? null,
+          personalHash,
+          agencyId,
+          personalHash,
           command.insurerNumber?.insurerId ?? null,
           agencyId,
           command.insurerNumber?.insurerId ?? null,
@@ -1129,7 +1134,7 @@ async function planCommand(
         auditMetadata: {
           customerId: command.customerId,
           customerType: command.type,
-          changedFieldCount: command.type === 'INDIVIDUAL' ? 4 : 3,
+          changedFieldCount: (command.type === 'INDIVIDUAL' ? 4 : 3) + (personalHash ? 1 : 0),
         },
         businessStatements: [
           {
@@ -2322,6 +2327,11 @@ export async function executeCustomerDomainCommand<TResult>(
       errorMsg.includes('OPTIMISTIC_CONCURRENCY_CONFLICT') ||
       errorMsg.includes('CAS_ASSERTION_FAILED')
     ) {
+      if (command.kind === 'customer.create' && command.type === 'INDIVIDUAL' && command.identity)
+        throw new DomainConstraintViolationError(
+          'CUSTOMER_REGISTRATION_CONFLICT',
+          'Kayıt tamamlanamadı. Kimlik numarasını ve mevcut müşteri kayıtlarını kontrol edin.',
+        );
       throw new OptimisticConcurrencyError(0);
     }
     if (errorMsg.includes('FINAL_AUTHORITY_RECHECK_FAILED')) {

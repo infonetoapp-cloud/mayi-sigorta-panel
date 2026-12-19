@@ -13,7 +13,7 @@ const response = (data: unknown, status = 200) =>
   });
 it('OWNER reset submits the reasoned exact target/version without authority claims', async () => {
   const fetcher = vi.fn(async (path: string, options?: RequestInit) => {
-    if (path.startsWith('/api/personnel'))
+    if (path.startsWith('/api/personnel?'))
       return response({
         personnel: [
           {
@@ -266,17 +266,12 @@ it('personnel ignores an older list response after refresh', async () => {
   expect(screen.queryByText('Eski personel')).toBeNull();
   expect(screen.getByText('Güncel personel')).toBeTruthy();
 });
-it('personnel create reauths then uses grant and command protocol with one-time display cleared on close', async () => {
-  let assured = false;
+it('personnel creation uses the owner session without reauth and the grant and command protocol with one-time display cleared on close', async () => {
   const fetcher = vi.fn(async (path: string, options?: RequestInit) => {
-    if (path.startsWith('/api/personnel')) return response({ personnel: [], nextCursor: null });
+    if (path.startsWith('/api/personnel?')) return response({ personnel: [], nextCursor: null });
     if (path.endsWith('csrf-token')) return response({ token: 'synthetic-csrf' });
-    if (path === '/api/auth/reauth') {
-      assured = true;
-      return response({ reauthenticated: true });
-    }
-    if (path.endsWith('/grants'))
-      return assured ? response({ grantEvidenceToken: 'synthetic-grant' }) : response({}, 401);
+    if (path === '/api/personnel/owner/grants')
+      return response({ grantEvidenceToken: 'synthetic-grant' });
     if (path.endsWith('/commands')) {
       const body = JSON.parse(options!.body as string);
       expect(body.command.kind).toBe('create');
@@ -296,10 +291,9 @@ it('personnel create reauths then uses grant and command protocol with one-time 
     target: { value: 'new@example.invalid' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Onayla ve oluştur' }));
-  await screen.findByText('Şifrenizi doğrulayın');
-  fireEvent.change(screen.getByLabelText('Şifre'), { target: { value: 'synthetic own phrase' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Doğrula' }));
+  expect(screen.queryByText('Şifrenizi doğrulayın')).toBeNull();
   await screen.findByRole('heading', { name: 'Geçici şifre · yalnız bir kez' });
+  expect(fetcher.mock.calls.some(([path]) => path === '/api/auth/reauth')).toBe(false);
   expect(screen.queryByText('synthetic-one-time-display')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Şifreyi göster' }));
   expect(screen.getByText('synthetic-one-time-display')).toBeTruthy();

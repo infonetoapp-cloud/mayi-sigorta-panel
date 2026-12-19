@@ -1,3 +1,4 @@
+import { NextRenewalChoice, noContactNote } from '../renewals/NextRenewalChoice';
 import { SalesWriteError } from '../sales/sales-write';
 import { RenewalConflict, FollowupChanges } from './RenewalConflict';
 import { salesLossResultSchema } from '../../../shared/sales-loss';
@@ -24,6 +25,7 @@ import { WonPolicyOperation } from './WonPolicyOperation';
 interface Props {
   task: TodayTaskDto;
   cycleEnabled?: boolean;
+  quickLoss?: boolean;
   lossCycleFrom?: string;
   directAction?: 'renew' | 'lost' | 'manage';
   completedFollowup?: boolean;
@@ -197,6 +199,14 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
     cycleContext.taskId === target.taskId &&
     cycleContext.renewalVersion === target.renewalVersion &&
     cycleContext.taskVersion === target.taskVersion;
+  const compact =
+    props.quickLoss &&
+    cycleRequired &&
+    cycleMatches &&
+    !!props.lossCycleFrom &&
+    cycleContext?.salesCycle?.canCreateFollowup !== false &&
+    chosen?.code === 'OTHER' &&
+    reason === chosen.id;
   const admission = useRef<import('../sales/sales-write').SalesAttempt | null>(null);
   const lock = useRef(false),
     epoch = useRef(0),
@@ -237,6 +247,16 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
       if (referenceDate && cycle)
         setNextDue(suggestRenewalReminder(referenceDate, cycle.renewalWindowDays));
       setReasons(rows);
+      const neutral =
+        props.quickLoss &&
+        cycle &&
+        cycle.salesCycle?.canCreateFollowup !== false &&
+        rows.find((row) => row.code === 'OTHER');
+      if (neutral && !chosen) {
+        setChosen(neutral);
+        setReason(neutral.id);
+        setNotes('Neden belirtilmedi');
+      }
       if (!rows.length) setError('Katalogda aktif kayıp nedeni bulunmuyor.');
       if (chosen && !rows.some((row) => row.id === chosen.id && row.version === chosen.version)) {
         setReason('');
@@ -476,7 +496,7 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
       !openState(target)
     )
       return;
-    if (!confirmed || !reason) {
+    if ((!confirmed && !compact) || !reason) {
       setError('Açık neden seçimi ve ayrı son onay gerekir.');
       return;
     }
@@ -496,7 +516,9 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
     let salesCycle;
     if (cycleRequired) {
       let current = cycleContext?.salesCycle;
-      const dueAt = canonicalOccurrence(nextDue);
+      const dueAt = canonicalOccurrence(
+        compact ? suggestRenewalReminder(effectiveCycleDate, 15) : nextDue,
+      );
       if (!cycleMatches || !cycleContext || (!current && !props.lossCycleFrom)) {
         setError('Güncel yenileme ve takip bilgilerini kontrol edin.');
         return;
@@ -672,12 +694,14 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
               onSubmit={(e) => void submit(e)}
               className="today-outcome-form"
             >
-              <p>
-                {kind === 'LOST'
-                  ? 'Yenileme ve mevcut takip kapanır.'
-                  : 'Hatalı yenileme ve mevcut takip kapanır. Müşteri geçerli bir teklifi reddettiyse Yenilenmedi sonucunu seçin.'}
-                {cycleRequired && ' Seçtiğiniz sonraki dönem planı da kaydedilir.'}
-              </p>
+              {!compact && (
+                <p>
+                  {kind === 'LOST'
+                    ? 'Yenileme ve mevcut takip kapanır.'
+                    : 'Hatalı yenileme ve mevcut takip kapanır. Müşteri geçerli bir teklifi reddettiyse Yenilenmedi sonucunu seçin.'}
+                  {cycleRequired && ' Seçtiğiniz sonraki dönem planı da kaydedilir.'}
+                </p>
+              )}
               {busy && (
                 <p role="status" className="renewal-outcome-progress">
                   {loadingOptions
@@ -689,7 +713,31 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
                         : 'Kaydediliyor…'}
                 </p>
               )}
-              {!masked && (!cycleRequired || !!reasons?.length) && (
+              {compact && !masked && (
+                <fieldset disabled={unresolved || needsCompare}>
+                  <NextRenewalChoice
+                    estimate={estimatedCycleDate}
+                    date={cycleDate}
+                    previous={props.lossCycleFrom}
+                    onDate={setCycleDate}
+                    stopped={nextMode === 'NO_FOLLOW_UP'}
+                    onStop={(stop) => {
+                      setNextMode(stop ? 'NO_FOLLOW_UP' : 'FOLLOW_UP');
+                      setException(stop ? 'NO_FURTHER_CONTACT' : '');
+                      setCycleNotes(stop ? noContactNote : '');
+                    }}
+                  />
+                  <Button
+                    type="submit"
+                    variant={nextMode === 'NO_FOLLOW_UP' ? 'danger' : 'default'}
+                  >
+                    {nextMode === 'NO_FOLLOW_UP'
+                      ? 'Takip açmadan kapat'
+                      : 'Yenilenmedi olarak kaydet'}
+                  </Button>
+                </fieldset>
+              )}
+              {!compact && !masked && (!cycleRequired || !!reasons?.length) && (
                 <>
                   <fieldset disabled={unresolved || needsCompare}>
                     <label>
@@ -1003,7 +1051,7 @@ export function RenewalOutcomesSection(props: Props) {
         </div>
         <div
           className="today-outcome-choice"
-          hidden={props.directAction === 'renew' || props.completedFollowup}
+          hidden={props.quickLoss || props.directAction === 'renew' || props.completedFollowup}
         >
           <WonPolicyOperation
             {...props}
