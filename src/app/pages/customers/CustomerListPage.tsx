@@ -1,3 +1,4 @@
+import { TrialHint } from '../../components/TrialHint';
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 
 import { Link, useLocation, useNavigate } from 'react-router';
@@ -470,6 +471,7 @@ export default function CustomerListPage() {
                           <span className="sr-only">
                             {customer.type === 'COMPANY' ? ', Kurumsal' : ', Bireysel'}
                           </span>
+                          <TrialHint name={customer.displayName} />
                           {customer.archivedAt && (
                             <RecordStatus tone="neutral">İşleme kapalı</RecordStatus>
                           )}

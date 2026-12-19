@@ -756,7 +756,7 @@ function SalesCase({ id }: { id: string }) {
       <PageHeader
         title={summary.data?.customerName ?? 'Teklif çalışması'}
         description={
-          record && tracking
+          record && (tracking || fromInbox)
             ? [
                 'Vade takibi',
                 record.branchName,
@@ -895,6 +895,11 @@ function SalesCase({ id }: { id: string }) {
               summary.data.result === 'OPEN' &&
               task.data && (
                 <SalesIssueSection
+                  returnToList={
+                    renewalQueue
+                      ? () => void navigate(renewalQueue.to, { state: renewalQueue.state })
+                      : undefined
+                  }
                   directCreate={
                     !!renewalQueue && route.state?.inbox === true && section === 'policy'
                   }
@@ -1091,6 +1096,11 @@ function SalesCase({ id }: { id: string }) {
           <div className="sales-record-section" hidden={section !== 'operations'}>
             {summary.data.context === 'NEW_BUSINESS' && (
               <SalesLossSection
+                returnToList={
+                  renewalQueue
+                    ? () => void navigate(renewalQueue.to, { state: renewalQueue.state })
+                    : undefined
+                }
                 directLoss={
                   !!renewalQueue && route.state?.inbox === true && section === 'operations'
                 }

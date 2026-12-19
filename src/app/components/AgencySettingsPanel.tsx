@@ -253,7 +253,7 @@ export const AgencySettingsPanel: React.FC = () => {
                 </option>
               ))}
             </select>
-            <p id={`${formId}-insurer-hint`}>Yeni tekliflerde önerilecek şirket.</p>
+            <p id={`${formId}-insurer-hint`}>Yeni poliçelerde ilk seçili gelen şirket.</p>
           </div>
 
           <fieldset className="agency-settings-renewal">
@@ -274,7 +274,8 @@ export const AgencySettingsPanel: React.FC = () => {
                 onChange={(event) => setRenewalWindowDays(event.target.value)}
               />
               <p id={`${formId}-days-hint`}>
-                Takip vade tarihinden kaç gün önce açılsın? 1–120 gün.
+                Takip kaydının kaç gün önce hazırlanacağını belirler (1–120 gün). Yenilemeler ekranı
+                her zaman gecikenleri ve önümüzdeki 15 günü gösterir.
               </p>
             </div>
             <div className="agency-settings-field">

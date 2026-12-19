@@ -13,7 +13,6 @@ import type { PolicyDetailDto, SelectableCatalogsDto, TodayTaskDto } from '../..
 import { Button } from '../../components/ui/button';
 import { parseMoneyInput, MONEY_INPUT_HELP, moneyEcho } from '../../lib/monetary';
 import { readCustomerResource } from '../customers/customer-resource';
-import { NavigationDecision } from '../../components/layout/NavigationDecision';
 import {
   automaticPolicyProductHint,
   blankPolicyDraft,
@@ -72,40 +71,6 @@ const reasons = {
   PERIOD_CHANGED: 'Poliçe dönemi değişti',
   FINAL_POLICY_CHANGED: 'Düzenlenen poliçede birden fazla bilgi değişti',
 };
-export function useOfferDraftExit(fromOffer: boolean, locked: boolean, close: () => void) {
-  const edited = useRef(false);
-  const [asking, setAsking] = useState(false);
-  function leave() {
-    if (locked) return;
-    edited.current = false;
-    setAsking(false);
-    close();
-  }
-  return {
-    markEdited: () => {
-      edited.current = fromOffer;
-    },
-    requestExit: () => {
-      if (locked) return;
-      if (fromOffer && edited.current) setAsking(true);
-      else leave();
-    },
-    prompt: asking && (
-      <NavigationDecision onStay={() => setAsking(false)}>
-        <h2 id="navigation-decision-title">Poliçe taslağı açık</h2>
-        <p>Teklif kaydı korunur. Ayrılırsanız poliçeye yazdığınız bilgiler silinir.</p>
-        <div className="customer-form-actions">
-          <Button type="button" onClick={() => setAsking(false)}>
-            Forma dön
-          </Button>
-          <Button type="button" variant="outline" disabled={locked} onClick={leave}>
-            Taslağı bırak ve ayrıl
-          </Button>
-        </div>
-      </NavigationDecision>
-    ),
-  };
-}
 export function WonCreatePolicyForm({
   task,
   disabled,

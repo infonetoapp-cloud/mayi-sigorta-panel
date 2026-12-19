@@ -1,3 +1,4 @@
+import { TrialHint } from '../../components/TrialHint';
 import { VehicleBranchSetup } from './VehicleBranchSetup';
 import { PolicyCancelLink } from './PolicyCancelLink';
 import { usePolicyAccess } from './use-policy-access';
@@ -380,6 +381,10 @@ export default function PolicyListPage() {
                     {policy.labels?.plate && <small>{policy.labels.plate}</small>}
                   </th>
                   <td role="cell" className="policy-row-customer">
+                    <TrialHint
+                      name={policy.labels?.customerDisplayName}
+                      number={policy.policyNumber}
+                    />
                     {policy.labels?.customerDisplayName ? (
                       <Link to={`/customers/${encodeURIComponent(policy.customerId)}`}>
                         {policy.labels.customerDisplayName}

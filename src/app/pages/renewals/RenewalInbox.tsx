@@ -1,3 +1,4 @@
+import { TrialHint } from '../../components/TrialHint';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { BarChart3, Search } from 'lucide-react';
@@ -278,6 +279,10 @@ export function RenewalInbox({ owner }: { owner: boolean }) {
                           >
                             {customer.displayName}
                           </Link>
+                          <TrialHint
+                            name={customer.displayName}
+                            number={policy ? policy.policy.number : track.policyNumber}
+                          />
                           <RenewalContact customer={customer} />
                         </th>
                         <td role="cell">

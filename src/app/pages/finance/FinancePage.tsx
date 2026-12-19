@@ -1,3 +1,4 @@
+import { TrialHint } from '../../components/TrialHint';
 import {
   useCallback,
   useEffect,
@@ -862,6 +863,7 @@ export default function FinancePage() {
                     <div key={p.policyId} className="finance-movement">
                       <div>
                         <strong>{p.customerName}</strong>
+                        <TrialHint name={p.customerName} number={p.policyNumber} />
                         <small>
                           {p.branchName} · {p.policyNumber} {p.plate} · {policyDate(p.startDate)}
                           {p.endDate && ' – ' + policyDate(p.endDate)}
@@ -897,6 +899,7 @@ export default function FinancePage() {
                   {list.data.matches.customers.map((c) => (
                     <div key={c.customerId} className="finance-movement">
                       <strong>{c.customerName}</strong>
+                      <TrialHint name={c.customerName} />
                       <span>Ödeme girilebilecek aktif poliçe görünmüyor.</span>
                       <Button variant="outline" asChild>
                         <Link to={'/customers/' + encodeURIComponent(c.customerId)}>
@@ -934,6 +937,7 @@ function FinanceRow({
     <tr role="row">
       <th scope="row" role="rowheader">
         {r.customerName}
+        <TrialHint name={r.customerName} number={r.policyNumber} />
         <small>{[r.branchName, r.plate, r.policyNumber].filter(Boolean).join(' · ')}</small>
         {r.startDate && r.endDate && (
           <small>

@@ -136,6 +136,7 @@ it('keeps shared customer visibility fixed and saves the edited draft without a 
   ).toBe('ASSIGNED');
   expect(fetcher).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+  expect(screen.getByText('Tahsilat kapalı')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'İzinleri düzenle' }));
   expect(
     (screen.getByRole('checkbox', { name: 'Müşteri Görüntüleme' }) as HTMLInputElement).disabled,

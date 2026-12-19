@@ -1,3 +1,4 @@
+import { useOperationExit } from '../today-work/useOperationExit';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import {
@@ -13,11 +14,7 @@ import { Button } from '../../components/ui/button';
 import { RecordEditorLayout } from '../../components/layout/RecordEditorLayout';
 import { getCsrfToken, invalidateCsrfToken } from '../../csrf';
 import { CustomerReadError, readCustomerResource } from '../customers/customer-resource';
-import {
-  WonCreatePolicyForm,
-  useOfferDraftExit,
-  type CreateReview,
-} from '../today-work/WonCreatePolicyForm';
+import { WonCreatePolicyForm, type CreateReview } from '../today-work/WonCreatePolicyForm';
 import { SalesLinkPolicyForm, type LinkReview } from './SalesLinkPolicyForm';
 
 type Risk = { dirty: boolean; unresolved: boolean };
@@ -39,6 +36,7 @@ const endSession = () => {
 
 export function SalesIssueSection({
   directCreate,
+  returnToList,
   tracking,
   caseId,
   expectedTaskId,
@@ -49,6 +47,7 @@ export function SalesIssueSection({
   onChanged,
 }: {
   directCreate?: boolean;
+  returnToList?: () => void;
   tracking?: { label: string; startDate?: string };
   caseId: string;
   expectedTaskId: string;
@@ -77,9 +76,16 @@ export function SalesIssueSection({
   const trigger = useRef<HTMLButtonElement>(null);
   const directOpened = useRef(false);
   const handledRequest = useRef<typeof issueRequest>(undefined);
+  const [modified, setModified] = useState(false);
+  const direct = directCreate && !issueRequest && mode === 'CREATE_POLICY';
   const unresolved = busy || formBusy || !!pending;
   function closeEditor() {
     if (unresolved) return;
+    if (direct && returnToList) {
+      returnToList();
+      return;
+    }
+    setModified(false);
     setContext(null);
     setMode(null);
     setError('');
@@ -96,7 +102,10 @@ export function SalesIssueSection({
       active.current = false;
     };
   }, []);
-  useEffect(() => onRisk({ dirty: !!context, unresolved }), [context, unresolved, onRisk]);
+  useEffect(
+    () => onRisk({ dirty: !!context && (!direct || modified), unresolved }),
+    [context, unresolved, onRisk, direct, modified],
+  );
   useEffect(() => {
     if (context) heading.current?.focus();
   }, [context, mode]);
@@ -277,7 +286,12 @@ export function SalesIssueSection({
     void send(attempt);
   }
 
-  const exit = useOfferDraftExit(!!issueRequest, unresolved, closeEditor);
+  const exit = useOperationExit(
+    issueRequest ? 'offer' : direct ? 'policy' : undefined,
+    modified,
+    unresolved,
+    closeEditor,
+  );
   if (completed)
     return (
       <p role="status">
@@ -342,7 +356,13 @@ export function SalesIssueSection({
                 : 'Poliçelendir'
           }
           titleRef={heading}
-          back={issueRequest ? 'Tekliflere dön' : 'Poliçelendirmeye dön'}
+          back={
+            direct && returnToList
+              ? 'Yenilemelere dön'
+              : issueRequest
+                ? 'Tekliflere dön'
+                : 'Poliçelendirmeye dön'
+          }
           onBack={exit.requestExit}
           locked={unresolved}
           context={
@@ -378,7 +398,7 @@ export function SalesIssueSection({
               newBusiness={{ caseId, branchId: context.branchId, tracking: !!tracking }}
               suggestedStartDate={tracking?.startDate}
               preferredPriceRevisionId={issueRequest?.revisionId}
-              onEdit={exit.markEdited}
+              onEdit={() => setModified(true)}
               disabled={busy || !!pending || refreshRequired}
               masked={masked}
               onBusy={setFormBusy}

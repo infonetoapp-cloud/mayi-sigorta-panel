@@ -131,7 +131,7 @@ it('extends the Turkish catalog exactly once and registers health and motor poli
       await count(
         "insurance_products WHERE insurer_id=(SELECT id FROM insurers WHERE code='SYNTH')",
       ),
-    ).toBe(16);
+    ).toBe(18);
     expect(newId).toBeTruthy();
     const customerId = await create('customers', {
       type: 'INDIVIDUAL',
@@ -182,6 +182,72 @@ it('extends the Turkish catalog exactly once and registers health and motor poli
     ).run();
     await runMigration();
     expect(await count("insurance_products WHERE insurer_id='HDI' AND status='ACTIVE'")).toBe(15);
+    // New and historic branches have to work even without an Anadolu product.
+    await sql(
+      "INSERT INTO insurers (id,agency_id,code,name,status) VALUES ('off',?,'OFF','Eski','INACTIVE')",
+    )
+      .bind(agency)
+      .run();
+    await sql(
+      "INSERT INTO insurance_branches(id,agency_id,code,name,status) VALUES('off-b',?,'OFF','Kapalı','INACTIVE')",
+    )
+      .bind(agency)
+      .run();
+    const key = crypto.randomUUID();
+    const addBranch = async () =>
+      f.request(
+        '/api/catalogs/branches',
+        'POST',
+        cookie,
+        { code: 'HEKIM', name: 'Hekim Sorumluluk' },
+        await f.csrf(cookie),
+        { 'idempotency-key': key },
+      );
+    const branch = await addBranch();
+    expect(branch.status, await branch.clone().text()).toBe(201);
+    const branchId = ((await branch.json()) as { data: { id: string } }).data.id;
+    expect((await addBranch()).status).toBe(201);
+    const match = await sql('SELECT id,insurer_id FROM insurance_products WHERE branch_id=?')
+      .bind(branchId)
+      .all<{ id: string; insurer_id: string }>();
+    expect(match.results).toHaveLength(62);
+    expect(new Set(match.results.map((p) => p.insurer_id)).size).toBe(62);
+    expect(new Set(match.results.map((p) => p.id)).size).toBe(62);
+    expect(match.results.some((p) => ['off', 'other-i'].includes(p.insurer_id))).toBe(false);
+    await create('policies', {
+      customerId,
+      insurerId: 'MARPFRE',
+      branchId,
+      productId: match.results.find((p) => p.insurer_id === 'MARPFRE')!.id,
+      paymentMethodId: 'pay',
+      policyNumber: 'NEW-HEKIM',
+      startDate: '2026-12-01',
+      endDate: '2027-12-01',
+      grossPremium: '100',
+      currency: 'TRY',
+      installmentCount: null,
+    });
+    await sql(
+      "INSERT INTO insurance_branches(id,agency_id,code,name) VALUES('legacy',?,'1','Eski branş')",
+    )
+      .bind(agency)
+      .run();
+    const fill = () => sql(readFileSync('db/migrations/0052_branch_coverage.sql', 'utf8')).run();
+    const previous = await rows();
+    await fill();
+    const after = await rows();
+    expect(after).toEqual(expect.arrayContaining(previous));
+    expect(await count("insurance_products WHERE branch_id='legacy'")).toBe(62);
+    expect(
+      await count("insurance_products WHERE branch_id='off-b' OR insurer_id IN ('off','other-i')"),
+    ).toBe(0);
+    expect(
+      await count(
+        "insurance_products WHERE insurer_id='HDI' AND branch_id='b0' AND status='ACTIVE'",
+      ),
+    ).toBe(0);
+    await fill();
+    expect(await rows()).toEqual(after);
   } finally {
     await f.mf.dispose();
   }

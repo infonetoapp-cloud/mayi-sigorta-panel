@@ -5,7 +5,7 @@ import { checkSchema, requireMemory } from './rehearse-presence';
 import { restoreMigrationFiles } from './local-restore-proof';
 import { verifyOperationalRecovery } from './operational-data-proof';
 
-const steps = ['0049', '0050', '0051'] as const;
+const steps = ['0049', '0050', '0051', '0052'] as const;
 const extra = new Set(['insurers', 'insurance_products', 'd1_migrations']);
 function ident(value: string) {
   if (!/^[a-z_][a-z0-9_]*$/iu.test(value)) throw Error('DRILL_IDENTIFIER_INVALID');
@@ -60,26 +60,35 @@ async function validate(db: DatabaseSync) {
     throw Error('DRILL_INTEGRITY_FAILED');
   await verifyOperationalRecovery((sql) => db.prepare(sql).all());
 }
-function catalog(db: DatabaseSync) {
-  const missing = count(
-    db,
-    `insurers i JOIN insurance_branches b ON b.agency_id=i.agency_id
- WHERE i.status='ACTIVE' AND b.status='ACTIVE' AND EXISTS(
+function catalog(db: DatabaseSync, allBranches: boolean) {
+  const pairs = `insurers i JOIN insurance_branches b ON b.agency_id=i.agency_id
+ WHERE i.status='ACTIVE' AND b.status='ACTIVE'`;
+  const product = `SELECT 1 FROM insurance_products p WHERE p.agency_id=i.agency_id AND p.insurer_id=i.id AND p.branch_id=b.id`;
+  const scope = allBranches
+    ? pairs
+    : pairs +
+      ` AND EXISTS(
  SELECT 1 FROM insurance_products p JOIN insurers a ON a.id=p.insurer_id AND a.agency_id=p.agency_id
- WHERE p.agency_id=i.agency_id AND a.code='ANADOLU' AND a.status='ACTIVE' AND p.status='ACTIVE' AND p.branch_id=b.id)
- AND NOT EXISTS(SELECT 1 FROM insurance_products p WHERE p.agency_id=i.agency_id AND p.insurer_id=i.id AND p.branch_id=b.id AND p.status='ACTIVE')`,
+ WHERE p.agency_id=i.agency_id AND a.code='ANADOLU' AND a.status='ACTIVE' AND p.status='ACTIVE' AND p.branch_id=b.id)`;
+  const missing = count(db, scope + ` AND NOT EXISTS(${product})`);
+  const inactiveOnly = count(
+    db,
+    scope + ` AND EXISTS(${product}) AND NOT EXISTS(${product} AND p.status='ACTIVE')`,
   );
   if (missing) throw Error('DRILL_BRANCH_COVERAGE_INCOMPLETE');
   return {
     insurers: count(db, "insurers WHERE status='ACTIVE'"),
     products: count(db, "insurance_products WHERE status='ACTIVE'"),
     missing,
+    inactiveOnly,
   };
 }
 // Compare only pre-existing columns after expansion. Keep row multiplicity and integer precision.
 export async function rehearseAgency(db: DatabaseSync) {
   requireMemory(db);
-  const tables = checkSchema(db, '0048');
+  const last = db.prepare('SELECT name FROM d1_migrations ORDER BY id DESC LIMIT 1').get()?.name;
+  const start = last === '0051_finance_tracking.sql' ? '0051' : '0048';
+  const tables = checkSchema(db, start);
   await validate(db);
   const before = snapshot(db, [...tables, 'd1_migrations']);
   const priorRows = before.reduce((n, t) => n + size(t.prior), 0);
@@ -92,6 +101,7 @@ export async function rehearseAgency(db: DatabaseSync) {
   db.exec('BEGIN');
   try {
     for (const version of steps) {
+      if (version <= start) continue;
       const file = restoreMigrationFiles(version).at(-1);
       if (!file?.startsWith(version + '_')) throw Error('DRILL_REFERENCE_INVALID');
       db.exec(readFileSync('db/migrations/' + file, 'utf8'));
@@ -100,6 +110,7 @@ export async function rehearseAgency(db: DatabaseSync) {
       await validate(db);
       const added = compare(db, before, false);
       if (
+        start === '0048' &&
         version !== '0049' &&
         count(
           db,
@@ -123,12 +134,12 @@ export async function rehearseAgency(db: DatabaseSync) {
       const now = hashes(db, balances);
       if (size(old) !== size(now) || [...old].some(([k, n]) => now.get(k) !== n))
         throw Error('DRILL_BALANCE_CHANGED');
-      results.push({ version, added, catalog: catalog(db) });
+      results.push({ version, added, catalog: catalog(db, version === '0052') });
     }
   } finally {
     if (db.isTransaction) db.exec('ROLLBACK');
   }
-  checkSchema(db, '0048');
+  checkSchema(db, start);
   compare(db, before, true);
   await validate(db);
   return {

@@ -708,6 +708,11 @@ function Detail({ id }: { id: string }) {
                       }
                       quickLoss={route.state?.inbox === true && section === 'lost'}
                       lossCycleFrom={item.policy.endDate}
+                      returnToList={
+                        route.state?.inbox === true
+                          ? () => void navigate(returnTo, { state: listState })
+                          : undefined
+                      }
                       onDismissRenewal={() => {
                         if (issueRequest) {
                           setIssueRequest(undefined);

@@ -146,6 +146,16 @@ const permissionGroups: { title: string; match: (code: string) => boolean }[] = 
   },
 ];
 const collectionPermissions = ['finance.read', 'finance.manage'];
+function collectionSummary(grants: Grant[]) {
+  const has = (code: string) => grants.some((g) => g.permission_code === code);
+  if (!has('finance.read')) return 'Tahsilat kapalı';
+  if (!has('policy.read') || !has('customer.read')) return 'Tahsilat için izinler eksik';
+  return has('finance.manage')
+    ? has('finance.correct')
+      ? 'Tahsilat ve düzeltme açık'
+      : 'Tahsilat girişi açık'
+    : 'Tahsilat yalnız görüntüleme';
+}
 function CollectionPreset({
   grants,
   onChange,
@@ -488,6 +498,18 @@ export function PersonnelPanel() {
             </Button>
           }
         />
+        {items.some(
+          (p) =>
+            p.status === 'ACTIVE' &&
+            p.type === 'MEMBER' &&
+            !p.grants.some((g) => g.permission_code === 'finance.manage'),
+        ) && (
+          <p className="vehicle-review-help">
+            Ödeme alacak çalışanın satırında <strong>İzinleri düzenle</strong> seçeneğini açın.
+            Tahsilat girişini taslağa ekleyip izinleri kaydedin. Çalışan yeniden giriş yapınca
+            yetkisi açılır.
+          </p>
+        )}
         <div className="personnel-table" role="region" aria-label="Çalışan listesi" tabIndex={0}>
           {listLoading ? (
             <p role="status" className="personnel-list-feedback">
@@ -525,6 +547,9 @@ export function PersonnelPanel() {
                         >
                           {personnelStatus[person.status] ?? 'Durum bilinmiyor'}
                         </RecordStatus>
+                        {person.type === 'MEMBER' && person.status === 'ACTIVE' && (
+                          <small>{collectionSummary(person.grants)}</small>
+                        )}
                       </div>
                     </td>
                     <td>

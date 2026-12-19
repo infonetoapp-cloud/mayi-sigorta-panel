@@ -276,7 +276,81 @@ try {
     }
     return { scenarios, originId, evidence };
   };
-  if (process.argv.includes('--cancel')) {
+  if (process.argv.includes('--branch')) {
+    stage = 'owner-create-common-branch';
+    const owner = await browser.newPage({
+      ignoreHTTPSErrors: true,
+      viewport: { width: 390, height: 850 },
+    });
+    owner.setDefaultTimeout(20000);
+    await owner.goto(origin);
+    await owner.getByLabel('E-posta', { exact: true }).fill(app.DEMO_USERS[0].email);
+    await owner.getByLabel('Şifre', { exact: true }).fill(passwords[0]);
+    await owner.getByRole('button', { name: 'Giriş Yap', exact: true }).click();
+    await owner.getByRole('heading', { name: 'Yenilemeler', exact: true }).waitFor();
+    await owner.goto(origin + '/catalogs');
+    const press = (name) => owner.getByRole('button', { name, exact: true }).click();
+    await press('Branşlar');
+    await owner.getByText(/Yeni branşlar bu acentedeki/).waitFor();
+    await press('Yeni kayıt ekle');
+    const name = 'Sentetik Mesleki Sorumluluk';
+    await owner.getByLabel('Kayıt adı').fill(name);
+    await owner.getByLabel('Kayıt kodu').fill('MESLEKI');
+    await owner.getByLabel('Branş veri sınıfı').selectOption('GENERAL');
+    const [created] = await Promise.all([
+      owner.waitForResponse(
+        (r) => r.url().endsWith('/api/catalogs/branches') && r.request().method() === 'POST',
+      ),
+      press('Kaydet'),
+    ]);
+    assert.equal(created.status(), 201);
+    const branchId = (await created.json()).data.id;
+    await owner.getByRole('rowheader', { name }).waitFor();
+    await press('Ürünler');
+    stage = 'owner-company-filter';
+    const company = owner.getByLabel('Sigorta şirketine göre göster');
+    await company.selectOption('company-4');
+    await owner.getByRole('rowheader').filter({ hasText: name }).waitFor();
+    assert.match(await owner.getByRole('rowheader').innerText(), /Sentetik Sigorta 4/);
+    assert(
+      await owner.evaluate(
+        () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth,
+      ),
+    );
+    await owner.close();
+    stage = 'employee-use-common-branch';
+    await page.goto(origin + '/policies/new?customerId=quick-company');
+    const field = (label) => page.getByLabel(label, { exact: true });
+    const products = (
+      await demo.db
+        .prepare(
+          "SELECT id,insurer_id FROM insurance_products WHERE branch_id=? AND status='ACTIVE'",
+        )
+        .bind(branchId)
+        .all()
+    ).results;
+    assert.equal(products.length, 5);
+    for (const id of ['demo-insurer', 'company-2', 'company-3', 'company-4', 'company-5']) {
+      await field('Sigorta şirketi').selectOption(id);
+      await field('Branş').selectOption(branchId);
+      await page.getByText(/Ürün otomatik seçildi/).waitFor();
+      assert.equal(await field('Branş').inputValue(), branchId);
+    }
+    await field('Poliçe numarası').fill('STAFF-MESLEKI');
+    await field('Brüt prim').fill('5250,50');
+    const [result] = await Promise.all([
+      page.waitForResponse(
+        (r) => r.url().endsWith('/api/policies') && r.request().method() === 'POST',
+      ),
+      page.getByRole('button', { name: 'Poliçeyi oluştur', exact: true }).click(),
+    ]);
+    assert.equal(result.status(), 201);
+    const saved = (await result.json()).data;
+    assert.equal(saved.insurerId, 'company-5');
+    assert.equal(saved.productId, products.find((p) => p.insurer_id === 'company-5').id);
+    await page.getByRole('heading', { name: 'STAFF-MESLEKI', exact: true }).waitFor();
+    console.info('BRANCH PASS owner creates once, employee selects across five insurers and saves');
+  } else if (process.argv.includes('--cancel')) {
     const { scenarios, originId } = await seedRenewalMatrix();
     const [, car, home, other, secondHome] = scenarios;
     const profile = origin + '/customers/renew-multi?section=policies';
@@ -1001,6 +1075,15 @@ try {
     await overdue.getByRole('link', { name: 'Yenilenmedi' }).click();
     const simple = page.getByRole('form', { name: 'LOST sonuçlandırma' });
     await simple.getByText(/Tahmini vade/).waitFor();
+    const backToInbox = page.getByRole('button', { name: 'Yenilemelere dön', exact: true });
+    await backToInbox.click();
+    await overdue.waitFor();
+    await overdue.getByRole('link', { name: 'Yenilenmedi' }).click();
+    await simple.getByText(/Tahmini vade/).waitFor();
+    await simple.getByLabel(/Sonraki vade/).fill(date(95));
+    await backToInbox.click();
+    await page.getByRole('button', { name: 'Forma dön', exact: true }).click();
+    assert.equal(await simple.getByLabel(/Sonraki vade/).inputValue(), date(95));
     assert.equal(await simple.locator('select').count(), 0);
     await simple.getByRole('checkbox').check();
     await simple.getByText(/gelecek yıl takip açılmayacak/).waitFor();
