@@ -109,6 +109,7 @@ export const financeCommandSchema = z.discriminatedUnion('kind', [
 export type FinanceCommand = z.infer<typeof financeCommandSchema>;
 export const financeQuerySchema = z
   .object({
+    desk: z.literal('1').optional(),
     view: z.enum(['OPEN', 'COLLECTED', 'ALL', 'REVIEW']).default('OPEN'),
     q: z.string().trim().max(80).default(''),
     due: z.enum(['ALL', 'OVERDUE', 'TODAY', 'UNDATED']).default('ALL'),
@@ -120,6 +121,8 @@ export const financeQuerySchema = z
   })
   .strict();
 export interface FinanceReceivable {
+  startDate?: string;
+  endDate?: string;
   id: string;
   policyId: string;
   customerId: string;
@@ -221,7 +224,7 @@ export interface FinancePending {
     | 'branchName'
     | 'policyId'
     | 'premiumMinor'
-  > & { startDate: string })[];
+  > & { startDate: string; endDate?: string })[];
   more: boolean;
 }
 export interface FinanceResult {

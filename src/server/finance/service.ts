@@ -54,7 +54,7 @@ WHEN p.status<>'ACTIVE' AND r.settled_version IS NOT p.version THEN 'INACTIVE'
 WHEN r.policy_premium_minor<>p.gross_premium_minor OR (r.policy_premium_minor IS NULL AND ${face}>${collected}) THEN 'PREMIUM'
 WHEN r.agreed_minor IS NOT NULL AND r.agreed_minor<${collected} THEN 'CREDIT' END`;
 const currentPremium = 'r.policy_premium_minor=p.gross_premium_minor';
-const columns = `r.id,p.version policyVersion,p.gross_premium_minor premiumMinor,
+const columns = `r.id,p.start_date startDate,p.end_date endDate,p.version policyVersion,p.gross_premium_minor premiumMinor,
 ${review} review,
 (SELECT json_extract(v.details_json,'$.plate') FROM policy_vehicle_snapshots v WHERE v.agency_id=p.agency_id AND v.policy_id=p.id) plate,r.policy_id AS policyId,r.customer_id AS customerId,c.display_name AS customerName,p.policy_number AS policyNumber,b.name AS branchName,${face} AS amountMinor,${collected} AS collectedMinor,r.currency,CASE WHEN r.due_known=1 THEN r.due_date ELSE '' END AS dueDate,r.method,r.status,r.version,r.created_at AS createdAt`;
 function active(ctx: AuthenticatedUserContext) {
@@ -197,12 +197,13 @@ function financeSearch(text: string, customerOnly = false) {
 
 // The open debt list stays authoritative for balances. Additional matches are
 // discovery only and the chosen policy and balance are re-read before entry.
-async function paymentMatches(
+type MatchRow = FinanceMatches['policies'][number] & { priority: number; sortId: string };
+function paymentCandidates(
   db: D1Database,
   ctx: AuthenticatedUserContext,
   q: z.infer<typeof financeQuerySchema>,
-  noRows: boolean,
-): Promise<FinanceMatches> {
+  after?: { extra: number; id: string },
+) {
   const g = gate(ctx, true);
   const where = [g.sql, "p.status='ACTIVE'", 'p.archived_at IS NULL', 'c.archived_at IS NULL'];
   const values: unknown[] = [...g.params];
@@ -221,39 +222,52 @@ async function paymentMatches(
     where.push(match.predicate);
     values.push(match.needle);
   }
+  // The ordinary screen includes only policies awaiting an explicit open-term
+  // confirmation. A deliberate lookup also finds other policies and paid debts.
+  const searching = !!(q.q || q.customerId || q.policyId);
+  if (q.desk && !searching)
+    where.push(`EXISTS(SELECT 1 FROM payment_methods pm WHERE pm.agency_id=p.agency_id AND pm.id=p.payment_method_id AND pm.code IN ('CRM_OPEN_TERM','OPEN_TERM'))
+    AND NOT EXISTS(SELECT 1 FROM finance_receivables older WHERE older.agency_id=p.agency_id AND older.policy_id=p.id)`);
   const state = `CASE WHEN r.id IS NULL THEN 'NEW' WHEN (${review}) IS NOT NULL THEN 'REVIEW'
     WHEN ${face}=${collected} THEN 'PAID' END`;
-  const rows = await db
-    .prepare(
-      `SELECT ${partyColumns},p.gross_premium_minor premiumMinor,p.currency,p.start_date startDate,
-    r.id receivableId,${state} state
+  const candidates = [
+    `SELECT ${partyColumns},p.gross_premium_minor premiumMinor,p.currency,p.start_date startDate,p.end_date endDate,
+    r.id receivableId,${state} state,CASE WHEN r.id IS NULL THEN 0 ELSE 1 END priority,p.id sortId
     FROM policies p ${policyJoins} LEFT JOIN finance_receivables r
     ON r.agency_id=p.agency_id AND r.policy_id=p.id AND r.status='ACTIVE'
-    WHERE ${where.join(' AND ')} AND ${q.view === 'ALL' ? 'r.id IS NULL' : '(' + state + ') IS NOT NULL'}
-    ORDER BY r.id IS NOT NULL,p.start_date DESC,p.id LIMIT 21`,
-    )
-    .bind(...values)
-    .all<FinanceMatches['policies'][number]>();
-  const matches: FinanceMatches = {
-    policies: rows.results.slice(0, 20),
-    customers: [],
-    more: rows.results.length > 20,
-  };
-  if (noRows && !rows.results.length && q.q && !q.customerId && !q.policyId && !q.branchId) {
-    // Confirm only the visible customer. Never reveal the existence of a restricted policy.
+    WHERE ${where.join(' AND ')} AND ${q.desk ? (searching ? '(r.id IS NULL OR (' + state + ")='PAID')" : 'r.id IS NULL') : q.view === 'ALL' ? 'r.id IS NULL' : '(' + state + ') IS NOT NULL'}`,
+  ];
+  if (q.q && !q.customerId && !q.policyId && !q.branchId) {
+    // A namesake with no accessible policy must not disappear just because
+    // another customer has a debt. Apply the same visibility gate inside NOT EXISTS.
     const match = financeSearch(q.q, true);
-    const names = await db
-      .prepare(
-        `SELECT c.id customerId,c.display_name customerName
+    candidates.push(`SELECT NULL,NULL,c.id,c.display_name,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,2,c.id
       FROM customers c JOIN agency_memberships m ON m.agency_id=c.agency_id
       JOIN users u ON u.id=m.user_id JOIN agencies a ON a.id=m.agency_id
       WHERE ${g.customerSql} AND c.archived_at IS NULL AND ${match.predicate}
-      ORDER BY c.display_name,c.id LIMIT 21`,
-      )
-      .bind(...g.params, match.needle)
-      .all<FinanceMatches['customers'][number]>();
-    matches.customers = names.results.slice(0, 20);
-    matches.more = names.results.length > 20;
+      AND NOT EXISTS(SELECT 1 FROM policies p JOIN insurance_branches b ON b.agency_id=p.agency_id AND b.id=p.branch_id
+         WHERE p.agency_id=c.agency_id AND p.customer_id=c.id AND ${g.sql}
+         AND ((p.status='ACTIVE' AND p.archived_at IS NULL) OR EXISTS(SELECT 1 FROM finance_receivables debt WHERE debt.agency_id=p.agency_id AND debt.policy_id=p.id AND debt.status='ACTIVE')))`);
+    values.push(...g.params, match.needle, ...g.params);
+  }
+  if (after) values.push(after.extra, after.id);
+  return db
+    .prepare(
+      `SELECT * FROM (${candidates.join(' UNION ALL ')})
+    ${after ? 'WHERE (priority,sortId)>(?,?)' : ''} ORDER BY priority,sortId LIMIT ?`,
+    )
+    .bind(...values, (q.desk ? q.limit : 20) + 1);
+}
+function paymentMatches(rows: MatchRow[], limit: number): FinanceMatches {
+  const matches: FinanceMatches = {
+    policies: [],
+    customers: [],
+    more: rows.length > limit,
+  };
+  for (const { priority, sortId, ...row } of rows.slice(0, limit)) {
+    if (priority === 2)
+      matches.customers.push({ customerId: sortId, customerName: row.customerName });
+    else matches.policies.push(row);
   }
   return matches;
 }
@@ -269,11 +283,13 @@ export async function listFinance(
     g = gate(ctx);
   const where = [g.sql],
     params: unknown[] = [...g.params];
+  const desk = q.desk && q.view === 'OPEN' && q.due === 'ALL';
   const balanceFilters = (amount: string, principal: string) => [
     ...(q.view === 'OPEN' || q.due !== 'ALL' ? [`${principal}>${amount}`] : []),
     ...(q.view === 'COLLECTED' ? [`${principal}=${amount}`] : []),
   ];
-  if (q.view !== 'ALL' || q.due !== 'ALL')
+  if (desk) where.push("r.status='ACTIVE'");
+  else if (q.view !== 'ALL' || q.due !== 'ALL')
     where.push("r.status='ACTIVE'", `(${review}) IS ${q.view === 'REVIEW' ? 'NOT ' : ''}NULL`);
   if (q.customerId) {
     where.push('c.id=?');
@@ -309,28 +325,49 @@ export async function listFinance(
   });
   const totalWhere = where.join(' AND '),
     totalParams = [...params];
-  where.push(...balanceFilters(collected, face));
+  if (desk) where.push(`(${face}>${collected} OR (${review}) IS NOT NULL)`);
+  else where.push(...balanceFilters(collected, face));
+  let after: { extra: number; id: string } | undefined;
   if (q.cursor) {
     try {
       const c = z
         .object({
           date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
           id: key,
+          extra: z.number().int().min(0).max(2).optional(),
           binding: z.string(),
           expires: z.number(),
         })
         .strict()
         .parse(JSON.parse(Buffer.from(q.cursor, 'base64url').toString('utf8')));
       if (c.binding !== binding || c.expires < Date.now()) throw Error();
-      where.push(`(${dueSort},r.id)>(?,?)`);
-      params.push(c.date, c.id);
+      if (c.extra !== undefined) {
+        if (!desk) throw Error();
+        after = { extra: c.extra, id: c.id };
+        where.push('0');
+      } else {
+        where.push(`(${dueSort},r.id)>(?,?)`);
+        params.push(c.date, c.id);
+      }
     } catch {
       throw new FinanceError(400, 'CURSOR_INVALID');
     }
   }
   const totalsBalanceFilters = balanceFilters('r.paid_minor', 'r.amount_minor');
+  if (desk) totalsBalanceFilters.push("r.status='ACTIVE'");
   const pendingGate = gate(ctx, true);
-  const [page, totals, pending] = await db.batch([
+  const manage = await canManage(db, ctx);
+  const includeMatches =
+    manage &&
+    (desk ||
+      (lookup &&
+        (q.q || q.customerId) &&
+        !q.cursor &&
+        q.due === 'ALL' &&
+        (q.view === 'OPEN' || q.view === 'ALL')));
+  // Capture balances, totals and eligible first payments in the same snapshot:
+  // a concurrent confirmation cannot make a policy disappear between reads.
+  const [page, totals, pending, extra] = await db.batch([
     db
       .prepare(
         `SELECT ${columns} FROM finance_receivables r ${joins} WHERE ${where.join(' AND ')} ORDER BY ${dueSort},r.id LIMIT ?`,
@@ -364,6 +401,7 @@ sum(CASE WHEN r.status='ACTIVE' AND r.due_known=1 AND r.due_date<? THEN r.amount
         ...(q.policyId ? [q.policyId] : []),
         ...(q.customerId ? [q.customerId] : []),
       ),
+    ...(includeMatches ? [paymentCandidates(db, ctx, q, after)] : []),
   ]);
   const rows = page!.results as unknown as FinanceReceivable[],
     items = rows.slice(0, q.limit).map((r) => dto(r, today)),
@@ -375,23 +413,27 @@ sum(CASE WHEN r.status='ACTIVE' AND r.due_known=1 AND r.due_date<? THEN r.amount
     monetary(s.remainingMinor);
     monetary(s.overdueMinor ?? 0);
   }
-  const manage = await canManage(db, ctx);
-  const includeMatches =
-    lookup &&
-    manage &&
-    (q.q || q.customerId) &&
-    !q.cursor &&
-    q.due === 'ALL' &&
-    (q.view === 'OPEN' || q.view === 'ALL');
+  const matches =
+    includeMatches && (!desk || rows.length <= q.limit)
+      ? paymentMatches(extra!.results as unknown as MatchRow[], desk ? q.limit - items.length : 20)
+      : undefined;
+  const endCustomer = matches?.customers.at(-1),
+    endPolicy = matches?.policies.at(-1);
+  const extraEnd = endCustomer
+    ? { extra: 2, id: endCustomer.customerId }
+    : endPolicy
+      ? { extra: endPolicy.state === 'NEW' ? 0 : 1, id: endPolicy.policyId }
+      : undefined;
+  const more = rows.length > q.limit || (desk && matches?.more);
   return {
-    ...(includeMatches ? { matches: await paymentMatches(db, ctx, q, !items.length) } : {}),
+    ...(matches ? { matches } : {}),
     items,
     nextCursor:
-      rows.length > q.limit && last
+      more && (last || extraEnd)
         ? Buffer.from(
             JSON.stringify({
-              date: last.dueDate || '9999-12-31',
-              id: last.id,
+              date: last?.dueDate || '9999-12-31',
+              ...(desk && extraEnd ? extraEnd : { id: last!.id }),
               binding,
               expires: Date.now() + 900000,
             }),

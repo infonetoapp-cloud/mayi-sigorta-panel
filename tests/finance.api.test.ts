@@ -538,6 +538,16 @@ it('marks premium changes for review and blocks collection on mismatched currenc
     .bind(body.policyId)
     .run();
   expect((await detail(id)).receivable.review).toBe('PREMIUM');
+  const desk = await data<FinancePage>(
+    await f.request(
+      '/api/finance/receivables?view=OPEN&desk=1&policyId=' + body.policyId,
+      'GET',
+      f.owner,
+    ),
+  );
+  expect(desk.items).toMatchObject([{ id, review: 'PREMIUM' }]);
+  expect(desk.totals).toEqual([]);
+  expect(desk.matches?.policies).toEqual([]);
   expect((await write(collect)).status).toBe(409);
   await data(
     await write({
@@ -715,6 +725,10 @@ it('keeps open-term policies pending without creating debt, including private se
       .request('/api/finance/pending', 'GET', f.owner)
       .then((r) => data<import('../src/shared/finance').FinancePending>(r));
   expect((await pending()).items.some((i) => i.policyId === 'pending-p')).toBe(true);
+  const desk = await data<FinancePage>(
+    await f.request('/api/finance/receivables?desk=1&limit=50', 'GET', f.owner),
+  );
+  expect(desk.matches?.policies.map((p) => p.policyId)).toEqual(['pending-p']);
   expect((await list('pending-p', 'view=ALL')).items).toHaveLength(0);
   const command = {
     kind: 'CREATE',
@@ -933,7 +947,13 @@ it('takes payments today before both the policy start and the due date', async (
   const dueDate = f.day(30);
   const find = async () =>
     data<FinancePage>(
-      await f.request('/api/finance/search', 'POST', clerk, { q: 'gunes' }, await f.csrf(clerk)),
+      await f.request(
+        '/api/finance/search',
+        'POST',
+        clerk,
+        { q: 'gun', desk: '1' },
+        await f.csrf(clerk),
+      ),
     );
   expect((await find()).matches?.policies[0]?.policyId).toBe('early-p');
   const first = await data<FinanceResult>(
@@ -972,4 +992,106 @@ it('takes payments today before both the policy start and the due date', async (
     state: 'COLLECTED',
   });
   expect(paid.entries.map((e) => e.receivedDate)).toEqual([f.today, f.today, f.today]);
+});
+
+it('paginates open debts, first payments, paid policies and namesakes without hiding late matches', async () => {
+  const clerk = await f.editingMember('desk-clerk', 'finance');
+  for (const name of ['desk-c', 'desk-b', 'desk-alone'])
+    await f.customer(name, undefined, 'Çiğdem Şahin');
+  for (let i = 0; i < 24; i++) await f.policy('desk-p-' + i, i % 2 ? 'desk-c' : 'desk-b');
+  const createDebt = async (i: number) =>
+    data<FinanceResult>(
+      await write(
+        {
+          kind: 'CREATE',
+          method: 'DEFERRED',
+          policyId: 'desk-p-' + i,
+          expectedPolicyVersion: 1,
+          amount: '100',
+          dueDate: f.day(30),
+        },
+        crypto.randomUUID(),
+        clerk,
+      ),
+    );
+  const open = await createDebt(0),
+    paid = await createDebt(1);
+  await record(paid, '100', clerk);
+  const search = async (extra: Record<string, string> = {}) =>
+    f.request(
+      '/api/finance/search',
+      'POST',
+      clerk,
+      { desk: '1', q: 'cig', limit: '5', ...extra },
+      await f.csrf(clerk),
+    );
+  const read = async (extra: Record<string, string> = {}) => data<FinancePage>(await search(extra));
+  const before = await state(),
+    seen: string[] = [];
+  let page = await read();
+  expect(page.items).toMatchObject([
+    { id: open.receivableId, dueDate: f.day(30), remainingMinor: 10000 },
+  ]);
+  expect(page.matches?.policies).toHaveLength(4);
+  const boundary = await read({ limit: '1' });
+  expect(boundary.items[0]?.id).toBe(open.receivableId);
+  expect(boundary.matches?.policies).toHaveLength(0);
+  expect(boundary.nextCursor).toBeTruthy();
+  expect((await read({ limit: '1', cursor: boundary.nextCursor! })).matches?.policies).toHaveLength(
+    1,
+  );
+  const firstCursor = page.nextCursor!;
+  expect((await search({ cursor: firstCursor, q: 'baska' })).status).toBe(400);
+  for (let n = 0; n < 8; n++) {
+    expect(page.totals).toMatchObject([{ remainingMinor: 10000 }]);
+    seen.push(
+      ...page.items.map((x) => x.policyId),
+      ...page.matches!.policies.map((x) => x.policyId),
+      ...page.matches!.customers.map((x) => x.customerId),
+    );
+    if (!page.nextCursor) break;
+    page = await read({ cursor: page.nextCursor });
+  }
+  expect(page.nextCursor).toBeNull();
+  expect(seen.sort()).toEqual(
+    [...Array.from({ length: 24 }, (_, i) => 'desk-p-' + i), 'desk-alone'].sort(),
+  );
+  expect((await read({ view: 'COLLECTED', q: 'sah' })).items).toMatchObject([
+    { id: paid.receivableId, remainingMinor: 0 },
+  ]);
+  expect(await state()).toEqual(before);
+});
+
+it('keeps a single payment and its own due date when two clerks submit different dates together', async () => {
+  const { result } = await create('Eşzamanlı Vade');
+  const one = await f.editingMember('desk-race-a', 'finance'),
+    two = await f.editingMember('desk-race-b', 'finance');
+  const amount = ['25', '15'],
+    dates = [f.day(10), f.day(20)];
+  const attempts = await Promise.all(
+    [one, two].map((cookie, i) =>
+      write(
+        {
+          kind: 'COLLECT',
+          receivableId: result.receivableId,
+          expectedVersion: 1,
+          method: 'CASH',
+          receivedDate: f.today,
+          amount: amount[i],
+          nextDueDate: dates[i],
+        },
+        crypto.randomUUID(),
+        cookie,
+      ),
+    ),
+  );
+  expect(attempts.map((x) => x.status).sort()).toEqual([200, 409]);
+  const index = attempts.findIndex((x) => x.status === 200);
+  const saved = await detail(result.receivableId);
+  expect(saved.receivable).toMatchObject({
+    version: 2,
+    dueDate: dates[index],
+    remainingMinor: 10000 - Number(amount[index]) * 100,
+  });
+  expect(saved.entries).toHaveLength(1);
 });

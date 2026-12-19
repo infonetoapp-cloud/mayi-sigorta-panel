@@ -28,6 +28,8 @@ const receivable = z
     customerName: id,
     policyNumber: id,
     branchName: id,
+    startDate: date.optional(),
+    endDate: date.optional(),
     policyVersion: version.optional(),
     review: z.enum(['PREMIUM', 'INACTIVE', 'BLOCKED', 'CREDIT']).nullish(),
     premiumMinor: minor.optional(),
@@ -86,7 +88,13 @@ const party = {
   plate: z.string().nullish(),
   currency: amounts.currency,
 };
-const policyMatch = z.object({ ...party, policyId: id, premiumMinor: minor, startDate: date });
+const policyMatch = z.object({
+  ...party,
+  policyId: id,
+  premiumMinor: minor,
+  startDate: date,
+  endDate: date.optional(),
+});
 export const financePageSchema = z.object({
   matches: z
     .object({

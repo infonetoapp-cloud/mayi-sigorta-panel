@@ -37,13 +37,24 @@ export function FinanceSummary({
       </p>
     );
   const d = result.data;
-  if (!d || (!policyId && !d.items.length)) return null;
+  if (!d) return null;
+  if (!policyId && !d.items.length) {
+    if (!d.hasPending || !d.canManage) return null;
+    return (
+      <section className="finance-inline" aria-label="Borç ve tahsilat">
+        <span>Doğrulanacak açık vadeli poliçe var.</span>
+        <Button asChild variant="outline">
+          <Link to={url}>Borcu doğrula</Link>
+        </Button>
+      </section>
+    );
+  }
   const open = d.items.filter((i) => i.status === 'ACTIVE');
-  const pending = open.filter((item) => item.remainingMinor > 0);
+  const pending = open.filter((item) => !item.review && item.remainingMinor > 0);
   const single =
-    !d.nextCursor && pending.length === 1
+    !d.nextCursor && !d.hasPending && pending.length === 1
       ? pending[0]
-      : !d.nextCursor && open.length === 1
+      : !d.nextCursor && !d.hasPending && open.length === 1
         ? open[0]
         : undefined;
   const canCreate = policyId && active && !open.length && !d.nextCursor && d.canManage;
@@ -70,7 +81,7 @@ export function FinanceSummary({
           <span>
             {canCreate && d.hasPending
               ? deferred
-                ? 'Kontrol gerekenler listesinde bekliyor.'
+                ? 'Açık Vadeler’de borç doğrulaması bekliyor.'
                 : 'Açık vade · Borç henüz eklenmedi'
               : 'Borç kaydı yok'}
           </span>
@@ -97,9 +108,12 @@ export function FinanceSummary({
         {single && single.remainingMinor > 0 && !single.review && d.canManage && (
           <Button asChild>
             <Link to={url + '&receivable=' + encodeURIComponent(single.id) + '&collect=1'}>
-              Tahsilat ekle
+              Ödeme ekle
             </Link>
           </Button>
+        )}
+        {!policyId && d.hasPending && d.canManage && (
+          <span>Doğrulanacak açık vadeli poliçe var.</span>
         )}
         {!!d.items.length && (
           <Button asChild variant="outline">

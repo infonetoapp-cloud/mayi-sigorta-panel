@@ -50,7 +50,8 @@ export function FinanceEditor({
   const correction = canCorrect ?? detail?.canCorrect ?? false;
   const dueOnly = kind === 'ADJUST' && !correction;
   const [reference, setReference] = useState(''),
-    [nextDue, setNextDue] = useState('');
+    [nextDue, setNextDue] = useState(''),
+    [currentDue, setCurrentDue] = useState(detail?.receivable.dueDate ?? '');
   const original = detail?.receivable,
     [remaining, setRemaining] = useState(original?.remainingMinor ?? 0),
     [version, setVersion] = useState(original?.version ?? policy?.version ?? 1),
@@ -186,21 +187,25 @@ export function FinanceEditor({
             {original?.branchName ?? policy?.branch?.name}
             {(original?.plate || policy?.vehicle?.details.plate) &&
               ' · ' + (original?.plate || policy?.vehicle?.details.plate)}
-            {policy && ' · ' + storedPolicyDate(policy.startDate)}
+            {policy &&
+              ' · ' + storedPolicyDate(policy.startDate) + ' – ' + storedPolicyDate(policy.endDate)}
+            {original?.startDate &&
+              original.endDate &&
+              ' · ' +
+                storedPolicyDate(original.startDate) +
+                ' – ' +
+                storedPolicyDate(original.endDate)}
           </p>
           {original && (
             <p>
-              Kalan alacak <strong>{policyMoney(remaining, currency)}</strong>
+              Mevcut borç <strong>{policyMoney(remaining, currency)}</strong>
             </p>
           )}
         </>
       }
     >
       {kind === 'CREATE' && (
-        <p>
-          Primi otomatik doldurduk. Aldığınız tutarı ilk tahsilata yazın. Sadece borç açacaksanız
-          boş bırakın.
-        </p>
+        <p>Toplam borcu kontrol edin. Henüz ödeme almadıysanız ilk tahsilatı boş bırakın.</p>
       )}
       {kind === 'ADJUST' && original?.review === 'PREMIUM' && (
         <p>
@@ -215,6 +220,7 @@ export function FinanceEditor({
         </p>
       )}
       <form
+        className={kind === 'COLLECT' ? 'payment-entry' : undefined}
         aria-labelledby={headingId}
         onChange={() => {
           writer.clearDuplicate();
@@ -316,7 +322,7 @@ export function FinanceEditor({
                     amount: enteredAmount,
                     receivedDate: date,
                     referenceHash,
-                    ...(nextDue && after && after > 0n && nextDue !== original.dueDate
+                    ...(nextDue && after && after > 0n && nextDue !== currentDue
                       ? { nextDueDate: nextDue }
                       : {}),
                     method,
@@ -347,9 +353,30 @@ export function FinanceEditor({
           <div className="finance-fields">
             {['CREATE', 'COLLECT', 'ADJUST'].includes(kind) && (
               <>
-                <label>
-                  {kind === 'COLLECT' ? 'Tutar' : 'Toplam borç'} ({currency}) *
+                <div className="finance-field">
+                  <div className="finance-field-title">
+                    <label htmlFor={headingId + '-amount'}>
+                      {kind === 'COLLECT' ? 'Tutar' : 'Toplam borç'} ({currency}) *
+                    </label>
+                    {kind === 'COLLECT' && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={remaining <= 0}
+                        onClick={() => {
+                          setAmount(premiumInput(remaining).replace('.', ','));
+                          setConfirmed(false);
+                          setError('');
+                          writer.clearDuplicate();
+                        }}
+                      >
+                        Tamamını aldım
+                      </Button>
+                    )}
+                  </div>
                   <input
+                    id={headingId + '-amount'}
                     name="amount"
                     readOnly={dueOnly || (kind === 'CREATE' && !correction)}
                     required
@@ -363,10 +390,30 @@ export function FinanceEditor({
                       setError('');
                     }}
                   />
-                </label>
-                <label>
-                  {kind === 'COLLECT' ? 'Tahsilat tarihi *' : 'Ödeme vadesi (isteğe bağlı)'}
+                </div>
+                <div className="finance-field">
+                  <div className="finance-field-title">
+                    <label htmlFor={headingId + '-date'}>
+                      {kind === 'COLLECT' ? 'Tahsilat tarihi *' : 'Ödeme vadesi (isteğe bağlı)'}
+                    </label>
+                    {kind === 'COLLECT' && detail && date !== detail.today && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setDate(detail.today);
+                          setConfirmed(false);
+                          setError('');
+                          writer.clearDuplicate();
+                        }}
+                      >
+                        Bugün
+                      </Button>
+                    )}
+                  </div>
                   <input
+                    id={headingId + '-date'}
                     name="date"
                     type="date"
                     required={kind === 'COLLECT'}
@@ -381,39 +428,30 @@ export function FinanceEditor({
                       setConfirmed(false);
                     }}
                   />
-                </label>
+                </div>
               </>
-            )}
-            {kind === 'COLLECT' && detail && (
-              <div className="customer-form-actions">
-                <Button
-                  variant="outline"
-                  disabled={remaining <= 0}
-                  onClick={() => {
-                    setAmount(premiumInput(remaining).replace('.', ','));
-                    setConfirmed(false);
-                    setError('');
-                  }}
-                >
-                  Kalan tutarı kullan
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    setDate(detail.today);
-                    setConfirmed(false);
-                    setError('');
-                  }}
-                >
-                  Bugün
-                </Button>
-              </div>
             )}
             {kind === 'CREATE' && (
               <>
-                <label>
-                  İlk tahsilat ({currency})
+                <div className="finance-field">
+                  <div className="finance-field-title">
+                    <label htmlFor={headingId + '-first'}>İlk tahsilat ({currency})</label>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setFirst(amount);
+                        setConfirmed(false);
+                        setError('');
+                        writer.clearDuplicate();
+                      }}
+                    >
+                      Tamamını aldım
+                    </Button>
+                  </div>
                   <input
+                    id={headingId + '-first'}
                     name="first"
                     inputMode="decimal"
                     maxLength={24}
@@ -425,19 +463,6 @@ export function FinanceEditor({
                       setError('');
                     }}
                   />
-                </label>
-                <div className="customer-form-actions">
-                  <Button
-                    variant="outline"
-                    type="button"
-                    onClick={() => {
-                      setFirst(amount);
-                      setConfirmed(false);
-                      setError('');
-                    }}
-                  >
-                    Tamamını aldım
-                  </Button>
                 </div>
                 {!!initial?.minor && (
                   <label>
@@ -495,18 +520,31 @@ export function FinanceEditor({
                 </label>
               )}
             {kind === 'COLLECT' && after !== null && after > 0n && !!paymentAmount && (
-              <label>
-                Kalan borcun vadesi
-                <input
-                  type="date"
-                  value={nextDue || original?.dueDate || ''}
-                  onChange={(e) => {
-                    setNextDue(e.target.value);
-                    setConfirmed(false);
-                  }}
-                />
-                <small>Değiştirmezseniz mevcut vade korunur.</small>
-              </label>
+              <details className="payment-due">
+                <summary>
+                  {nextDue
+                    ? 'Yeni vade · ' + storedPolicyDate(nextDue)
+                    : currentDue
+                      ? 'Vade · ' + storedPolicyDate(currentDue) + ' · Değiştir'
+                      : 'Vade ekle (isteğe bağlı)'}
+                </summary>
+                <label>
+                  Yeni vade (isteğe bağlı)
+                  <input
+                    type="date"
+                    value={nextDue}
+                    onChange={(e) => {
+                      setNextDue(e.target.value);
+                      setConfirmed(false);
+                    }}
+                  />
+                  <small>
+                    {currentDue
+                      ? 'Boş bırakırsanız ' + storedPolicyDate(currentDue) + ' korunur.'
+                      : 'Ödeme günü belli değilse boş bırakın.'}
+                  </small>
+                </label>
+              </details>
             )}
             {!dueOnly && ['REVERSE', 'ADJUST', 'VOID'].includes(kind) && (
               <label>
@@ -562,7 +600,7 @@ export function FinanceEditor({
                 'Tahsilat kalan borcu aşamaz'
               ) : (
                 <>
-                  Kalan borç <strong>{policyMoney(Number(after), currency)}</strong>
+                  Ödeme sonrası kalan <strong>{policyMoney(Number(after), currency)}</strong>
                 </>
               )}
             </p>
@@ -661,6 +699,12 @@ export function FinanceEditor({
               {policyMoney(fresh.remainingMinor, currency)}
               {fresh.dueDate && ` · Vade ${storedPolicyDate(fresh.dueDate)}`}.
             </p>
+            {kind === 'COLLECT' && nextDue && currentDue !== fresh.dueDate && (
+              <p>
+                Vade başka bir işlemde değişti. Güncel tarih korunacak. Gerekirse yeni vadeyi tekrar
+                seçin.
+              </p>
+            )}
             {comparison && (
               <FieldConflictChoices
                 conflicts={comparison.conflicts}
@@ -683,6 +727,10 @@ export function FinanceEditor({
                   setAdjustBase(currentAdjustment);
                   setAmount(comparison.merged.amount);
                   setDate(comparison.merged.dueDate);
+                }
+                if (kind === 'COLLECT' && currentDue !== fresh.dueDate) {
+                  setCurrentDue(fresh.dueDate ?? '');
+                  setNextDue('');
                 }
                 setVersion(fresh.version);
                 setRemaining(fresh.remainingMinor);

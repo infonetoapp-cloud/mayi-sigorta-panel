@@ -238,18 +238,23 @@ try {
       assert(await noOverflow());
     };
     await page.goto(origin + '/finance');
-    await btn('Kontrol gerekenler').click();
+    await btn('Açık Vadeler').waitFor();
+    assert.equal(
+      await page.getByRole('group', { name: 'Tahsilat bölümleri' }).getByRole('button').count(),
+      2,
+    );
+    assert.equal(await btn('Kontrol gerekenler').count(), 0);
     await page.locator('.finance-movement').filter({ hasText: 'TEST-QUICK' }).waitFor();
     await page.goto(origin + '/policies/quick-policy');
     await btn('Sonra tamamla').click();
-    await page.getByText('Kontrol gerekenler listesinde bekliyor.').waitFor();
+    await page.getByText('Açık Vadeler’de borç doğrulaması bekliyor.').waitFor();
     await link('Borç ve ilk ödeme').click();
     stage = 'finance-first-search';
     await page.locator('input[name="first"]').waitFor();
     await btn('Vazgeç').click();
     await page.goto(origin + '/finance');
     await page.setViewportSize({ width: 360, height: 820 });
-    await btn('Bugün vadeli').click();
+    assert.equal(await btn('Bugün vadeli').count(), 0);
     await page.locator('input[name=q]').fill('Kuru');
     const match = page
       .locator('.finance-matches .finance-movement')
@@ -258,30 +263,40 @@ try {
     assert(await noOverflow());
     assert(!page.url().includes('Kuru'));
     await page.screenshot({ path: 'dist/finance-match-phone.png', fullPage: true });
-    await match.getByRole('button', { name: 'Borç ve ilk ödeme' }).click();
+    await match.getByRole('button', { name: 'Borcu doğrula' }).click();
     await page.setViewportSize({ width: 1280, height: 850 });
     stage = 'finance-create';
     assert.equal(await page.locator('input[name="amount"]').inputValue(), '12000,00');
     await page.locator('input[name="first"]').fill('5000');
     await page.locator('select[name="method"]').selectOption('CASH');
-    await page.locator('input[name="date"]').fill(date(-2));
+    await page.locator('input[name="date"]').fill(date(30));
     await page.getByLabel('Borcu ve ilk tahsilatı onaylıyorum').check();
     await btn('Borcu ve tahsilatı kaydet').click();
     await balance('7.000,00');
-    stage = 'finance-overdue';
+    stage = 'finance-early';
     await btn('Sıradaki ödeme').click();
     await page.locator('input[name=q]').waitFor();
     assert.equal(await page.locator('input[name=q]').inputValue(), '');
-    await btn('Gecikenler').click();
-    await page.locator('.finance-late dd').filter({ hasText: '7.000,00' }).waitFor();
+    await page.locator('input[name=q]').fill('ntet');
+    await btn('Aramayı temizle').click();
+    assert.equal(await page.locator('input[name=q]').inputValue(), '');
+    await page.locator('input[name=q]').fill('ntet');
+    await page.locator('.finance-table').filter({ hasText: 'TEST-QUICK' }).waitFor();
+    await page.locator('.finance-sums strong').filter({ hasText: '7.000,00' }).waitFor();
     await page.screenshot({ path: 'dist/finance-desktop.png' });
     await page.setViewportSize({ width: 320, height: 820 });
     assert(await noOverflow());
     await page.screenshot({ path: 'dist/finance-phone.png', fullPage: true });
-    await btn('Tahsilat ekle').click();
+    await btn('Ödeme ekle').click();
     const pay = async (amount, expected) => {
       await page.locator('input[name="amount"]').fill(amount);
       assert(await noOverflow());
+      if (amount === '3000') {
+        await page.screenshot({ path: 'dist/finance-edit-before.png', fullPage: true });
+        await page.locator('.payment-due summary').click();
+        await page.getByLabel(/Yeni vade/).fill(date(45));
+        await page.screenshot({ path: 'dist/finance-edit-mobile.png', fullPage: true });
+      }
       await page.getByLabel('Bu tutarı acentenin aldığını onaylıyorum').check();
       await btn('Tahsilatı kaydet').click();
       await balance(expected);
@@ -289,10 +304,20 @@ try {
     stage = 'finance-second';
     await page.locator('select[name="method"]').selectOption('CARD');
     await pay('3000', '4.000,00');
+    assert.equal(
+      (
+        await demo.db
+          .prepare(
+            "SELECT due_date due FROM finance_receivables WHERE policy_id='quick-policy' AND status='ACTIVE'",
+          )
+          .first()
+      ).due,
+      date(45),
+    );
     await link('Müşteri kartı').click();
     stage = 'finance-customer';
-    await link('Tahsilat ekle').click();
-    await btn('Kalan tutarı kullan').click();
+    await link('Ödeme ekle').click();
+    await btn('Tamamını aldım').click();
     assert.equal(await page.locator('input[name="amount"]').inputValue(), '4000,00');
     assert.equal(await page.locator('select[name="method"]').inputValue(), '');
     await page.locator('select[name="method"]').selectOption('BANK');
@@ -300,9 +325,13 @@ try {
     await page.getByText('Tahsil edildi', { exact: true }).first().waitFor();
     assert.equal(await btn('Hatalı kaydı düzelt').count(), 0);
     await page.goto(origin + '/finance');
-    await btn('Gelen ödemeler').click();
-    await page.locator('.finance-balance-key dd').filter({ hasText: '12.000,00' }).waitFor();
-    assert.equal(await page.locator('.finance-movement').count(), 3);
+    await btn('Ödenenler').click();
+    await page.locator('input[name=q]').fill('kuru');
+    await page.locator('.finance-sums strong').filter({ hasText: '12.000,00' }).waitFor();
+    assert.equal(await btn('Ödeme ekle').count(), 0);
+    await btn('Detayı aç').click();
+    await page.locator('.finance-history li').nth(2).waitFor();
+    assert.equal(await page.locator('.finance-history').first().locator('li').count(), 3);
     assert(await noOverflow());
     await page.screenshot({ path: 'dist/finance-activity.png', fullPage: true });
     let ownerPage;
@@ -368,14 +397,14 @@ try {
     assert.equal(privateSearch.method(), 'POST');
     assert(!privateSearch.url().includes('Sentetik'));
     assert(!page.url().includes('Sentetik'));
-    await page.getByText('Borç ve vade filtreleri', { exact: true }).click();
-    await btn('Vade belirlenmedi').click();
-    await page.locator('.finance-table').filter({ hasText: 'Sentetik Kurum' }).waitFor();
-    await btn('Gecikenler').click();
-    await page.locator('.finance-empty').waitFor();
+    await page
+      .locator('.finance-table')
+      .filter({ hasText: 'Sentetik Kurum' })
+      .filter({ hasText: 'Belirlenmedi' })
+      .waitFor();
+    assert.equal(await btn('Gecikenler').count(), 0);
     stage = 'finance-duplicate';
-    await btn('Vade belirlenmedi').click();
-    await btn('Tahsilat ekle').click();
+    await btn('Ödeme ekle').click();
     await page.locator('input[name="amount"]').fill('3000');
     await page.locator('select[name="method"]').selectOption('CARD');
     await page.getByLabel('Bu tutarı acentenin aldığını onaylıyorum').check();
@@ -393,7 +422,8 @@ try {
       .run();
     await ownerPage.goto(origin + '/finance');
     const ownerBtn = (name) => ownerPage.getByRole('button', { name, exact: true });
-    await ownerBtn('Kontrol gerekenler').click();
+    await ownerPage.locator('.finance-table').getByText('Prim kontrolü').waitFor();
+    assert.equal(await ownerBtn('Ödeme ekle').count(), 0);
     await ownerBtn('Detayı aç').click();
     await ownerBtn('Borcu kesinleştir').click();
     await ownerPage.locator('input[name="amount"]').fill('8000');
@@ -405,12 +435,14 @@ try {
       .filter({ hasText: /^0,00/ })
       .waitFor();
     await ownerPage.goto(origin + '/finance');
-    await ownerBtn('Gelen ödemeler').click();
-    await ownerPage.locator('.finance-balance-key dd').filter({ hasText: '8.000,00' }).waitFor();
-    assert.equal(await ownerPage.locator('.finance-movement').count(), 4);
+    await ownerBtn('Ödenenler').click();
+    await ownerPage.locator('.finance-sums strong').filter({ hasText: '8.000,00' }).waitFor();
+    await ownerBtn('Detayı aç').click();
+    await ownerPage.locator('.finance-history li').nth(3).waitFor();
+    assert.equal(await ownerPage.locator('.finance-history').first().locator('li').count(), 4);
     await ownerPage.close();
     console.info(
-      'FINANCE PASS employee, owner, unauthorized member, policy, installments, overdue, customer, reversal, undated, 320 and 1440',
+      'FINANCE PASS employee, owner, unauthorized member, policy, installments, early, customer, reversal, undated, 320 and 1440',
     );
   } else if (process.argv.includes('--tracking')) {
     stage = 'external-tracking';
