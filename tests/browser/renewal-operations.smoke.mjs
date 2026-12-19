@@ -70,7 +70,7 @@ try {
     viewport: { width: 1440, height: 900 },
   });
   page.setDefaultTimeout(20000);
-  if (['--finance', '--renew', '--tracking'].some((flag) => process.argv.includes(flag))) {
+  if (['--renew', '--tracking'].some((flag) => process.argv.includes(flag))) {
     await demo.db.batch(
       ['finance.read', 'finance.manage'].map((permission) =>
         demo.db
@@ -82,6 +82,51 @@ try {
     );
   }
   if (process.argv.includes('--finance')) {
+    stage = 'approve-collections';
+    const owner = await browser.newPage({
+      ignoreHTTPSErrors: true,
+      viewport: { width: 390, height: 850 },
+    });
+    owner.setDefaultTimeout(20000);
+    await owner.goto(origin);
+    await owner.getByLabel('E-posta', { exact: true }).fill(app.DEMO_USERS[0].email);
+    await owner.getByLabel('Şifre', { exact: true }).fill(passwords[0]);
+    await owner.getByRole('button', { name: 'Giriş Yap', exact: true }).click();
+    await owner.getByRole('heading', { name: 'Yenilemeler', exact: true }).waitFor();
+    await owner.goto(origin + '/personnel');
+    const permissions = async () =>
+      (
+        await demo.db
+          .prepare(
+            "SELECT permission_code code,finance_approved approved FROM membership_permissions WHERE membership_id='demo-member-ahmet' AND permission_code LIKE 'finance.%' ORDER BY permission_code",
+          )
+          .all()
+      ).results.map((g) => [g.code, g.approved]);
+    await owner
+      .locator('tr')
+      .filter({ hasText: app.DEMO_USERS[1].email })
+      .getByRole('button', { name: 'İzinleri düzenle' })
+      .click();
+    await owner.getByRole('button', { name: 'Tahsilat girişini taslağa ekle' }).click();
+    await owner.getByText(/Tahsilat izinleri seçili/).waitFor();
+    assert.deepEqual(await permissions(), []);
+    assert(
+      await owner.evaluate(
+        () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth,
+      ),
+    );
+    const [approval] = await Promise.all([
+      owner.waitForResponse((r) => r.url().endsWith('/api/personnel/owner/commands')),
+      owner.getByRole('button', { name: 'İzinleri kaydet' }).click(),
+    ]);
+    assert.equal(approval.ok(), true);
+    assert.equal(await owner.getByRole('dialog', { name: 'Şifrenizi doğrulayın' }).count(), 0);
+    assert.deepEqual(await permissions(), [
+      ['finance.manage', 1],
+      ['finance.read', 1],
+    ]);
+    await owner.close();
+    console.info('COLLECTIONS PASS explicit owner approval, no correction grant');
     await demo.db
       .prepare(
         "UPDATE policies SET gross_premium_minor=1200000,version=version+1 WHERE id='quick-policy'",
@@ -368,6 +413,40 @@ try {
     await select(page, other).click();
     await page.getByRole('button', { name: 'Poliçeye dön' }).click();
     await select(page, other).waitFor();
+    assert.deepEqual(await read(other), before);
+    stage = 'vehicle-enable';
+    await demo.db
+      .prepare(
+        "INSERT INTO insurance_branches(id,agency_id,code,name,data_classification) VALUES('traffic-test','demo-agency','TRAFIK','Trafik','GENERAL')",
+      )
+      .run();
+    await owner.setViewportSize({ width: 320, height: 820 });
+    await owner.goto(origin + '/policies?status=VEHICLE_REVIEW');
+    const enable = owner.getByRole('button', { name: 'Trafik için aç' });
+    await enable.waitFor();
+    assert(
+      await owner.evaluate(
+        () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth,
+      ),
+    );
+    await Promise.all([
+      owner.waitForResponse(
+        (r) =>
+          r.url().endsWith('/api/catalogs/branches') && r.request().method() === 'GET' && r.ok(),
+      ),
+      enable.click(),
+    ]);
+    await enable.waitFor({ state: 'hidden' });
+    assert.equal(
+      (
+        await demo.db
+          .prepare(
+            "SELECT supports_vehicle_details enabled FROM insurance_branches WHERE id='traffic-test'",
+          )
+          .first()
+      ).enabled,
+      1,
+    );
     assert.deepEqual(await read(other), before);
     console.log(
       'RENEWAL_OPERATIONS PASS policy cancellation, staff and owner, mobile and desktop, sibling, history and snapshots',

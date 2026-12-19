@@ -639,3 +639,64 @@ it('returns from a newly saved policy to the latest page of the originating cust
   expect(url).toContain('sort=created_at_desc');
   expect(url).not.toContain('cursor=');
 });
+
+it('warns staff about hidden vehicle branches without allowing a catalog change', async () => {
+  const fetcher = vi.fn(async (path: string) =>
+    response(
+      path === '/api/catalogs/branches'
+        ? ['KASKO', 'TRAFIK', 'HOME'].map((code) => ({
+            code,
+            name: code,
+            id: code,
+            version: 1,
+            status: 'ACTIVE',
+            supportsVehicleDetails: false,
+          }))
+        : { items: [], nextCursor: null },
+    ),
+  );
+  vi.stubGlobal('fetch', fetcher);
+  mount('/policies?status=VEHICLE_REVIEW', ['customer.read', 'policy.read']);
+  expect(await screen.findByText(/KASKO, TRAFIK\./)).toBeTruthy();
+  expect(screen.getByText(/acente sahibine başvurun/)).toBeTruthy();
+  expect(screen.queryByText(/için aç$/)).toBeNull();
+  expect(screen.queryByText(/HOME/)).toBeNull();
+});
+it('rechecks branch settings after concurrent edits without overwriting a newer version', async () => {
+  let version = 1;
+  let calls = 0;
+  const fetcher = vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === '/api/csrf-token') return response({ token: 'csrf' });
+    if (path === '/api/catalogs/branches')
+      return response([
+        {
+          code: 'KASKO',
+          name: 'Kasko',
+          id: 'k',
+          version,
+          status: 'ACTIVE',
+          supportsVehicleDetails: version === 3,
+        },
+      ]);
+    if (path === '/api/catalogs/branches/k' && init?.method === 'PATCH') {
+      calls++;
+      const match =
+        JSON.stringify(JSON.parse(String(init.body))) ===
+        JSON.stringify({ name: 'Kasko', expectedVersion: version, supportsVehicleDetails: true });
+      if (!match) return response({}, 400);
+      version++;
+      return response({}, version === 2 ? 409 : 200);
+    }
+    return response({ items: [], nextCursor: null });
+  });
+  vi.stubGlobal('fetch', fetcher);
+  mount('/policies?status=VEHICLE_REVIEW', ['policy.read', 'catalog.manage']);
+  fireEvent.click(await screen.findByRole('button', { name: 'Kasko için aç' }));
+  await screen.findByText(/Branş ayarını yeniden kontrol edin/);
+  expect(calls).toBe(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Kasko için aç' }));
+  await waitFor(() => expect(version).toBe(3));
+  await waitFor(() => expect(screen.queryByText('Kasko için aç')).toBeNull());
+  expect(calls).toBe(2);
+  expect(fetcher.mock.calls.filter(([url]) => url.startsWith('/api/policies?'))).toHaveLength(3);
+});

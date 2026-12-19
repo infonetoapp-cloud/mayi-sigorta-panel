@@ -13,7 +13,6 @@ import {
   isOwnerOnlyPermission,
   isRetiredPermission,
 } from '../../shared/permissions';
-import { ReauthForm } from '../AuthShell';
 import { invalidateCsrfToken } from '../App';
 import { authErrorMessage } from '../auth-errors';
 interface Grant {
@@ -37,7 +36,10 @@ const personnelStatus: Record<string, string> = {
   INACTIVE: 'Pasif',
 };
 const actions = {
-  permissions: ['İzinleri düzenle', 'Bu hesabın kullanabileceği işlemleri seçin.'],
+  permissions: [
+    'İzinleri düzenle',
+    'Kaydettiğinizde bu hesabın açık oturumları kapanır. Yeni izinler bir sonraki girişte geçerli olur.',
+  ],
   reset: ['Şifre sıfırla', 'Çalışan, geçici şifreyle giriş yapıp yeni bir şifre belirler.'],
   suspend: [
     'Askıya al',
@@ -143,6 +145,49 @@ const permissionGroups: { title: string; match: (code: string) => boolean }[] = 
       ),
   },
 ];
+const collectionPermissions = ['finance.read', 'finance.manage'];
+function CollectionPreset({
+  grants,
+  onChange,
+}: {
+  grants: Grant[];
+  onChange: (value: Grant[]) => void;
+}) {
+  const has = (code: string) => grants.some((g) => g.permission_code === code);
+  const missing = collectionPermissions.filter((code) => !has(code));
+  return (
+    <div className="vehicle-review-help">
+      <strong>Tahsilat girişi</strong>
+      <p>
+        Çalışan, görebildiği poliçelerde borç açabilir, vade belirleyebilir ve ödeme kaydedebilir.
+        Düzeltme izni ayrıca seçilir.
+      </p>
+      {!has('policy.read') ? (
+        <p>Önce Poliçe Görüntüleme iznini seçin.</p>
+      ) : missing.length ? (
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() =>
+            onChange([
+              ...grants,
+              ...missing.map((permission_code) => ({
+                permission_code,
+                scope: 'UNSCOPED' as const,
+              })),
+            ])
+          }
+        >
+          Tahsilat girişini taslağa ekle
+        </Button>
+      ) : (
+        <p role="status">
+          Tahsilat izinleri seçili. Değişiklikleri uygulamak için İzinleri kaydet’e basın.
+        </p>
+      )}
+    </div>
+  );
+}
 function PermissionEditor({
   grants,
   onChange,
@@ -263,8 +308,6 @@ export function PersonnelPanel() {
     [grants, setGrants] = useState<Grant[]>(() => [...createOnboardingTemplateGrants('personel')]);
   const [selected, setSelected] = useState<{ person: Person; kind: PersonnelAction } | null>(null),
     [reason, setReason] = useState(''),
-    [reauth, setReauth] = useState(false),
-    [pending, setPending] = useState<Record<string, unknown> | null>(null),
     [temporary, setTemporary] = useState<TemporaryAccess | null>(null);
   async function refresh(pageCursor: string | null = cursor) {
     const generation = ++listGeneration.current;
@@ -316,24 +359,19 @@ export function PersonnelPanel() {
         'x-csrf-token': csrf.data.token,
         'idempotency-key': `grant-${key}`,
       };
-      const grantRes = await fetch('/secure/api/personnel/grants', {
+      const grantRes = await fetch('/api/personnel/owner/grants', {
         method: 'POST',
         headers,
         body: JSON.stringify(command),
         cache: 'no-store',
       });
-      if (grantRes.status === 401) {
-        setPending(command);
-        setReauth(true);
-        return;
-      }
       const grant = (await grantRes.json()) as {
         data?: { grantEvidenceToken: string };
         error?: { code?: string };
       };
       if (!grantRes.ok || !grant.data)
         throw new Error(authErrorMessage(grant.error?.code, grantRes.status));
-      const response = await fetch('/secure/api/personnel/commands', {
+      const response = await fetch('/api/personnel/owner/commands', {
         method: 'POST',
         headers: { ...headers, 'idempotency-key': key },
         body: JSON.stringify({ command, grantEvidenceToken: grant.data.grantEvidenceToken }),
@@ -365,14 +403,15 @@ export function PersonnelPanel() {
       setReason('');
       setName('');
       setEmail('');
-      setPending(null);
       invalidateCsrfToken();
       await refresh();
     } catch (err) {
+      const message = err instanceof Error ? err.message : 'Yanıt alınamadı.';
       setError(
-        `${err instanceof Error ? err.message : 'Yanıt alınamadı.'} Geçici şifre yanıtı kaybolduysa geri getirilemez; listeyi yenileyip yeni onayla sıfırlayın.`,
+        command.kind === 'reset' || command.kind === 'create'
+          ? message + ' Geçici şifre alınamadıysa listeyi yenileyip hesabı kontrol edin.'
+          : message,
       );
-      setPending(null);
     } finally {
       setBusy(false);
     }
@@ -581,7 +620,7 @@ export function PersonnelPanel() {
       </div>
       {editing && (
         <ReturnToRecords
-          disabled={busy || reauth}
+          disabled={busy}
           onClick={() => {
             setCreate(false);
             setSelected(null);
@@ -664,7 +703,7 @@ export function PersonnelPanel() {
               <Button
                 variant="outline"
                 type="button"
-                disabled={busy || reauth}
+                disabled={busy}
                 onClick={() => setCreate(false)}
               >
                 Vazgeç
@@ -748,11 +787,17 @@ export function PersonnelPanel() {
                     <Button
                       variant="outline"
                       type="button"
-                      onClick={() => setGrants(createFullPersonnelGrants())}
+                      onClick={() =>
+                        setGrants((current) => [
+                          ...createFullPersonnelGrants(),
+                          ...current.filter((g) => g.permission_code.startsWith('finance.')),
+                        ])
+                      }
                     >
                       Tüm yetkileri taslağa uygula
                     </Button>
                   </div>
+                  <CollectionPreset grants={grants} onChange={setGrants} />
                 </div>
               )}
               {['permissions', 'promote', 'demote'].includes(selected.kind) && (
@@ -781,7 +826,7 @@ export function PersonnelPanel() {
                 <Button
                   variant="outline"
                   type="button"
-                  disabled={busy || reauth}
+                  disabled={busy}
                   onClick={() => setSelected(null)}
                 >
                   Vazgeç
@@ -801,20 +846,6 @@ export function PersonnelPanel() {
             </form>
           </div>
         </section>
-      )}
-      {reauth && (
-        <ReauthForm
-          onCancel={() => {
-            setReauth(false);
-            setPending(null);
-          }}
-          onSuccess={() => {
-            setReauth(false);
-            const command = pending;
-            setPending(null);
-            if (command) void execute(command);
-          }}
-        />
       )}
       {temporary && <TemporaryAccessView access={temporary} close={() => setTemporary(null)} />}
     </section>

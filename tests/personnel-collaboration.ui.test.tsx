@@ -35,9 +35,9 @@ it('does not reuse an abandoned restricted identity when the next form defaults 
 it('defaults to full worker grants and keeps an editable restricted draft', async () => {
   const fetcher = vi.fn(async (path: string, _init?: RequestInit) => {
     if (path === '/api/auth/csrf-token') return Response.json({ data: { token: 'csrf' } });
-    if (path === '/secure/api/personnel/grants')
+    if (path === '/api/personnel/owner/grants')
       return Response.json({ data: { grantEvidenceToken: 'grant' } });
-    if (path === '/secure/api/personnel/commands')
+    if (path === '/api/personnel/owner/commands')
       return Response.json({ data: { temporaryPassword: 'synthetic' } }, { status: 201 });
     return Response.json({ data: { personnel: [], nextCursor: null } });
   });
@@ -77,11 +77,11 @@ it('defaults to full worker grants and keeps an editable restricted draft', asyn
   });
   fireEvent.click(screen.getByRole('button', { name: 'Onayla ve oluştur' }));
   await waitFor(() =>
-    expect(fetcher.mock.calls.some(([path]) => path === '/secure/api/personnel/commands')).toBe(
+    expect(fetcher.mock.calls.some(([path]) => path === '/api/personnel/owner/commands')).toBe(
       true,
     ),
   );
-  const request = fetcher.mock.calls.find(([path]) => path === '/secure/api/personnel/grants')?.[1];
+  const request = fetcher.mock.calls.find(([path]) => path === '/api/personnel/owner/grants')?.[1];
   expect(JSON.parse(request?.body as string)).toMatchObject({
     template: FULL_PERSONNEL_TEMPLATE,
     grants: createFullPersonnelGrants(),
@@ -90,9 +90,9 @@ it('defaults to full worker grants and keeps an editable restricted draft', asyn
 it('keeps shared customer visibility fixed and saves the edited draft without a reason', async () => {
   const fetcher = vi.fn(async (path: string, _init?: RequestInit) => {
     if (path === '/api/auth/csrf-token') return Response.json({ data: { token: 'csrf' } });
-    if (path === '/secure/api/personnel/grants')
+    if (path === '/api/personnel/owner/grants')
       return Response.json({ data: { grantEvidenceToken: 'grant' } });
-    if (path === '/secure/api/personnel/commands') return Response.json({ data: {} });
+    if (path === '/api/personnel/owner/commands') return Response.json({ data: {} });
     return new Response(
       JSON.stringify({
         data: {
@@ -117,12 +117,15 @@ it('keeps shared customer visibility fixed and saves the edited draft without a 
   vi.stubGlobal('fetch', fetcher);
   render(<PersonnelPanel />);
   fireEvent.click(await screen.findByRole('button', { name: 'İzinleri düzenle' }));
+  expect(screen.getByText(/bu hesabın açık oturumları kapanır/)).toBeTruthy();
   const customerRead = screen.getByRole('checkbox', {
     name: 'Müşteri Görüntüleme',
   }) as HTMLInputElement;
   expect(customerRead.checked).toBe(true);
   expect(customerRead.disabled).toBe(true);
   expect(screen.queryByLabelText('Müşteri Görüntüleme kapsamı')).toBeNull();
+  expect(screen.getByText('Önce Poliçe Görüntüleme iznini seçin.')).toBeTruthy();
+  expect(screen.queryByText('Tahsilat girişini taslağa ekle')).toBeNull();
   expect(fetcher).toHaveBeenCalledTimes(1);
   fireEvent.click(
     screen.getByRole('button', { name: 'Standart ortak çalışma izinlerini taslağa uygula' }),
@@ -143,12 +146,23 @@ it('keeps shared customer visibility fixed and saves the edited draft without a 
   fireEvent.click(
     screen.getByRole('button', { name: 'Standart ortak çalışma izinlerini taslağa uygula' }),
   );
+  fireEvent.click(screen.getByRole('button', { name: 'Tahsilat girişini taslağa ekle' }));
+  expect(screen.getByText(/Tahsilat izinleri seçili/)).toBeTruthy();
+  expect(fetcher).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole('button', { name: 'İzinleri kaydet' }));
   await waitFor(() => expect(screen.queryByRole('button', { name: 'İzinleri kaydet' })).toBeNull());
-  const request = fetcher.mock.calls.find(([path]) => path === '/secure/api/personnel/grants')?.[1];
-  const edit = fetcher.mock.calls.find(([path]) => path === '/secure/api/personnel/commands')?.[1];
+  const request = fetcher.mock.calls.find(([path]) => path === '/api/personnel/owner/grants')?.[1];
+  const edit = fetcher.mock.calls.find(([path]) => path === '/api/personnel/owner/commands')?.[1];
   const command = JSON.parse(request?.body as string);
   expect(command).toMatchObject({ kind: 'permissions', targetId: 'member', expectedVersion: 2 });
   expect(command).not.toHaveProperty('reason');
+  expect(
+    command.grants.filter((g: { permission_code: string }) =>
+      g.permission_code.startsWith('finance.'),
+    ),
+  ).toEqual([
+    { permission_code: 'finance.read', scope: 'UNSCOPED' },
+    { permission_code: 'finance.manage', scope: 'UNSCOPED' },
+  ]);
   expect(JSON.parse(edit?.body as string)).toEqual({ command, grantEvidenceToken: 'grant' });
 });

@@ -140,18 +140,25 @@ export const OWNER_ONLY_SECURE_PATHS: ReadonlySet<string> = new Set([
   '/secure/api/personnel/grants',
   '/secure/api/personnel/commands',
 ]);
-async function authorizeOwner(c: Context<{ Bindings: Env }>, csrf = true): Promise<SessionRow> {
+// Only the two personnel commands accept the owner's normal signed-in session.
+// Existing /secure clients retain their original assurance and replay checks.
+const personnelGrantsPath = '/api/personnel/owner/grants';
+const personnelCommandsPath = '/api/personnel/owner/commands';
+type OwnerActor = SessionRow & { readonly requiresRecent: boolean };
+async function authorizeOwner(c: Context<{ Bindings: Env }>): Promise<OwnerActor> {
+  const path = new URL(c.req.url).pathname;
+  const requiresRecent = path !== personnelGrantsPath && path !== personnelCommandsPath;
   const principal = await createLocalSessionVerifier({
     config: parseLocalSessionConfig(c.env),
-  }).verify(c.req.raw, 'SECURE');
+  }).verify(c.req.raw, requiresRecent ? 'SECURE' : 'NORMAL');
   const context = await createApplicationIdentityResolver(c.env.DB).resolve(principal);
   const row = getRequestSession(c.req.raw)!;
   if (!context.memberships.some((m) => m.id === row.membership_id && m.type === 'OWNER'))
     throw new AuthHttpError(403, 'OWNER_REQUIRED', 'Bu işlem yalnız acente sahibine açıktır.');
-  if (csrf) await requireAuthCsrf(c, row);
-  return row;
+  await requireAuthCsrf(c, row);
+  return { ...row, requiresRecent };
 }
-function actorAssertion(db: D1Database, row: SessionRow, now: number): D1PreparedStatement {
+function actorAssertion(db: D1Database, row: OwnerActor, now: number): D1PreparedStatement {
   return db
     .prepare(
       `INSERT INTO d1_cas_assertions(id,expected,actual,failure_code) SELECT ?,1,count(*),'ACTOR_AUTHORITY_CHANGED'
@@ -159,17 +166,17 @@ function actorAssertion(db: D1Database, row: SessionRow, now: number): D1Prepare
     JOIN auth_identities i ON i.id=s.identity_id AND i.user_id=s.user_id JOIN users u ON u.id=s.user_id
     JOIN agency_memberships m ON m.id=s.membership_id AND m.user_id=s.user_id JOIN agencies a ON a.id=m.agency_id
     WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.kind='NORMAL' AND s.expires_at>? AND s.last_seen_at>?
-    AND s.recent_password_at<=? AND s.recent_password_at>? AND s.credential_version=c.credential_version AND c.must_change_password=0 AND c.login_enabled=1
+    AND (?=0 OR (s.recent_password_at<=? AND s.recent_password_at>? AND s.recent_password_at<=CAST(unixepoch('subsec')*1000 AS INTEGER) AND s.recent_password_at>CAST(unixepoch('subsec')*1000 AS INTEGER)-300000)) AND s.credential_version=c.credential_version AND c.must_change_password=0 AND c.login_enabled=1
     AND s.permission_version=m.permission_version AND m.permission_version=? AND m.type='OWNER' AND m.status='ACTIVE' AND a.status='ACTIVE' AND a.id=? AND u.status='ACTIVE' AND i.status='ACTIVE' AND i.issuer=?
     AND s.expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER)
-    AND s.last_seen_at>CAST(unixepoch('subsec')*1000 AS INTEGER)-28800000
-    AND s.recent_password_at>CAST(unixepoch('subsec')*1000 AS INTEGER)-300000`,
+    AND s.last_seen_at>CAST(unixepoch('subsec')*1000 AS INTEGER)-28800000`,
     )
     .bind(
       crypto.randomUUID(),
       row.token_hash,
       now,
       now - 28800000,
+      Number(row.requiresRecent),
       now,
       now - RECENT_PASSWORD_MS,
       row.permission_version,
@@ -287,18 +294,25 @@ const liveOwnerReplayPredicate = `EXISTS(SELECT 1 FROM local_sessions s
   WHERE s.token_hash=? AND s.membership_id=? AND s.user_id=? AND a.id=? AND s.revoked_at IS NULL
   AND s.kind='NORMAL' AND s.expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER)
   AND s.last_seen_at>CAST(unixepoch('subsec')*1000 AS INTEGER)-28800000
-  AND s.recent_password_at<=CAST(unixepoch('subsec')*1000 AS INTEGER)
-  AND s.recent_password_at>CAST(unixepoch('subsec')*1000 AS INTEGER)-300000
+  AND (?=0 OR (s.recent_password_at<=CAST(unixepoch('subsec')*1000 AS INTEGER)
+  AND s.recent_password_at>CAST(unixepoch('subsec')*1000 AS INTEGER)-300000))
   AND c.credential_version=s.credential_version AND c.login_enabled=1 AND c.must_change_password=0
   AND m.permission_version=s.permission_version AND m.permission_version=? AND m.status='ACTIVE' AND m.type='OWNER'
   AND u.status='ACTIVE' AND i.status='ACTIVE' AND i.issuer='urn:mayisigorta:local-auth:v1'
   AND i.email_provenance='OWNER_PROVISIONED' AND a.status='ACTIVE')`;
-function replayActorBindings(row: SessionRow) {
-  return [row.token_hash, row.membership_id, row.user_id, row.agency_id, row.permission_version];
+function replayActorBindings(row: OwnerActor) {
+  return [
+    row.token_hash,
+    row.membership_id,
+    row.user_id,
+    row.agency_id,
+    Number(row.requiresRecent),
+    row.permission_version,
+  ];
 }
 async function replayIssuedGrant(
   db: D1Database,
-  row: SessionRow,
+  row: OwnerActor,
   command: Command,
   key: string,
   fingerprint: string,
@@ -572,7 +586,7 @@ function targetEvidenceAssertions(
 }
 async function replayCompletedCommand(
   db: D1Database,
-  row: SessionRow,
+  row: OwnerActor,
   command: Command,
   key: string,
   fingerprint: string,
@@ -739,7 +753,7 @@ export function registerPersonnelRoutes(
       return authErrorResponse(c, error);
     }
   });
-  app.post('/secure/api/personnel/grants', async (c) => {
+  app.on('POST', [personnelGrantsPath, '/secure/api/personnel/grants'], async (c) => {
     try {
       const row = await authorizeOwner(c);
       const command = await parseCommand(await readBoundedJson(c.req.raw));
@@ -845,7 +859,7 @@ export function registerPersonnelRoutes(
       return authErrorResponse(c, error);
     }
   });
-  app.post('/secure/api/personnel/commands', async (c) => {
+  app.on('POST', [personnelCommandsPath, '/secure/api/personnel/commands'], async (c) => {
     try {
       const row = await authorizeOwner(c);
       const raw = z

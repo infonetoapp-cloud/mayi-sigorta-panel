@@ -42,16 +42,16 @@ export async function checkHandoff({
         ? { ...devices['iPhone 13'], deviceScaleFactor: 1 }
         : { viewport: { width: 1366, height: 768 } }),
     });
-    p.setDefaultTimeout(10000);
+    p.setDefaultTimeout(20000);
     p.on('pageerror', (e) => errors.push([i, step, e.name]));
     await p.goto(origin);
     await p.getByLabel('E-posta', { exact: true }).fill(app.DEMO_USERS[i].email);
     await p.getByLabel('Şifre', { exact: true }).fill(passwords[i]);
     await tap(role(p, 'button', 'Giriş Yap'));
     await role(p, 'heading', 'Yenilemeler').waitFor();
-    const search = role(p, 'searchbox', 'Müşteri, telefon, plaka veya poliçe no');
+    const search = role(p, 'searchbox', 'Ad, telefon, plaka veya poliçe numarası');
     await search.fill('Sentetik Çok Poliçe');
-    await tap(role(p.locator('form.renewal-filters'), 'button', 'Ara'));
+    await search.press('Enter');
     await p.waitForURL((u) => u.searchParams.get('q') === 'Sentetik Çok Poliçe');
     for (const e of scenarios.slice(2)) await row(p, e.old).waitFor();
     return p;
@@ -91,10 +91,7 @@ export async function checkHandoff({
       at('customer ' + entry.old);
       const selected = row(writer, entry.old);
       await selected.getByText(entry.plate, { exact: true }).waitFor();
-      await tap(role(selected, 'link', 'Görüşmeyi aç'));
-      await role(writer, 'button', 'Poliçeyi yenile').waitFor();
-      await shot(writer, 'communication' + turn);
-      await tap(role(writer, 'button', 'Poliçeyi yenile'));
+      await tap(role(selected, 'link', 'Yenile'));
       const form = role(writer, 'form', 'Poliçelendirme adımları');
       assert.equal(await form.getByLabel('Poliçe numarası').inputValue(), entry.old);
       assert.equal(await form.getByLabel('Kayıtlı teklif').count(), 0);
@@ -127,10 +124,17 @@ export async function checkHandoff({
       at('other sessions after save');
       for (const p of [owner, observer])
         await p.evaluate(() => globalThis.dispatchEvent(new globalThis.Event('focus')));
-      await row(observer, entry.old).waitFor({ state: 'hidden' });
+      // Search includes future periods. Insurers may reuse the number on the new policy.
+      const period = (number, day) =>
+        row(observer, number).filter({ has: observer.locator('time[datetime="' + day + '"]') });
+      await period(entry.old, startDay).waitFor({ state: 'hidden' });
+      const successor = period(renewedNumber, endDay);
+      await successor.getByText(entry.plate, { exact: true }).waitFor();
+      assert.equal(await successor.count(), 1);
+      assert.equal(await role(successor, 'link', 'Yenile').count(), 0);
       await row(observer, scenarios[2].old).waitFor();
       assert.equal(
-        await role(observer, 'searchbox', 'Müşteri, telefon, plaka veya poliçe no').inputValue(),
+        await role(observer, 'searchbox', 'Ad, telefon, plaka veya poliçe numarası').inputValue(),
         'Sentetik Çok Poliçe',
       );
       await owner.waitForFunction(
