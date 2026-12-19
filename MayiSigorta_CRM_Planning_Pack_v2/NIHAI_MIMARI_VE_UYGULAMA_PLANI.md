@@ -152,8 +152,8 @@ Kapsamlı izinlerde değerler: `NONE` (yok), `ASSIGNED` (atanmış), `AGENCY` (a
 | quote.read | T | T | Ortak teklifler |
 | quote.manage | T | T | Ortak teklif oluşturma/düzeltme/pasifleştirme |
 | interaction.read | T | T | Ortak görüşme geçmişi |
-| finance.read | — | — | Yetkili müşteri, poliçe ve branşlardaki borç ve ödeme hareketlerini görme |
-| finance.manage | — | — | Prim tutarında borç açma, ödeme ekleme, vade belirleme ve açık vadeli bekleyenleri görme. finance.read gerekir |
+| finance.read | ✓ | ✓ | Yetkili müşteri, poliçe ve branşlardaki borç ve ödeme hareketlerini görme |
+| finance.manage | ✓ | ✓ | Prim tutarında borç açma, ödeme ekleme, vade belirleme ve açık vadeli bekleyenleri görme. finance.read gerekir |
 | finance.correct | — | — | Farklı ana borç, mutabakat, borç iptali ve gerekçeli ters kayıt. finance.manage gerekir |
 | interaction.create | T | T | Yeni ortak görüşme |
 | interaction.correct | — | T | Gerekçeli düzeltme; eski içerik korunur |
@@ -848,10 +848,10 @@ Bu bölüm hedef davranışı belirler. Gerçek tamamlanma ve yayın durumu UYGU
    19 Aralık 2026 — Tahsilatlar ana ekranında yalnız Açık Vadeler ve Ödenenler kullanılır. İlk görünümde vadesiz ve tarihi gelmemiş borçlar ile kısmen ödenenler yer alır. Ödenenler yalnız doğrulanmış ve tamamen kapanmış borçları içerir. Vade ödeme sözüdür. İleri başlangıçlı etkin poliçeye de bugün gerçekleşmiş ödeme işlenebilir. Açık vadeli olup borcu henüz açılmamış poliçeler için Borcu doğrula sunulur. Kontrol gerektirenler aynı listede kısa nedenle ayrılır ve toplamlara girmez. Hareketler ve düzeltmeler ilgili kaydın ayrıntısındadır. Arama ad veya soyad parçasını, poliçe numarasını ve plakayı destekler. Doğru poliçe dönem, branş, plaka ve numara ile ayırt edilir. Bilinçli aramada ilk ödemesi beklenen diğer etkin poliçeler, ödenmiş kaydın bağlantısı ve görünür etkin poliçesi bulunmayan eş adlı müşteriler de bulunur. Arama ve sayfalama kayıt erişimini genişletmez. Liste ile toplamlar aynı okumada doğrulanır. Ödeme kendiliğinden diğer poliçelere dağıtılmaz.
 
    19 Aralık 2026 — Yeni poliçede, yenilemede ve başka acentedeki vadenin poliçeye dönüşmesinde yetkili kişi aynı ekranda borç ile varsa ilk ödemeyi birlikte onaylayabilir. Açık vadede borç seçili gelir ve kapatılabilir. Diğer yöntemlerde kullanıcı açar. Müşteri, para birimi ve borç yeni poliçeden alınır. Önceki dönemin borcu, ödeme kaydı ve ödeme tarihi taşınmaz. Boş veya sıfır ilk ödeme tahsilat üretmez. Gerçek ödeme tutarı ile alınış şekli ve tarihi ayrı doğrulanır. Kısmi ödemede isteğe bağlı sıradaki tarih girilebilir. Tam ödemede vade istenmez. Poliçe, varsa yenileme sonucu, borç, ilk hareket, işlem kanıtları ve son yetki kontrolü tek veritabanı işlemindedir. Tekrar denemede ödeme bilgileri de ilk isteğin parçasıdır. Yetkisiz kişide veya borç onaylanmadığında açık vade, yetkili kişinin doğrulamasına kalır. Mevcut poliçeyi bağlama, düzenleme veya eski kayıtları okuma yeni mali hareket doğurmaz.
-   19 Aralık 2026 — Mevcut çalışan için İzinleri düzenle ekranında poliçeleri görme izni seçiliyken Tahsilat girişini taslağa ekle, yalnız finance.read ve finance.manage ekler. Mevcut kapsamlar korunur. Düzeltme izni kendiliğinden eklenmez. Genel izin şablonu taslaktaki mali izinleri eklemez veya düşürmez. Kayıt ve gerekli sahip doğrulaması tamamlanmadan erişim verilmez.
+   19 Aralık 2026 — Bu acentede poliçe okuyabilen mevcut ve yeni çalışanlara günlük borç ve tahsilat işlemleri dahildir. Tüm yetkiler ve standart personel seçimi finance.read ve finance.manage içerir. Düzeltme ve ters kayıt hakkı kendiliğinden verilmez. Kısıtlı hesaplarda mevcut müşteri, poliçe ve sağlık kapsamı korunur. Aktif çalışanların geçişinde yetki sürümü yenilenir ve etkilenen oturumlar sonlandırılır.
 
 6. **Son işlev olarak iki aşamalı giriş.** Sahip ve çalışanlar için parola sonrasında e-posta kodu doğrulanmadan tam oturum açılmaz. Deneme ve tekrar gönderim sınırı, kısa süre, tek kullanım, önceki kodu geçersiz kılma, teslim sorunu ve sahip kurtarması sınanır. Kodlar loglanmaz. E-posta altyapısı ve kurtarma doğrulanana kadar mevcut giriş davranışı korunur.
-7. **Her aşamada kontrol.** Yetki ve veri kapsamı, mobil ve masaüstü, eski kayıtların okunması, denetim geçmişi, tekrar deneme ve kesinti sınanır. Finansal yetkiler ayrı verilir. Yeni yetki otomatik dağıtılmaz. Üretim öncesi güncel yedek, dönüş provası, eski ve yeni satır karşılaştırması, tüm testler ve üç kullanıcı kabulü gerekir. Canlıda önceki verileri silerek geri alma yapılmaz. Belge erişimi ve yedek uyarısı için açık kontroller ayrıca izlenir.
+7. **Her aşamada kontrol.** Yetki ve veri kapsamı, mobil ve masaüstü, eski kayıtların okunması, denetim geçmişi, tekrar deneme ve kesinti sınanır. Günlük tahsilat personel işidir. Mali düzeltme ayrıca yetkilendirilir. Üretim öncesi güncel yedek, dönüş provası, eski ve yeni satır karşılaştırması, tüm testler ve üç kullanıcı kabulü gerekir. Canlıda önceki verileri silerek geri alma yapılmaz. Belge erişimi ve yedek uyarısı için açık kontroller ayrıca izlenir.
 
 ### Faz 1 — Güvenli temel ve personel izinleri
 
@@ -936,6 +936,8 @@ Bilinmeyen personel sayısı başlangıcı durdurmaz: kabul kapasitesi 20 eşzam
 16 Eylül 2026 salt okunur gözlem: Cloudflare zone aktif ve Free Website; Access API `not_enabled`; panel DNS/Worker Custom Domain kaydı ve zone Worker route görülmedi. Bu kurulum tamamlandı anlamına gelmez. Sonraki ajan setup öncesi güncel durumu tekrar okur. Bu dokümanla hiçbir Cloudflare ayarı değiştirilmemiştir.
 
 ## 18. Kararların kapanış kaydı
+
+19 Aralık 2026 — Küçük acentede tüm çalışanlar ödeme alır. §16.1 madde 5 uyarınca 0053 geçişiyle günlük ödeme için ayrı izin adımı kaldırılır. Önceki ödeme izni istisnasını günceller. Eski ödemeyi düzeltme veya geri alma yetkisi değişmez.
 
 19 Aralık 2026 — Acente talebiyle 0052 geçişi ve yeni branş ile şirket oluşturma için tüm etkin çiftlerde eksik ürünleri tamamlama kararı alındı. Mevcut ilişkiler ve kapatılmış ürünler korunur. Geçmiş ödeme yöntemleri ve poliçeler yerinde kalır. Personel tahsilat yetkisi ve araç eşleştirmesi otomatik yapılmaz.
 

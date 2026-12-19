@@ -375,6 +375,16 @@
   padding-block-start: var(--space-3);
   border-block-start: 1px solid var(--border);
 }
+.personnel-form > .auth-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: var(--card, white);
+  padding-block-end: max(var(--space-2), env(safe-area-inset-bottom));
+}
+.personnel-form :is(input, select, summary, textarea) {
+  scroll-margin-block-end: 6rem;
+}
 .personnel-permission-mode {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));

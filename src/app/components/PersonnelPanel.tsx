@@ -9,6 +9,7 @@ import {
   PERMISSION_CATALOG,
   createOnboardingTemplateGrants,
   createFullPersonnelGrants,
+  withDailyCollections,
   FULL_PERSONNEL_TEMPLATE,
   isOwnerOnlyPermission,
   isRetiredPermission,
@@ -133,7 +134,7 @@ const permissionGroups: { title: string; match: (code: string) => boolean }[] = 
     title: 'Görüşme ve takip',
     match: (code) => code.startsWith('interaction.') || code.startsWith('task.'),
   },
-  { title: 'Borç ve tahsilat', match: (code) => code.startsWith('finance.') },
+  { title: 'Tahsilat düzeltme', match: (code) => code.startsWith('finance.') },
   { title: 'Hasar', match: (code) => code.startsWith('claim.') },
   { title: 'Belgeler', match: (code) => code.startsWith('document.') },
   { title: 'Hassas bilgiler (kimlik, sağlık)', match: (code) => code.startsWith('sensitive.') },
@@ -145,7 +146,6 @@ const permissionGroups: { title: string; match: (code: string) => boolean }[] = 
       ),
   },
 ];
-const collectionPermissions = ['finance.read', 'finance.manage'];
 function collectionSummary(grants: Grant[]) {
   const has = (code: string) => grants.some((g) => g.permission_code === code);
   if (!has('finance.read')) return 'Tahsilat kapalı';
@@ -155,48 +155,6 @@ function collectionSummary(grants: Grant[]) {
       ? 'Tahsilat ve düzeltme açık'
       : 'Tahsilat girişi açık'
     : 'Tahsilat yalnız görüntüleme';
-}
-function CollectionPreset({
-  grants,
-  onChange,
-}: {
-  grants: Grant[];
-  onChange: (value: Grant[]) => void;
-}) {
-  const has = (code: string) => grants.some((g) => g.permission_code === code);
-  const missing = collectionPermissions.filter((code) => !has(code));
-  return (
-    <div className="vehicle-review-help">
-      <strong>Tahsilat girişi</strong>
-      <p>
-        Çalışan, görebildiği poliçelerde borç açabilir, vade belirleyebilir ve ödeme kaydedebilir.
-        Düzeltme izni ayrıca seçilir.
-      </p>
-      {!has('policy.read') ? (
-        <p>Önce Poliçe Görüntüleme iznini seçin.</p>
-      ) : missing.length ? (
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() =>
-            onChange([
-              ...grants,
-              ...missing.map((permission_code) => ({
-                permission_code,
-                scope: 'UNSCOPED' as const,
-              })),
-            ])
-          }
-        >
-          Tahsilat girişini taslağa ekle
-        </Button>
-      ) : (
-        <p role="status">
-          Tahsilat izinleri seçili. Değişiklikleri uygulamak için İzinleri kaydet’e basın.
-        </p>
-      )}
-    </div>
-  );
 }
 function PermissionEditor({
   grants,
@@ -211,6 +169,8 @@ function PermissionEditor({
   const visible = PERMISSION_CATALOG.filter(
     (p) =>
       !isRetiredPermission(p.code) &&
+      p.code !== 'finance.read' &&
+      p.code !== 'finance.manage' &&
       (owner ? p.classification === 'SENSITIVE' : !isOwnerOnlyPermission(p.code)),
   );
   // Grouped by work area so the owner reads a handful of headings instead of one long list.
@@ -224,7 +184,7 @@ function PermissionEditor({
           (p) => p.code === 'customer.read' || grants.some((g) => g.permission_code === p.code),
         ).length;
         return (
-          <details key={group.title} className="permission-group" open>
+          <details key={group.title} className="permission-group">
             <summary>
               {group.title}{' '}
               <small>
@@ -243,7 +203,7 @@ function PermissionEditor({
       const sharedCustomerRead = p.code === 'customer.read';
       const titleId = `${id}-${p.code}-title`;
       const descriptionId = `${id}-${p.code}-description`;
-      const requiredTitles = p.dependencies
+      const requiredTitles = (p.code === 'finance.correct' ? ['policy.read'] : p.dependencies)
         .map((code) => PERMISSION_CATALOG.find((permission) => permission.code === code)?.title)
         .filter(Boolean);
       return (
@@ -254,7 +214,11 @@ function PermissionEditor({
               aria-labelledby={titleId}
               aria-describedby={descriptionId}
               checked={sharedCustomerRead || !!g}
-              disabled={sharedCustomerRead}
+              disabled={
+                sharedCustomerRead ||
+                (p.code === 'finance.correct' &&
+                  !grants.some((row) => row.permission_code === 'policy.read'))
+              }
               onChange={(e) =>
                 onChange(
                   e.target.checked
@@ -265,7 +229,11 @@ function PermissionEditor({
                           scope: p.scopeKind === 'UNSCOPED' ? 'UNSCOPED' : 'ASSIGNED',
                         },
                       ]
-                    : grants.filter((x) => x.permission_code !== p.code),
+                    : grants.filter(
+                        (x) =>
+                          x.permission_code !== p.code &&
+                          !(p.code === 'policy.read' && x.permission_code.startsWith('finance.')),
+                      ),
                 )
               }
             />
@@ -498,18 +466,6 @@ export function PersonnelPanel() {
             </Button>
           }
         />
-        {items.some(
-          (p) =>
-            p.status === 'ACTIVE' &&
-            p.type === 'MEMBER' &&
-            !p.grants.some((g) => g.permission_code === 'finance.manage'),
-        ) && (
-          <p className="vehicle-review-help">
-            Ödeme alacak çalışanın satırında <strong>İzinleri düzenle</strong> seçeneğini açın.
-            Tahsilat girişini taslağa ekleyip izinleri kaydedin. Çalışan yeniden giriş yapınca
-            yetkisi açılır.
-          </p>
-        )}
         <div className="personnel-table" role="region" aria-label="Çalışan listesi" tabIndex={0}>
           {listLoading ? (
             <p role="status" className="personnel-list-feedback">
@@ -668,7 +624,10 @@ export function PersonnelPanel() {
                 name,
                 email,
                 template,
-                grants: template === FULL_PERSONNEL_TEMPLATE ? createFullPersonnelGrants() : grants,
+                grants:
+                  template === FULL_PERSONNEL_TEMPLATE
+                    ? createFullPersonnelGrants()
+                    : withDailyCollections(grants),
               });
             }}
           >
@@ -717,8 +676,8 @@ export function PersonnelPanel() {
             </fieldset>
             {template === FULL_PERSONNEL_TEMPLATE ? (
               <p>
-                <strong>Kimlik ve sağlık bilgilerine erişim de açılır.</strong> Personel hesaplarını
-                yalnızca acente sahibi yönetir. Borç ve tahsilat izinleri ayrıca seçilir.
+                <strong>Kimlik ve sağlık bilgilerine erişim de açılır.</strong> Çalışan ödeme
+                alabilir. Personel hesaplarını yalnızca acente sahibi yönetir.
               </p>
             ) : (
               <PermissionEditor grants={grants} onChange={setGrants} />
@@ -774,7 +733,11 @@ export function PersonnelPanel() {
                 };
                 if (selected.kind !== 'permissions') command.reason = reason;
                 if (['permissions', 'promote', 'demote'].includes(selected.kind))
-                  command.grants = grants;
+                  command.grants =
+                    selected.kind === 'demote' ||
+                    (selected.kind === 'permissions' && selected.person.type === 'MEMBER')
+                      ? withDailyCollections(grants)
+                      : grants;
                 if (selected.kind === 'transfer') {
                   command.oldOwnerGrants = [...createOnboardingTemplateGrants('personel')];
                   command.newOwnerGrants = selected.person.grants.filter(
@@ -789,8 +752,8 @@ export function PersonnelPanel() {
               {selected.kind === 'permissions' && selected.person.type === 'MEMBER' && (
                 <div>
                   <p>
-                    Standart seçim temel iş izinlerini taslağa ekler. Tüm yetkiler seçimi kimlik ve
-                    sağlık izinlerini de içerir. Borç ve tahsilat izinlerini ayrıca seçin.
+                    Çalışan gördüğü poliçelere ödeme girebilir. Tüm yetkiler kimlik ve sağlık
+                    bilgilerini de açar.
                   </p>
                   <div className="auth-actions">
                     <Button
@@ -807,7 +770,7 @@ export function PersonnelPanel() {
                         })
                       }
                     >
-                      Standart ortak çalışma izinlerini taslağa uygula
+                      Standart izinleri ekle
                     </Button>
                     <Button
                       variant="outline"
@@ -815,14 +778,13 @@ export function PersonnelPanel() {
                       onClick={() =>
                         setGrants((current) => [
                           ...createFullPersonnelGrants(),
-                          ...current.filter((g) => g.permission_code.startsWith('finance.')),
+                          ...current.filter((g) => g.permission_code === 'finance.correct'),
                         ])
                       }
                     >
-                      Tüm yetkileri taslağa uygula
+                      Tüm yetkileri seç
                     </Button>
                   </div>
-                  <CollectionPreset grants={grants} onChange={setGrants} />
                 </div>
               )}
               {['permissions', 'promote', 'demote'].includes(selected.kind) && (

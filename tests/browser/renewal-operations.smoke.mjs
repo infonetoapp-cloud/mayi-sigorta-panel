@@ -107,8 +107,13 @@ try {
       .filter({ hasText: app.DEMO_USERS[1].email })
       .getByRole('button', { name: 'İzinleri düzenle' })
       .click();
-    await owner.getByRole('button', { name: 'Tahsilat girişini taslağa ekle' }).click();
-    await owner.getByText(/Tahsilat izinleri seçili/).waitFor();
+    await owner.getByText(/Çalışan gördüğü poliçelere ödeme girebilir/).waitFor();
+    assert.equal(
+      await owner.getByRole('button', { name: 'Tahsilat girişini taslağa ekle' }).count(),
+      0,
+    );
+    const saveBox = await owner.getByRole('button', { name: 'İzinleri kaydet' }).boundingBox();
+    assert(saveBox && saveBox.y >= 0 && saveBox.y + saveBox.height <= 850);
     assert.deepEqual(await permissions(), []);
     assert(
       await owner.evaluate(
@@ -126,7 +131,7 @@ try {
       ['finance.read', 1],
     ]);
     await owner.close();
-    console.info('COLLECTIONS PASS explicit owner approval, no correction grant');
+    console.info('COLLECTIONS PASS automatic on member save, no correction grant');
     await demo.db
       .prepare(
         "UPDATE policies SET gross_premium_minor=1200000,version=version+1 WHERE id='quick-policy'",

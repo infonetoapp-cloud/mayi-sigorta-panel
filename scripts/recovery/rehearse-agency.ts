@@ -5,7 +5,7 @@ import { checkSchema, requireMemory } from './rehearse-presence';
 import { restoreMigrationFiles } from './local-restore-proof';
 import { verifyOperationalRecovery } from './operational-data-proof';
 
-const steps = ['0049', '0050', '0051', '0052'] as const;
+const steps = ['0049', '0050', '0051', '0052', '0053'] as const;
 const extra = new Set(['insurers', 'insurance_products', 'd1_migrations']);
 function ident(value: string) {
   if (!/^[a-z_][a-z0-9_]*$/iu.test(value)) throw Error('DRILL_IDENTIFIER_INVALID');
@@ -83,11 +83,112 @@ function catalog(db: DatabaseSync, allBranches: boolean) {
     inactiveOnly,
   };
 }
+// Predict the only three tables with intentionally changed rows in the staff rollout.
+// Keep this check independent of the migration and never return account details.
+function staffProof(db: DatabaseSync) {
+  const read = (table: string) => {
+    const q = db.prepare('SELECT * FROM ' + ident(table));
+    q.setReadBigInts(true);
+    return q.all();
+  };
+  const staff = read('agency_memberships'),
+    permissions = read('membership_permissions'),
+    sessions = read('local_sessions');
+  const pairs = ['finance.read', 'finance.manage'];
+  const activeUsers = new Set(
+    db
+      .prepare("SELECT id FROM users WHERE status='ACTIVE'")
+      .all()
+      .map((r) => r.id),
+  );
+  const single = count(db, 'agencies') === 1 && count(db, "agencies WHERE status='ACTIVE'") === 1;
+  const expected = new Set<string>();
+  const revoked = new Set<unknown>();
+  for (const m of staff) {
+    if (!single || m.type !== 'MEMBER' || m.status !== 'ACTIVE' || !activeUsers.has(m.user_id))
+      continue;
+    const grants = permissions.filter((g) => g.membership_id === m.id);
+    if (
+      !['customer.read', 'policy.read'].every((code) =>
+        grants.some(
+          (g) => g.permission_code === code && (g.scope === 'ASSIGNED' || g.scope === 'AGENCY'),
+        ),
+      )
+    )
+      continue;
+    if (
+      pairs.every((code) =>
+        grants.some(
+          (g) => g.permission_code === code && g.finance_approved === 1n && g.scope === 'UNSCOPED',
+        ),
+      )
+    )
+      continue;
+    m.version = BigInt(String(m.version)) + 1n;
+    m.permission_version = BigInt(String(m.permission_version)) + 1n;
+    for (const code of pairs) {
+      const g = grants.find((row) => row.permission_code === code);
+      if (!g) expected.add(JSON.stringify([m.id, code]));
+      else if (g.scope === 'UNSCOPED') g.finance_approved = 1n;
+      else throw Error('DRILL_FINANCE_SCOPE');
+    }
+    for (const s of sessions)
+      if (s.membership_id === m.id && s.revoked_at === null) revoked.add(s.token_hash);
+  }
+  return () => {
+    const actual = read('membership_permissions'),
+      old = new Set(permissions.map((g) => g.id));
+    const added = expected.size;
+    for (const g of actual)
+      if (!old.has(g.id)) {
+        if (
+          !expected.delete(JSON.stringify([g.membership_id, g.permission_code])) ||
+          g.finance_approved !== 1n ||
+          g.scope !== 'UNSCOPED'
+        )
+          throw Error('DRILL_NEW_GRANT');
+      }
+    const after = read('local_sessions');
+    for (const s of after)
+      if (revoked.has(s.token_hash)) {
+        if (typeof s.revoked_at !== 'bigint' || s.revoked_at <= 0n)
+          throw Error('DRILL_SESSION_ACTIVE');
+        s.revoked_at = null;
+      }
+    const equal = (a: typeof staff, b: typeof staff, key: string) => {
+      const byId = new Map(a.map((row) => [row[key], row]));
+      return (
+        a.length === b.length &&
+        b.every((row) => {
+          const prior = byId.get(row[key]);
+          return prior && Object.entries(row).every(([k, v]) => prior[k] === v);
+        })
+      );
+    };
+    if (
+      expected.size ||
+      !equal(staff, read('agency_memberships'), 'id') ||
+      !equal(
+        permissions,
+        actual.filter((g) => old.has(g.id)),
+        'id',
+      ) ||
+      !equal(sessions, after, 'token_hash')
+    )
+      throw Error('DRILL_STAFF_DIFFERENCE');
+    return added;
+  };
+}
 // Compare only pre-existing columns after expansion. Keep row multiplicity and integer precision.
 export async function rehearseAgency(db: DatabaseSync) {
   requireMemory(db);
   const last = db.prepare('SELECT name FROM d1_migrations ORDER BY id DESC LIMIT 1').get()?.name;
-  const start = last === '0051_finance_tracking.sql' ? '0051' : '0048';
+  const start =
+    last === '0052_branch_coverage.sql'
+      ? '0052'
+      : last === '0051_finance_tracking.sql'
+        ? '0051'
+        : '0048';
   const tables = checkSchema(db, start);
   await validate(db);
   const before = snapshot(db, [...tables, 'd1_migrations']);
@@ -104,11 +205,25 @@ export async function rehearseAgency(db: DatabaseSync) {
       if (version <= start) continue;
       const file = restoreMigrationFiles(version).at(-1);
       if (!file?.startsWith(version + '_')) throw Error('DRILL_REFERENCE_INVALID');
+      const verifyStaff = version === '0053' ? staffProof(db) : null;
       db.exec(readFileSync('db/migrations/' + file, 'utf8'));
       db.prepare('INSERT INTO d1_migrations(name) VALUES(?)').run(file);
       checkSchema(db, version);
       await validate(db);
-      const added = compare(db, before, false);
+      const added = compare(
+        db,
+        verifyStaff
+          ? before.filter(
+              (t) =>
+                !['agency_memberships', 'membership_permissions', 'local_sessions'].includes(
+                  t.table,
+                ),
+            )
+          : before,
+        false,
+      );
+      const newGrants = verifyStaff?.();
+      if (newGrants) added.membership_permissions = newGrants;
       if (
         start === '0048' &&
         version !== '0049' &&
@@ -134,7 +249,7 @@ export async function rehearseAgency(db: DatabaseSync) {
       const now = hashes(db, balances);
       if (size(old) !== size(now) || [...old].some(([k, n]) => now.get(k) !== n))
         throw Error('DRILL_BALANCE_CHANGED');
-      results.push({ version, added, catalog: catalog(db, version === '0052') });
+      results.push({ version, added, catalog: catalog(db, version >= '0052') });
     }
   } finally {
     if (db.isTransaction) db.exec('ROLLBACK');

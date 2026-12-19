@@ -8,7 +8,7 @@ import { verifyOperationalRecovery } from './operational-data-proof';
 const file = '0048_customer_presence.sql';
 export function checkSchema(
   db: DatabaseSync,
-  version: '0047' | '0048' | '0049' | '0050' | '0051' | '0052',
+  version: '0047' | '0048' | '0049' | '0050' | '0051' | '0052' | '0053',
 ) {
   const rows = db
     .prepare(

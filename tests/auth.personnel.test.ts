@@ -30,6 +30,81 @@ async function command(cookie: string, body: unknown, key = crypto.randomUUID())
   );
 }
 describe('F-27 personnel atomic commands', () => {
+  it('backfills both kinds of active staff once, ends their old sessions and leaves other rights intact', async () => {
+    const first = await f.seed('collect-old'),
+      second = await f.seed('collect-missing'),
+      restricted = await f.seed('collect-restricted');
+    const grants = async (id: string) =>
+      (
+        await f.db
+          .prepare(
+            'SELECT permission_code,scope,finance_approved FROM membership_permissions WHERE membership_id=? ORDER BY permission_code',
+          )
+          .bind(id)
+          .all()
+      ).results;
+    for (const person of [first, second])
+      for (const code of [
+        'policy.read',
+        'customer.read',
+        ...(person === first ? ['finance.read', 'finance.manage', 'finance.correct'] : []),
+      ]) {
+        await f.db
+          .prepare(
+            'INSERT INTO membership_permissions(id,membership_id,permission_code,scope) VALUES(?,?,?,?)',
+          )
+          .bind(
+            crypto.randomUUID(),
+            person.membershipId,
+            code,
+            code.startsWith('finance.') ? 'UNSCOPED' : 'ASSIGNED',
+          )
+          .run();
+      }
+    const state = async () =>
+      (
+        await f.db
+          .prepare('SELECT id,version,permission_version FROM agency_memberships ORDER BY id')
+          .all()
+      ).results;
+    const before = await state();
+    const stale = await f.session(first.id),
+      other = await f.session(restricted.id);
+    const apply = () =>
+      f.db.batch(
+        readFileSync('db/migrations/0053_staff_collections.sql', 'utf8')
+          .split('--> statement-breakpoint')
+          .map((s) => f.db.prepare(s.trim())),
+      );
+    await apply();
+    const after = await state();
+    expect(after).toEqual(
+      before.map((m) =>
+        [first.membershipId, second.membershipId].includes(String(m.id))
+          ? {
+              ...m,
+              version: Number(m.version) + 1,
+              permission_version: Number(m.permission_version) + 1,
+            }
+          : m,
+      ),
+    );
+    expect((await f.request('/api/auth/session', 'GET', stale.cookie)).status).toBe(401);
+    expect((await f.request('/api/auth/session', 'GET', other.cookie)).status).toBe(200);
+    for (const person of [first, second]) {
+      const rows = await grants(person.membershipId);
+      expect(rows.filter((g) => g.finance_approved === 1).map((g) => g.permission_code)).toEqual([
+        'finance.manage',
+        'finance.read',
+      ]);
+      expect(rows.find((g) => g.permission_code === 'policy.read')?.scope).toBe('ASSIGNED');
+      const fresh = await f.session(person.id);
+      expect((await f.request('/api/finance/receivables', 'GET', fresh.cookie)).status).toBe(200);
+    }
+    expect(await grants(restricted.membershipId)).toHaveLength(0);
+    await apply();
+    expect(await state()).toEqual(after);
+  });
   it('gives the team access to customer cards regardless of customer assignment', async () => {
     const legacy = await f.seed('personnel-assigned-scope');
     const missing = await f.seed('personnel-without-customer-grant');
@@ -114,6 +189,34 @@ describe('F-27 personnel atomic commands', () => {
       expect(response.status, await response.clone().text()).toBe(200);
       await check(enable);
     }
+  });
+  it('grants daily payments when saving policy access without changing policy scope or adding correction', async () => {
+    const member = await f.seed('daily-payments');
+    const { cookie } = await f.session(owner.id, true);
+    const version = await f.db
+      .prepare('SELECT version FROM agency_memberships WHERE id=?')
+      .bind(member.membershipId)
+      .first<number>('version');
+    const reply = await command(cookie, {
+      kind: 'permissions',
+      targetId: member.membershipId,
+      expectedVersion: version,
+      grants: [{ permission_code: 'policy.read', scope: 'ASSIGNED' }],
+    });
+    expect(reply.status, await reply.clone().text()).toBe(200);
+    const row = await f.db
+      .prepare(
+        "SELECT scope FROM membership_permissions WHERE membership_id=? AND permission_code='policy.read'",
+      )
+      .bind(member.membershipId)
+      .first('scope');
+    expect(row).toBe('ASSIGNED');
+    const employee = await f.session(member.id);
+    const response = await f.request('/api/auth/session', 'GET', employee.cookie);
+    const { data } = (await response.json()) as { data: { permissions: string[] } };
+    expect(data.permissions).toEqual(expect.arrayContaining(['finance.read', 'finance.manage']));
+    expect(data.permissions).not.toContain('finance.correct');
+    expect((await f.request('/api/finance/receivables', 'GET', employee.cookie)).status).toBe(200);
   });
   it('OWNER can grant and revoke explicit SENSITIVE-only permissions with implicit NORMAL dependencies', async () => {
     const coowner = await f.seed('sensitive-coowner', 'OWNER');
@@ -326,6 +429,16 @@ describe('F-27 personnel atomic commands', () => {
       .bind(data.membershipId)
       .all<{ permission_code: string; scope: string }>();
     expect(stored.results).toHaveLength(grants.length);
+    const approved = await f.db
+      .prepare(
+        'SELECT permission_code FROM membership_permissions WHERE membership_id=? AND finance_approved=1 ORDER BY permission_code',
+      )
+      .bind(data.membershipId)
+      .all<{ permission_code: string }>();
+    expect(approved.results.map((r) => r.permission_code)).toEqual([
+      'finance.manage',
+      'finance.read',
+    ]);
     expect(stored.results).toEqual(expect.arrayContaining(grants));
     expect(grants).toContainEqual({ permission_code: 'sensitive.health.read', scope: 'UNSCOPED' });
     expect(grants).toContainEqual({ permission_code: 'task.read', scope: 'ASSIGNED' });

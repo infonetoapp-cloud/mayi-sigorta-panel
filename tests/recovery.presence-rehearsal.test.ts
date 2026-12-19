@@ -47,7 +47,7 @@ it.each([true, false])(
   },
 );
 it.each([true, false])(
-  'validates each agency expansion then rolls all four back (deployed order %s)',
+  'validates each agency expansion then rolls all five back (deployed order %s)',
   async (deployed) => {
     const db = fixture(deployed, '0048');
     try {
@@ -56,7 +56,13 @@ it.each([true, false])(
       );
       const report = await rehearseAgency(db);
       expect(report.priorTables).toBe(71);
-      expect(report.results.map((r) => r.version)).toEqual(['0049', '0050', '0051', '0052']);
+      expect(report.results.map((r) => r.version)).toEqual([
+        '0049',
+        '0050',
+        '0051',
+        '0052',
+        '0053',
+      ]);
       expect(report.results.at(-1)?.added.insurers).toBeGreaterThan(0);
       expect(db.prepare('SELECT count(*) n FROM insurers').get()?.n).toBe(1);
       expect(db.prepare('SELECT count(*) n FROM d1_migrations').get()?.n).toBe(50);
@@ -72,7 +78,7 @@ it.each([true, false])(
     }
   },
 );
-it('rehearses only 0052 on the current catalog and rolls back without reviving closed products', async () => {
+it('rehearses 0052 and 0053 on the current catalog and rolls back without reviving closed products', async () => {
   const db = fixture(true, '0051');
   try {
     db.exec(`
@@ -87,6 +93,11 @@ it('rehearses only 0052 on the current catalog and rolls back without reviving c
       {
         version: '0052',
         added: { insurance_products: 1, d1_migrations: 1 },
+        catalog: { insurers: 2, products: 1, missing: 0, inactiveOnly: 1 },
+      },
+      {
+        version: '0053',
+        added: { insurance_products: 1, d1_migrations: 2 },
         catalog: { insurers: 2, products: 1, missing: 0, inactiveOnly: 1 },
       },
     ]);

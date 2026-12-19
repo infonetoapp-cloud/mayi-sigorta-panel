@@ -150,8 +150,8 @@ it('native LOCAL raw missing-parent RED then same-source ordered full populated 
         const reference = (
           await source.db.prepare('SELECT id,name FROM d1_migrations ORDER BY id').all()
         ).results;
-        expect(history).toHaveLength(54);
-        expect(history.at(-1)).toMatchObject({ name: '0052_branch_coverage.sql' });
+        expect(history).toHaveLength(55);
+        expect(history.at(-1)).toMatchObject({ name: '0053_staff_collections.sql' });
         expect(history).toEqual(reference);
         expect((await db.prepare('PRAGMA foreign_key_check').all()).results.length).toBe(0);
         const rowCounts: Record<string, number> = {};
