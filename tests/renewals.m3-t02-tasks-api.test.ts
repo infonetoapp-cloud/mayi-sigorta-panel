@@ -302,6 +302,31 @@ describe('M3-T02 scoped Today’s Work API', () => {
     await mf.dispose();
   });
 
+  it('keeps a later customer reminder visible alongside an earlier renewal task', async () => {
+    const next = async (filter: string) => {
+      const response = await createTaskApp(context).request(
+        'https://panel.mayisigorta.com/api/tasks/next?customerId=task-customer' + filter,
+        { method: 'GET' },
+        { DB: db, CSRF_SECRET: 'test-csrf-secret-that-is-long-enough' } satisfies Env,
+      );
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    await db
+      .prepare(
+        "INSERT INTO tasks(id,agency_id,customer_id,kind,title,due_at,assignee_membership_id,actor_kind,created_by_user_id,created_by_membership_id) VALUES('card-reminder','task-agency','task-customer','GENERAL','Hatırlatma','2026-09-25T06:00:00.000Z','task-actor-membership','USER','task-actor-user','task-actor-membership')",
+      )
+      .run();
+    try {
+      expect(await next('')).toMatchObject({ data: { task: { taskId: 'task-primary' } } });
+      expect(await next('&kind=GENERAL')).toMatchObject({
+        data: { task: { taskId: 'card-reminder' } },
+      });
+    } finally {
+      await db.prepare("DELETE FROM tasks WHERE id='card-reminder'").run();
+    }
+  });
+
   it('returns only authorized open renewal tasks with minimal customer and policy context', async () => {
     const direct = await listTodayTasks(context, db, { limit: 25, cursor: undefined });
     expect(direct.items).toHaveLength(2);

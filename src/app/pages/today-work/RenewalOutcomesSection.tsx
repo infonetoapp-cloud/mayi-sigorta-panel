@@ -688,6 +688,7 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
             id={editorId}
             title={kind === 'LOST' ? 'Yenilenmedi olarak kapat' : 'Hatalı yenileme kaydını düzelt'}
             titleRef={heading}
+            compact={!!props.quickLoss && directLoss}
             back={directLoss && props.returnToList ? 'Yenilemelere dön' : 'Sonuca dön'}
             onBack={exit.requestExit}
             locked={unresolved}

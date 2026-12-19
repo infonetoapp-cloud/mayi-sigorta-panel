@@ -178,3 +178,15 @@
   height: 1.25rem;
   flex: none;
 }
+
+/* While editing, the form's own back action protects the unfinished changes. */
+.renewal-detail:has(.record-editor-view[data-compact]) .renewal-list-back {
+  display: none;
+}
+.renewal-detail .record-editor-view[data-compact] {
+  margin-block-start: 0.5rem;
+}
+.renewal-detail .record-editor-view[data-compact] h2 {
+  font-size: 1.25rem;
+  margin-block: 0.75rem;
+}

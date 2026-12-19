@@ -248,6 +248,42 @@ it('extends the Turkish catalog exactly once and registers health and motor poli
     ).toBe(0);
     await fill();
     expect(await rows()).toEqual(after);
+    await sql("INSERT INTO insurers(id,agency_id,code,name) VALUES('reopen',?,'REOPEN','Eski')")
+      .bind(agency)
+      .run();
+    await sql(
+      "INSERT INTO insurance_products(id,agency_id,insurer_id,branch_id,code,name,status) VALUES('closed-item',?,'reopen','b0','OLD01','Kapalı ürün','INACTIVE')",
+    )
+      .bind(agency)
+      .run();
+    await sql("UPDATE insurers SET status='INACTIVE',version=2 WHERE id='reopen'").run();
+    const reopenKey = crypto.randomUUID();
+    const reopen = async (idempotencyKey: string) =>
+      f.request(
+        '/api/catalogs/insurers/reopen',
+        'PATCH',
+        cookie,
+        { expectedVersion: 2, name: 'Eski', reactivate: true },
+        await f.csrf(cookie),
+        { 'idempotency-key': idempotencyKey },
+      );
+    const activated = await reopen(reopenKey);
+    expect(activated.status, await activated.clone().text()).toBe(200);
+    expect((await reopen(reopenKey)).status).toBe(200);
+    expect((await reopen(crypto.randomUUID())).status).toBe(409);
+    expect(await count("insurers WHERE id='reopen' AND status='ACTIVE' AND version=3")).toBe(1);
+    expect(await count("insurance_products WHERE insurer_id='reopen' AND status='ACTIVE'")).toBe(
+      (await count("insurance_branches WHERE agency_id='agency-auth-test' AND status='ACTIVE'")) -
+        1,
+    );
+    expect(
+      await count(
+        "insurance_products WHERE insurer_id='reopen' AND branch_id='b0' AND status='ACTIVE'",
+      ),
+    ).toBe(0);
+    expect(await count("insurance_products WHERE insurer_id='reopen' AND branch_id='off-b'")).toBe(
+      0,
+    );
   } finally {
     await f.mf.dispose();
   }

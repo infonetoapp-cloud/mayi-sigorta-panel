@@ -83,6 +83,7 @@ export const CreateInsurerSchema = z
 
 export const UpdateInsurerSchema = z
   .object({
+    reactivate: z.literal(true).optional(),
     expectedVersion: z.number().int().min(1, 'expectedVersion zorunludur ve en az 1 olmalıdır'),
     name: z
       .string()
@@ -920,7 +921,8 @@ export async function updateInsurer(
       insurerId: id,
       expectedVersion: parsed.data.expectedVersion,
       name: parsed.data.name,
-      changedFields: ['name'],
+      reactivate: parsed.data.reactivate,
+      changedFields: parsed.data.reactivate ? ['status', 'name'] : ['name'],
     },
     resultProducer: () => {
       const now = new Date().toISOString();
@@ -928,6 +930,7 @@ export async function updateInsurer(
         status: 200,
         body: {
           ...current,
+          ...(parsed.data.reactivate ? { status: 'ACTIVE' as const } : {}),
           name: parsed.data.name,
           version: parsed.data.expectedVersion + 1,
           updatedAt: now,

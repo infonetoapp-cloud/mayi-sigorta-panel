@@ -395,7 +395,7 @@ export function WonPolicyOperation(props: Props) {
     });
     if (s) {
       query.set('search', s);
-      query.set('searchMode', 'prefix');
+      query.set('searchMode', 'any');
     }
     if (next) query.set('cursor', next);
     try {
@@ -1112,7 +1112,7 @@ export function WonPolicyOperation(props: Props) {
                 <fieldset disabled={unresolved || conflict}>
                   <legend>Mevcut poliçeyi seç ve doğrula</legend>
                   <label>
-                    Poliçe numarasıyla ara
+                    Plaka veya poliçe numarasıyla ara
                     <input
                       value={search}
                       maxLength={100}

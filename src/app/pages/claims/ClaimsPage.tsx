@@ -19,7 +19,7 @@ import { policyDate } from '../policies/policy-display';
 import { ClaimEditor } from './ClaimEditor';
 import { claimDetailFor, claimPageFor } from './claim-read-schemas';
 import { policyDetailFor, policyListReadSchema } from '../policies/policy-read-schemas';
-import { customerListReadSchema } from '../customers/customer-read-schemas';
+
 function ClaimStatus({
   status,
   prominent,
@@ -77,29 +77,24 @@ function ClaimCreate({
     [search, setSearch] = useState(''),
     [query, setQuery] = useState(''),
     title = useRef<HTMLHeadingElement>(null);
-  // Staff usually know the customer, not the policy number: a query without digits searches names,
-  // and choosing a customer lists that customer's policies.
-  const [picked, setPicked] = useState<{ id: string; name: string } | null>(null);
-  const byName = !!query && !/\d/.test(query);
-  const policyCustomer = customerId || picked?.id;
+  const policyCustomer = customerId;
+  useEffect(() => {
+    if (selected || search.trim() === query) return;
+    const timer = setTimeout(() => setQuery(search.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [selected, search, query]);
   const choices = useCustomerResource(
-    selected || (byName && !policyCustomer)
+    selected || search.trim() !== query
       ? null
       : '/api/policies?' +
           new URLSearchParams({
             pageSize: '20',
             includeLabels: 'true',
-            searchMode: 'prefix',
-            ...(query && !picked && !byName ? { search: query } : {}),
+            searchMode: 'any',
+            ...(query ? { search: query } : {}),
             ...(policyCustomer ? { customerId: policyCustomer } : {}),
           }),
     policyListReadSchema,
-  );
-  const customers = useCustomerResource(
-    selected || customerId || picked || !byName || query.length < 2
-      ? null
-      : '/api/customers?' + new URLSearchParams({ limit: '8', search: query }),
-    customerListReadSchema,
   );
   const decoder = useMemo(() => policyDetailFor(selected), [selected]);
   const policy = useCustomerResource(
@@ -140,7 +135,7 @@ function ClaimCreate({
               onSubmit={(e) => {
                 e.preventDefault();
                 const next = search.trim();
-                setPicked(null);
+
                 if (next === query) choices.reload();
                 else setQuery(next);
               }}
@@ -153,6 +148,8 @@ function ClaimCreate({
               <div className="operation-policy-search-input">
                 <input
                   id="claim-policy-q"
+                  type="search"
+                  placeholder="Ad, telefon, plaka veya poliçe no"
                   name="search"
                   value={search}
                   maxLength={80}
@@ -178,6 +175,9 @@ function ClaimCreate({
                   <option key={p.id} value={p.id}>
                     {p.policyNumber} · {p.labels?.insurerName ?? 'Poliçe'} ·{' '}
                     {p.labels?.branchName ?? ''}
+                    {p.labels?.plate ? ' · ' + p.labels.plate : ''}
+                    {' · '}
+                    {p.startDate.split('-').reverse().join('.')}
                     {!policyCustomer && p.labels?.customerDisplayName
                       ? ` · ${p.labels.customerDisplayName}`
                       : ''}
@@ -186,31 +186,6 @@ function ClaimCreate({
               </select>
             </div>
           </div>
-          {picked ? (
-            <p className="operation-meta">
-              Seçili müşteri: <strong>{picked.name}</strong>{' '}
-              <Button type="button" variant="ghost" onClick={() => setPicked(null)}>
-                Değiştir
-              </Button>
-            </p>
-          ) : (
-            !!customers.data?.items.length && (
-              <div className="claim-customer-matches" role="group" aria-label="Eşleşen müşteriler">
-                <span>Müşteriyi seçin:</span>
-                {customers.data.items.map((customer) => (
-                  <Button
-                    key={customer.id}
-                    type="button"
-                    variant="outline"
-                    onClick={() => setPicked({ id: customer.id, name: customer.displayName })}
-                  >
-                    {customer.displayName}
-                    {customer.phone ? ` · ${customer.phone}` : ''}
-                  </Button>
-                ))}
-              </div>
-            )
-          )}
           {choices.loading && <p role="status">Poliçeler yükleniyor…</p>}
           {choices.error && (
             <div>
@@ -225,13 +200,11 @@ function ClaimCreate({
               Uygun poliçe bulunamadı. Başka bir poliçe numarası veya müşteri adı deneyin.
             </p>
           )}
-          {byName && !policyCustomer && customers.data?.items.length === 0 && (
-            <p role="status">Bu adla müşteri bulunamadı.</p>
+          {choices.data?.nextCursor && (
+            <p className="operation-meta">
+              İlk 20 kayıt gösteriliyor. Plaka veya poliçe numarasıyla aramayı daraltın.
+            </p>
           )}
-          <p className="operation-meta">
-            İlk 20 kayıt gösterilir. Eski dönem poliçeleri de seçilebilir; hasar tarihi poliçe
-            döneminde olmalıdır.
-          </p>
         </RecordEditorLayout>
       ) : selectionError ? (
         <div className="finance-record">
@@ -518,12 +491,26 @@ export default function ClaimsPage() {
     branchParam = params.get('branchId') ?? '';
   useEffect(() => {
     setQ(qParam);
+  }, [qParam]);
+  useEffect(() => {
+    const term = q.trim();
+    if (locked || creating || selected || term === qParam) return;
+    const timer = setTimeout(() => {
+      const next = new URLSearchParams(params);
+      next.delete('cursor');
+      if (term) next.set('q', term);
+      else next.delete('q');
+      setParams(next, { replace: true, state: route.state });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [q, qParam, locked, creating, selected, params, route.state, setParams]);
+  useEffect(() => {
     setStatus(statusParam);
     setFrom(fromParam);
     setTo(toParam);
     setBranch(branchParam);
     setFilterError('');
-  }, [qParam, statusParam, fromParam, toParam, branchParam]);
+  }, [statusParam, fromParam, toParam, branchParam]);
   function open(id: string | null) {
     const next = new URLSearchParams(params);
     if (id) next.set('file', id);
@@ -649,6 +636,8 @@ export default function ClaimsPage() {
               <label className="operation-search-field">
                 Müşteri, dosya veya poliçe no ara
                 <input
+                  type="search"
+                  placeholder="Ad, telefon, plaka, poliçe veya dosya no"
                   name="q"
                   value={q}
                   maxLength={80}

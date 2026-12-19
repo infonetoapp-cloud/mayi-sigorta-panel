@@ -375,15 +375,14 @@ describe('Employee renewal completion', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Poliçe listesini yeniden dene' }));
     await screen.findByRole('option', { name: 'IKINCI — 2027-11-01' });
     expect(pageReads).toBe(2);
-    fireEvent.change(screen.getByLabelText('Poliçe numarasıyla ara: Deneme'), {
+    fireEvent.change(screen.getByLabelText('Plaka veya poliçe numarasıyla ara: Deneme'), {
       target: { value: 'YENI' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Poliçeleri ara' }));
     await waitFor(() =>
       expect(
         fetcher.mock.calls.some(
-          ([url]) =>
-            String(url).includes('search=YENI') && String(url).includes('searchMode=prefix'),
+          ([url]) => String(url).includes('search=YENI') && String(url).includes('searchMode=any'),
         ),
       ).toBe(true),
     );
@@ -398,7 +397,7 @@ describe('Employee renewal completion', () => {
       target: { value: policy.id },
     });
     await screen.findByText(/Seçilen poliçe: YENI-42/);
-    const input = screen.getByLabelText('Poliçe numarasıyla ara: Deneme');
+    const input = screen.getByLabelText('Plaka veya poliçe numarasıyla ara: Deneme');
     fireEvent.change(input, { target: { value: 'YENI' } });
     expect(fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' })).toBe(false);
     await waitFor(() =>

@@ -39,7 +39,7 @@ function CopyNumber({ number }: { number: string }) {
  * Adds a phone to the customer without leaving the call screen. Reads the current customer first:
  * if a colleague added a number meanwhile, that number is shown instead of overwriting it.
  */
-function AddPhone({
+export function AddPhone({
   customerId,
   onAdded,
 }: {

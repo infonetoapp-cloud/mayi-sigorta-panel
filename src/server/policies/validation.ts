@@ -163,7 +163,7 @@ export const policyListQuerySchema = z
         }
       })
       .optional(),
-    searchMode: z.enum(['exact', 'prefix']).default('exact'),
+    searchMode: z.enum(['exact', 'prefix', 'any']).default('exact'),
     endFrom: dateOnly.optional(),
     endTo: dateOnly.optional(),
     sort: z.enum(['end_date_asc', 'end_date_desc', 'created_at_desc']).default('end_date_asc'),

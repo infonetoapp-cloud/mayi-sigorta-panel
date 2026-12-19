@@ -716,7 +716,7 @@ export default function FinancePage() {
                 autoCorrect="off"
                 spellCheck={false}
                 enterKeyHint="search"
-                placeholder="Ad, soyad, plaka veya poliçe no"
+                placeholder="Ad, telefon, plaka veya poliçe no"
                 value={search}
                 maxLength={80}
                 onChange={(e) => setSearch(e.target.value)}

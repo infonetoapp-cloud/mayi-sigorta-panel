@@ -331,23 +331,13 @@ describe('claims', () => {
       if (url.pathname === '/api/claims')
         return reply({ items: [], nextCursor: null, canManage: true, today: istanbulToday() });
       if (url.pathname === '/api/catalogs/selectable') return reply({ branches: [] });
-      if (url.pathname === '/api/customers')
-        return reply({
-          items: [
-            {
-              id: 'c1',
-              type: 'INDIVIDUAL',
-              displayName: 'Örnek Müşteri',
-              archivedAt: null,
-              referenceName: null,
-            },
-          ],
-          hasMore: false,
-          nextCursor: null,
-        });
       if (url.pathname === '/api/policies')
         return reply({
-          items: url.searchParams.get('customerId') === 'c1' ? [policy] : [],
+          items:
+            url.searchParams.get('search') === 'Örnek' &&
+            url.searchParams.get('searchMode') === 'any'
+              ? [policy]
+              : [],
           hasMore: false,
           nextCursor: null,
         });
@@ -361,13 +351,9 @@ describe('claims', () => {
       target: { value: 'Örnek' },
     });
     fireEvent.click(within(form).getByRole('button', { name: 'Ara' }));
-    const matches = await screen.findByRole('group', { name: 'Eşleşen müşteriler' });
-    fireEvent.click(within(matches).getByRole('button', { name: 'Örnek Müşteri' }));
     expect(await screen.findByRole('option', { name: /POL-001/ })).toBeTruthy();
-    expect(screen.getByText('Seçili müşteri:')).toBeTruthy();
-    const policySearches = fetcher.mock.calls
-      .map(([path]) => new URL(String(path), 'https://example.invalid'))
-      .filter((url) => url.pathname === '/api/policies');
-    expect(policySearches.every((url) => url.searchParams.get('search') !== 'Örnek')).toBe(true);
+    expect(fetcher.mock.calls.some(([path]) => String(path).includes('/api/customers'))).toBe(
+      false,
+    );
   });
 });

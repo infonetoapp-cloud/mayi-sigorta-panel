@@ -1,3 +1,4 @@
+import { plateSql } from '../customers/portfolio-search';
 import { sharedDate } from './shared-date';
 import { z } from 'zod';
 import { istanbulToday, validBirthDate } from '../../shared/customer-profile';
@@ -110,9 +111,9 @@ export async function prepareTracking(
     const plate = normalizePlate(q.q);
     if (plate) {
       tests.push(
-        "replace(upper(coalesce(json_extract(v.details_json,'$.plate'),json_extract(pv.details_json,'$.plate'),'')),' ','')=?",
+        `instr(${plateSql("coalesce(json_extract(v.details_json,'$.plate'),json_extract(pv.details_json,'$.plate'),'')")},?)>0 OR instr(p.normalized_policy_number,?)>0`,
       );
-      args.push(plate);
+      args.push(plate, plate);
     }
     try {
       const match = customerIdsMatchingSql(m.agencyId, customerSearchTokens(q.q));

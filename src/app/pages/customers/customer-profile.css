@@ -106,7 +106,7 @@
     padding-block-start: 1rem;
   }
   .customer-profile-essentials:not(.customer-profile-call-only) {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 0.75fr) minmax(0, 1.5fr);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
   }
 }
 

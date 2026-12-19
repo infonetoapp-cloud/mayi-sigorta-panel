@@ -102,7 +102,7 @@ it('keeps each customer on one line with a callable phone and labelled empty fie
   );
   expect(within(first).getByText('1 Oca 2099')).toBeTruthy();
   const second = screen.getByRole('link', { name: 'Bilgisiz müşteri' }).closest('tr')!;
-  expect(within(second).getByText('Telefon: —')).toBeTruthy();
+  expect(within(second).getByRole('button', { name: 'Telefon ekle' })).toBeTruthy();
   expect(within(second).getByLabelText('Vade yok')).toBeTruthy();
   expect(within(second).getByLabelText('Referans kişi yok')).toBeTruthy();
   expect(screen.queryByText('Aktif')).toBeNull();

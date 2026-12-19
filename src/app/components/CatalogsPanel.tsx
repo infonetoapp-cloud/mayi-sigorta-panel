@@ -1,3 +1,4 @@
+import { searchText } from '../search-text';
 import { policyPaymentOptions } from '../../shared/policy-payments';
 import { CatalogPaymentFields } from './CatalogPaymentFields';
 import { Button } from './ui/button';
@@ -29,6 +30,16 @@ const CORRECTION_REASON_LABELS: Record<
   WRONG_INITIAL_CLASSIFICATION: 'İlk kayıtta yanlış sınıf seçildi',
   LEGACY_IMPORT_CLASSIFICATION: 'Eski veri aktarımında yanlış sınıf geldi',
 };
+
+function suggestCode(name: string) {
+  return name
+    .toLocaleUpperCase('tr-TR')
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .replace(/[^A-Z0-9]+/g, '_')
+    .slice(0, 50)
+    .replace(/^_+|_+$/g, '');
+}
 
 interface GenericCatalogItem {
   readonly id: string;
@@ -218,7 +229,15 @@ export const CatalogsPanel: React.FC = () => {
           // ignore
         }
         const appErr = parseAppError(res.status, errPayload?.error);
-        setMutationError(appErr);
+        setMutationError(
+          res.status === 409 && creating && activeCatalog === 'insurers'
+            ? {
+                ...appErr,
+                message:
+                  'Bu kod daha önce kullanılmış olabilir. Pasif kayıtları gösterip şirketi yeniden açabilir veya kodu değiştirebilirsiniz.',
+              }
+            : appErr,
+        );
         if (appErr.isRetryable) {
           setRetryAttempt(snapshot);
         } else {
@@ -231,6 +250,7 @@ export const CatalogsPanel: React.FC = () => {
       if (json.success) {
         setRetryAttempt(null);
         setMutationError(null);
+        if (creating || editingItem) setTerm('');
         await fetchItems();
         setCreating(false);
         setEditingItem(null);
@@ -396,14 +416,16 @@ export const CatalogsPanel: React.FC = () => {
     void executeMutation(snapshot);
   };
 
+  const reopening = activeCatalog === 'insurers' && deactivatingItem?.status === 'INACTIVE';
   const handleDeactivate = (item: GenericCatalogItem) => {
     if (mutationLocked) return;
     const snapshot: MutationSnapshot = {
-      url: `/api/catalogs/${activeCatalog}/${item.id}/deactivate`,
-      method: 'POST',
+      url: `/api/catalogs/${activeCatalog}/${item.id}${reopening ? '' : '/deactivate'}`,
+      method: reopening ? 'PATCH' : 'POST',
       idempotencyKey: crypto.randomUUID(),
       body: JSON.stringify({
         expectedVersion: item.version,
+        ...(reopening ? { reactivate: true, name: item.name } : {}),
       }),
     };
     void executeMutation(snapshot);
@@ -420,7 +442,8 @@ export const CatalogsPanel: React.FC = () => {
       ? policyPaymentOptions.flatMap((option) => items.filter((item) => item.code === option.code))
       : [];
   const legacyCount = standardPayments.length ? items.length - standardPayments.length : 0;
-  const visibleItems =
+  const [term, setTerm] = useState('');
+  const scopedItems =
     activeCatalog === 'products' && productCompany
       ? items.filter((i) => i.insurerId === productCompany)
       : standardPayments.length
@@ -428,10 +451,18 @@ export const CatalogsPanel: React.FC = () => {
           ? [...standardPayments, ...items.filter((i) => !standardPayments.includes(i))]
           : standardPayments
         : items;
+  const needle = searchText(term);
+  const visibleItems = needle
+    ? scopedItems.filter(
+        (item) => searchText(item.name).includes(needle) || searchText(item.code).includes(needle),
+      )
+    : scopedItems;
   const showActions = canManage && (!standardPayments.length || showLegacy);
   const [catalogName, recordName] = catalogLabels[activeCatalog];
 
+  const manualCode = useRef(false);
   const openCreateEditor = () => {
+    manualCode.current = false;
     setCreateCode('');
     setCreateName('');
     setClassification('');
@@ -510,6 +541,7 @@ export const CatalogsPanel: React.FC = () => {
               key={key}
               type="button"
               onClick={() => {
+                setTerm('');
                 setProductCompany('');
                 setShowLegacy(false);
                 setActiveCatalog(key);
@@ -558,6 +590,16 @@ export const CatalogsPanel: React.FC = () => {
           </div>
         )}
         {!selected && mutationFeedback}
+        {(scopedItems.length > 5 || term) && (
+          <input
+            type="search"
+            className="catalog-search"
+            value={term}
+            placeholder={recordName + ' ara'}
+            aria-label={recordName + ' ara'}
+            onChange={(event) => setTerm(event.target.value)}
+          />
+        )}
 
         {activeCatalog === 'branches' && (
           <p className="catalog-row-detail">
@@ -702,7 +744,7 @@ export const CatalogsPanel: React.FC = () => {
                             >
                               Düzenle
                             </Button>
-                            {item.status === 'ACTIVE' &&
+                            {(item.status === 'ACTIVE' || activeCatalog === 'insurers') &&
                               !(activeCatalog === 'insurers' && item.isDefault) && (
                                 <Button
                                   variant="outline"
@@ -715,7 +757,7 @@ export const CatalogsPanel: React.FC = () => {
                                     setDeactivatingItem(item);
                                   }}
                                 >
-                                  Pasifleştir
+                                  {item.status === 'ACTIVE' ? 'Pasifleştir' : 'Yeniden aç'}
                                 </Button>
                               )}
                           </div>
@@ -790,7 +832,14 @@ export const CatalogsPanel: React.FC = () => {
                   aria-invalid={mutationError?.category === 'VALIDATION' && !createName.trim()}
                   aria-describedby={mutationError ? `${formId}-error` : undefined}
                   value={createName}
-                  onChange={(e) => setCreateName(e.target.value)}
+                  onChange={(e) => {
+                    setCreateName(e.target.value);
+                    if (
+                      !manualCode.current &&
+                      (activeCatalog === 'branches' || activeCatalog === 'insurers')
+                    )
+                      setCreateCode(suggestCode(e.target.value));
+                  }}
                 />
               </div>
               <div>
@@ -802,7 +851,10 @@ export const CatalogsPanel: React.FC = () => {
                   aria-invalid={mutationError?.category === 'VALIDATION' && !createCode.trim()}
                   aria-describedby={mutationError ? `${formId}-error` : `${formId}-code-hint`}
                   value={createCode}
-                  onChange={(e) => setCreateCode(e.target.value.toUpperCase())}
+                  onChange={(e) => {
+                    manualCode.current = true;
+                    setCreateCode(e.target.value.toUpperCase());
+                  }}
                 />
                 <p id={`${formId}-code-hint`} className="catalog-hint">
                   Kaydettikten sonra kod değiştirilemez.
@@ -1006,7 +1058,7 @@ export const CatalogsPanel: React.FC = () => {
       {deactivatingItem && (
         <CatalogEditor
           id={`${formId}-deactivate-heading`}
-          title="Katalog kaydını pasifleştir"
+          title={reopening ? 'Şirketi yeniden aç' : 'Katalog kaydını pasifleştir'}
           subtitle={deactivatingItem.name}
           locked={mutationLocked}
           onDismiss={() => setDeactivatingItem(null)}
@@ -1018,7 +1070,11 @@ export const CatalogsPanel: React.FC = () => {
               handleDeactivate(deactivatingItem);
             }}
           >
-            <p>Bu kayıt yeni işlemlerde seçilemez. Bağlı kayıtların geçmişi korunur.</p>
+            <p>
+              {reopening
+                ? 'Şirket yeniden seçilebilir. Daha önce kapattığınız ürünler kapalı kalır.'
+                : 'Bu kayıt yeni işlemlerde seçilemez. Bağlı kayıtların geçmişi korunur.'}
+            </p>
             {mutationFeedback}
             <div className="catalog-dialog-actions">
               <Button
@@ -1029,8 +1085,12 @@ export const CatalogsPanel: React.FC = () => {
               >
                 Vazgeç
               </Button>
-              <Button type="submit" variant="danger" disabled={mutationLocked}>
-                {submitting ? 'Kaydediliyor…' : 'Pasifleştir'}
+              <Button
+                type="submit"
+                variant={reopening ? 'default' : 'danger'}
+                disabled={mutationLocked}
+              >
+                {submitting ? 'Kaydediliyor…' : reopening ? 'Yeniden aç' : 'Pasifleştir'}
               </Button>
             </div>
           </form>

@@ -5,7 +5,7 @@ import { checkSchema, requireMemory } from './rehearse-presence';
 import { restoreMigrationFiles } from './local-restore-proof';
 import { verifyOperationalRecovery } from './operational-data-proof';
 
-const steps = ['0049', '0050', '0051', '0052', '0053'] as const;
+const steps = ['0049', '0050', '0051', '0052', '0053', '0054'] as const;
 const extra = new Set(['insurers', 'insurance_products', 'd1_migrations']);
 function ident(value: string) {
   if (!/^[a-z_][a-z0-9_]*$/iu.test(value)) throw Error('DRILL_IDENTIFIER_INVALID');
@@ -184,16 +184,19 @@ export async function rehearseAgency(db: DatabaseSync) {
   requireMemory(db);
   const last = db.prepare('SELECT name FROM d1_migrations ORDER BY id DESC LIMIT 1').get()?.name;
   const start =
-    last === '0052_branch_coverage.sql'
-      ? '0052'
-      : last === '0051_finance_tracking.sql'
-        ? '0051'
-        : '0048';
+    last === '0053_staff_collections.sql'
+      ? '0053'
+      : last === '0052_branch_coverage.sql'
+        ? '0052'
+        : last === '0051_finance_tracking.sql'
+          ? '0051'
+          : '0048';
   const tables = checkSchema(db, start);
   await validate(db);
   const before = snapshot(db, [...tables, 'd1_migrations']);
   const priorRows = before.reduce((n, t) => n + size(t.prior), 0);
   const results = [];
+  let staffBaseline: ReturnType<typeof snapshot> | undefined;
   const balances = `SELECT r.id,r.customer_id,r.policy_id,r.status,r.currency,r.amount_minor,r.due_date,
  coalesce((SELECT sum(CASE WHEN e.kind='PAYMENT' THEN e.amount_minor ELSE -e.amount_minor END)
  FROM finance_entries e WHERE e.receivable_id=r.id AND e.agency_id=r.agency_id),0) AS paid
@@ -210,9 +213,10 @@ export async function rehearseAgency(db: DatabaseSync) {
       db.prepare('INSERT INTO d1_migrations(name) VALUES(?)').run(file);
       checkSchema(db, version);
       await validate(db);
+      if (staffBaseline) compare(db, staffBaseline, true);
       const added = compare(
         db,
-        verifyStaff
+        verifyStaff || staffBaseline
           ? before.filter(
               (t) =>
                 !['agency_memberships', 'membership_permissions', 'local_sessions'].includes(
@@ -223,6 +227,12 @@ export async function rehearseAgency(db: DatabaseSync) {
         false,
       );
       const newGrants = verifyStaff?.();
+      if (verifyStaff)
+        staffBaseline = snapshot(db, [
+          'agency_memberships',
+          'membership_permissions',
+          'local_sessions',
+        ]);
       if (newGrants) added.membership_permissions = newGrants;
       if (
         start === '0048' &&

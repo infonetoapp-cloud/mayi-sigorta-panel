@@ -456,8 +456,10 @@ it('filters only the loaded authorized queue without additional reads or changin
     target: { value: 'Müşteri b' },
   });
   expect(screen.queryByRole('button', { name: /Müşteri a/ })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Geciken' }));
-  expect(screen.getByRole('button', { name: 'Geciken' }).getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: 'Görev gecikti' }));
+  expect(screen.getByRole('button', { name: 'Görev gecikti' }).getAttribute('aria-pressed')).toBe(
+    'true',
+  );
   expect(screen.queryByRole('button', { name: /Müşteri b/ })).toBeNull();
   expect(f.mock.calls).toHaveLength(1);
 });

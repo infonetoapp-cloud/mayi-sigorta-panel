@@ -248,7 +248,7 @@ it('retries the exact failed cursor and resets it when applying search/status/da
   await screen.findByText('POL-next');
   expect(urls[1]).toBe(urls[2]);
   expect(screen.queryByText('POL-a')).toBeNull();
-  fireEvent.change(screen.getByLabelText('Poliçe numarası'), { target: { value: 'ABC' } });
+  fireEvent.change(screen.getByLabelText('Poliçe ara'), { target: { value: 'ABC' } });
   fireEvent.click(screen.getByText('Filtreler', { exact: true }));
   fireEvent.change(screen.getByLabelText('Eşleştirme'), { target: { value: 'prefix' } });
   fireEvent.click(screen.getByRole('button', { name: 'Geçersiz kayıtlar' }));
@@ -264,7 +264,7 @@ it('retries the exact failed cursor and resets it when applying search/status/da
   expect(last).toContain('endFrom=2026-01-01');
   expect(last).not.toContain('cursor=');
 });
-it('searches by prefix as the user types and ignores a late result from an earlier number', async () => {
+it('searches across policy fields as the user types and ignores a late result from an earlier number', async () => {
   let releaseEarlierResult!: (value: Response) => void;
   let earlierSignal: AbortSignal | null | undefined;
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
@@ -281,13 +281,13 @@ it('searches by prefix as the user types and ignores a late result from an earli
   vi.stubGlobal('fetch', fetcher);
   mount();
   await screen.findByRole('link', { name: 'POL-a' });
-  const search = screen.getByLabelText('Poliçe numarası');
+  const search = screen.getByLabelText('Poliçe ara');
   fireEvent.change(search, { target: { value: 'POL-A' } });
   await waitFor(() => expect(earlierSignal).toBeTruthy());
   fireEvent.change(search, { target: { value: 'POL-B' } });
   expect(screen.getByRole('status').textContent).toContain('Poliçeler aranıyor');
   await screen.findByRole('link', { name: 'POL-b' });
-  expect(fetcher.mock.calls.at(-1)?.[0]).toContain('searchMode=prefix');
+  expect(fetcher.mock.calls.at(-1)?.[0]).toContain('searchMode=any');
   expect(earlierSignal?.aborted).toBe(true);
   await act(async () =>
     releaseEarlierResult(response({ items: [policy('eski')], hasMore: false, nextCursor: null })),

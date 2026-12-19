@@ -797,3 +797,22 @@
     flex: 1 1 100%;
   }
 }
+
+.catalog-search {
+  width: min(100%, 26rem);
+  min-height: var(--target-touch);
+  padding: 0.625rem 0.875rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: inherit;
+  background: var(--surface, white);
+  font: inherit;
+}
+.policy-history-tools summary {
+  cursor: pointer;
+  padding: 0.75rem;
+}
+.policy-history-tools[open] {
+  display: grid;
+  gap: 0.5rem;
+}

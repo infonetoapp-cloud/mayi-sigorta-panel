@@ -44,6 +44,7 @@ export type CatalogDomainCommand =
     }
   | {
       readonly kind: 'insurer.update';
+      readonly reactivate?: boolean;
       readonly insurerId: string;
       readonly expectedVersion: number;
       readonly name?: string;
@@ -371,6 +372,7 @@ async function planCommand(
       const updates: Array<{ col: string; val: unknown }> = [];
       if (command.name !== undefined) updates.push({ col: 'name', val: command.name });
 
+      if (command.reactivate) updates.push({ col: 'status', val: 'ACTIVE' });
       const setClauses = updates
         .map((u) => `${u.col} = ?`)
         .concat(['version = ?', 'updated_at = ?']);
@@ -382,7 +384,7 @@ async function planCommand(
         .prepare(
           `UPDATE insurers
            SET ${setClauses.join(', ')}
-           WHERE id = ? AND agency_id = ? AND version = ?`,
+           WHERE id = ? AND agency_id = ? AND version = ?${command.reactivate ? " AND status='INACTIVE'" : ''}`,
         )
         .bind(...bindValues);
 
@@ -401,6 +403,21 @@ async function planCommand(
             expectedChanges: 1,
             failureCode: 'OPTIMISTIC_CONCURRENCY_CONFLICT',
           },
+          ...(command.reactivate
+            ? [
+                {
+                  statement: db
+                    .prepare(
+                      `INSERT INTO insurance_products (id,agency_id,insurer_id,branch_id,code,name)
+            SELECT lower(hex(randomblob(16))),b.agency_id,?,b.id,'ORTAK_'||upper(hex(randomblob(12))),b.name
+            FROM insurance_branches b WHERE b.agency_id=? AND b.status='ACTIVE'
+            AND NOT EXISTS(SELECT 1 FROM insurance_products p WHERE p.agency_id=b.agency_id AND p.insurer_id=? AND p.branch_id=b.id)`,
+                    )
+                    .bind(command.insurerId, agencyId, command.insurerId),
+                  expectedChanges: -1,
+                },
+              ]
+            : []),
         ],
       };
     }

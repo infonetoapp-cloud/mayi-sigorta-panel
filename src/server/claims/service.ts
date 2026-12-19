@@ -1,4 +1,4 @@
-import { literalTurkishSearch } from '../db/literal-search';
+import { portfolioMatch } from '../customers/portfolio-search';
 import { z } from 'zod';
 import type { AuthenticatedUserContext } from '../auth/identity';
 import { evaluateAuthorization } from '../auth/authorization';
@@ -110,12 +110,9 @@ export async function listClaims(
       args.push(value);
     }
   if (q.q) {
-    const { predicate, needle } = literalTurkishSearch(
-      "c.display_name||' '||p.policy_number||' '||coalesce(r.file_number,'')",
-      q.q,
-    );
-    where.push(predicate);
-    args.push(needle);
+    const match = portfolioMatch(active(ctx).agencyId, q.q, { claim: true });
+    where.push(match.predicate);
+    args.push(...match.params);
   }
   const binding = await computePayloadHash({
     actor: ctx.userId,

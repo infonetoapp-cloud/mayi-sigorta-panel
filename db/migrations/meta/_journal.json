@@ -379,6 +379,13 @@
       "when": 1797706800000,
       "tag": "0053_staff_collections",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "6",
+      "when": 1797708600000,
+      "tag": "0054_customer_name_search",
+      "breakpoints": true
     }
   ]
 }

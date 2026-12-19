@@ -62,6 +62,7 @@ it.each([true, false])(
         '0051',
         '0052',
         '0053',
+        '0054',
       ]);
       expect(report.results.at(-1)?.added.insurers).toBeGreaterThan(0);
       expect(db.prepare('SELECT count(*) n FROM insurers').get()?.n).toBe(1);
@@ -98,6 +99,11 @@ it('rehearses 0052 and 0053 on the current catalog and rolls back without revivi
       {
         version: '0053',
         added: { insurance_products: 1, d1_migrations: 2 },
+        catalog: { insurers: 2, products: 1, missing: 0, inactiveOnly: 1 },
+      },
+      {
+        version: '0054',
+        added: { insurance_products: 1, d1_migrations: 3 },
         catalog: { insurers: 2, products: 1, missing: 0, inactiveOnly: 1 },
       },
     ]);

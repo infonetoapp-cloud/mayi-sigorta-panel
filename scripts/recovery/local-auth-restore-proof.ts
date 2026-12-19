@@ -57,6 +57,14 @@ const acceptedSchemas = {
     triggerCount: 249,
     hash: '378d43c19a81fc575b20e85793c6ef799c3d0090b5d6251809786ec4b48c214b',
   },
+  '0054': {
+    last: '0054_customer_name_search.sql',
+    historyCount: 56,
+    tableCount: 71,
+    indexCount: 263,
+    triggerCount: 252,
+    hash: 'bd56017585de31ef796b2122c0096a40274551b3c9c6bbb289d2750b329190bf',
+  },
   '0053': {
     last: '0053_staff_collections.sql',
     historyCount: 55,
@@ -171,6 +179,7 @@ const manifestSchema = z.discriminatedUnion('schemaVersion', [
   manifestForSchema('0047'),
   manifestForSchema('0048'),
   manifestForSchema('0049'),
+  manifestForSchema('0053'),
   manifestForSchema(LOCAL_RESTORE_SCHEMA_VERSION),
 ]);
 export type AuthRestoreManifest = z.infer<typeof manifestSchema>;

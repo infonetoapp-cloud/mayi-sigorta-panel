@@ -161,8 +161,9 @@ export function registerTaskRoutes(
       const params = new URL(c.req.url).searchParams;
       if (params.getAll('customerId').length !== 1)
         return fail(c, 400, 'VALIDATION_ERROR', 'Geçersiz istek.');
-      const { customerId } = z
+      const { customerId, kind } = z
         .object({
+          kind: z.literal('GENERAL').optional(),
           customerId: z
             .string()
             .min(1)
@@ -174,6 +175,7 @@ export function registerTaskRoutes(
       const page = await listTodayTasks(authenticated.context, c.env.DB, {
         limit: 1,
         unified: 'true',
+        remindersOnly: kind === 'GENERAL',
         customerId,
       });
       const next = page.items[0];

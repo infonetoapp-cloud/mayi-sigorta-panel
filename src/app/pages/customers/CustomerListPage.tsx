@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { PageHeader } from '../../components/layout/PageContainer';
 import { useListReturn } from '../../components/layout/use-list-return';
+import { AddPhone } from './CustomerCallFact';
 import { useCan } from '../../access';
 import { phoneProblem } from '../../../shared/phone';
 import { Button } from '../../components/ui/button';
@@ -78,6 +79,7 @@ function searchable(value: string) {
 export default function CustomerListPage() {
   const memory = useCustomerListContext();
   const route = useLocation();
+  const canUpdate = useCan('customer.update');
   const canCreate = useCan('customer.create');
   const navigate = useNavigate();
   const from: unknown = route.state?.listPositionKey;
@@ -206,7 +208,7 @@ export default function CustomerListPage() {
                   type="search"
                   autoComplete="off"
                   enterKeyHint="search"
-                  placeholder="Ad, unvan, telefon"
+                  placeholder="Ad, telefon, plaka veya poliçe no"
                   maxLength={200}
                   value={search}
                   aria-describedby={
@@ -485,6 +487,16 @@ export default function CustomerListPage() {
                             ) : (
                               <span className="customer-row-phone">{customer.phone}</span>
                             )
+                          ) : canUpdate && !customer.archivedAt ? (
+                            <>
+                              {customer.email && (
+                                <span className="customer-row-secondary">{customer.email}</span>
+                              )}
+                              <AddPhone
+                                customerId={customer.id}
+                                onAdded={() => resource.revalidate()}
+                              />
+                            </>
                           ) : customer.email ? (
                             <span className="customer-row-secondary">{customer.email}</span>
                           ) : (
