@@ -168,7 +168,7 @@ it('puts the earliest urgent task first and opens its authorized assignment sect
   if (!overdue || !today || !upcoming) throw new Error('Expected all three renewal rows');
   const lead = within(overdue);
   expect(lead.getByText('Deniz Yılmaz')).toBeTruthy();
-  expect(lead.getByText('Geciken')).toBeTruthy();
+  expect(lead.getByText('Görev gecikti')).toBeTruthy();
   expect(lead.getByRole('link', { name: /Sorumlu ata/ }).getAttribute('href')).toBe(
     '/today-work?task=old&queue=WORK&work=task',
   );

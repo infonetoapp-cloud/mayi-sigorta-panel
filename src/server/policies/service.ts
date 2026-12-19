@@ -1,3 +1,4 @@
+import { searchCustomers, identifiers, plateSql } from '../customers/portfolio-search';
 import { preparePolicyFinance } from '../finance/service';
 import { installmentSupported } from '../../shared/policy-payments';
 import { policyInstallmentStorage } from './payment-storage';
@@ -1187,7 +1188,45 @@ export async function listPolicies(
     values.push(query.status);
   }
   let searchIndex = query.search ? ' INDEXED BY policies_candidate_uq' : '';
-  if (query.search) {
+  if (
+    query.search &&
+    query.searchMode === 'any' &&
+    query.includeLabels &&
+    !query.customerId &&
+    normalizePolicyNumber(query.search).length >= 2
+  ) {
+    searchIndex = '';
+    const { selects, params } = identifiers(active.agencyId, query.search);
+    values.push(...params);
+    const match = searchCustomers(active.agencyId, query.search);
+    if (match && (customerScope === 'AGENCY' || customerScope === 'ASSIGNED')) {
+      const assigned = customerScope === 'ASSIGNED';
+      selects.push(
+        `SELECT sp.id FROM (${match.sql}) sm CROSS JOIN policies sp ON sp.agency_id=? AND sp.customer_id=sm.customer_id${assigned ? ' CROSS JOIN customers sc ON sc.agency_id=sp.agency_id AND sc.id=sp.customer_id AND sc.assignee_membership_id=?' : ''}`,
+      );
+      values.push(...match.params, active.agencyId);
+      if (assigned) values.push(active.id);
+    }
+    where.push(`p.id IN (${selects.join(' UNION ALL ')})`);
+  } else if (query.search && query.searchMode === 'any' && query.includeLabels) {
+    searchIndex = '';
+    const needle = normalizePolicyNumber(query.search);
+    const predicates = [
+      'instr(p.normalized_policy_number,?)>0',
+      `instr(${plateSql("json_extract(pv.details_json,'$.plate')")},?)>0`,
+    ];
+    values.push(needle, needle);
+    const match = searchCustomers(active.agencyId, query.search);
+    if (match && (customerScope === 'AGENCY' || customerScope === 'ASSIGNED')) {
+      const onlyAssigned = customerScope === 'ASSIGNED';
+      predicates.push(
+        `(${onlyAssigned ? 'c.assignee_membership_id=? AND ' : ''}p.customer_id IN (${match.sql}))`,
+      );
+      if (onlyAssigned) values.push(active.id);
+      values.push(...match.params);
+    }
+    where.push('(' + predicates.join(' OR ') + ')');
+  } else if (query.search) {
     const normalizedSearch = normalizePolicyNumber(query.search);
     // The existing index orders policy numbers inside each insurer's partition.
     if (!query.insurerId) {

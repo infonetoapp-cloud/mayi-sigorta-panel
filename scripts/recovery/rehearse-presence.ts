@@ -6,7 +6,10 @@ import { restoreMigrationFiles } from './local-restore-proof';
 import { verifyOperationalRecovery } from './operational-data-proof';
 
 const file = '0048_customer_presence.sql';
-export function checkSchema(db: DatabaseSync, version: '0047' | '0048' | '0049' | '0050' | '0051') {
+export function checkSchema(
+  db: DatabaseSync,
+  version: '0047' | '0048' | '0049' | '0050' | '0051' | '0052' | '0053' | '0054',
+) {
   const rows = db
     .prepare(
       "SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE name NOT LIKE '_cf_%' AND name<>'sqlite_sequence' ORDER BY type,name",

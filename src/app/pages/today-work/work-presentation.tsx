@@ -4,7 +4,12 @@ import { RecordStatus } from '../../components/ui/record-status';
 import { workUrl } from './work-navigation';
 
 export const workStatuses = {
-  OVERDUE: { label: 'Geciken', heading: 'Geciken takipler', icon: CircleAlert, tone: 'danger' },
+  OVERDUE: {
+    label: 'Görev gecikti',
+    heading: 'Geciken görevler',
+    icon: CircleAlert,
+    tone: 'waiting',
+  },
   TODAY: { label: 'Bugün', heading: 'Bugün yapılacak', icon: Clock3, tone: 'waiting' },
   UPCOMING: {
     label: 'Yaklaşan',

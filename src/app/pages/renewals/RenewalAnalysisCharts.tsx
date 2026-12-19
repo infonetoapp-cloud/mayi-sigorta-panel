@@ -81,6 +81,7 @@ export function ResultOverview({
   link: (metric: AnalysisMetric) => string;
 }) {
   const denominator = renewalRateDenominator(period, counts);
+  const pendingOnly = period !== 'closed' && counts.won + counts.lost === 0 && counts.open > 0;
   const segments = resultSegments(counts, period);
   const totalLabel = period === 'closed' ? 'Sonuçlanan işler' : analysisMetricLabels.total;
   const totalValue = period === 'closed' ? counts.won + counts.lost : counts.total;
@@ -121,9 +122,13 @@ export function ResultOverview({
             })}
         </svg>
         <div className="analysis-hero">
-          <h2 id="analysis-overview-title">Yenileme oranı</h2>
+          <h2 id="analysis-overview-title">{pendingOnly ? 'Sonuç bekliyor' : 'Yenileme oranı'}</h2>
           <strong className={denominator ? 'analysis-hero-value' : 'analysis-hero-empty'}>
-            {denominator ? percent.format(counts.won / denominator) : 'Veri yok'}
+            {pendingOnly
+              ? counts.open + ' açık'
+              : denominator
+                ? percent.format(counts.won / denominator)
+                : 'Veri yok'}
           </strong>
         </div>
       </div>
@@ -173,7 +178,9 @@ function percentWidth(fraction: number) {
 
 function rate(group: Group | undefined, period: Period) {
   const denominator = renewalRateDenominator(period, group?.counts);
-  return group && denominator ? { fraction: group.counts.won / denominator, denominator } : null;
+  return group && group.counts.won + group.counts.lost > 0 && denominator
+    ? { fraction: group.counts.won / denominator, denominator }
+    : null;
 }
 
 /**

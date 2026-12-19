@@ -1,3 +1,5 @@
+import { searchText } from '../search-text';
+import { policyPaymentOptions } from '../../shared/policy-payments';
 import { CatalogPaymentFields } from './CatalogPaymentFields';
 import { Button } from './ui/button';
 import { Plus } from 'lucide-react';
@@ -9,7 +11,7 @@ import { ReturnToRecords } from './layout/OperationalNavigation';
 import { usePanelReturn } from './layout/use-panel-return';
 import { PageHeader } from './layout/PageContainer';
 import { scrollWorkspace } from './layout/workspace-scroll';
-import { useInRouterContext } from 'react-router';
+import { Link, useInRouterContext } from 'react-router';
 import { CustomerNumberGuard } from '../pages/customers/CustomerNumberGuard';
 import { useCan } from '../access';
 
@@ -28,6 +30,16 @@ const CORRECTION_REASON_LABELS: Record<
   WRONG_INITIAL_CLASSIFICATION: 'İlk kayıtta yanlış sınıf seçildi',
   LEGACY_IMPORT_CLASSIFICATION: 'Eski veri aktarımında yanlış sınıf geldi',
 };
+
+function suggestCode(name: string) {
+  return name
+    .toLocaleUpperCase('tr-TR')
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .replace(/[^A-Z0-9]+/g, '_')
+    .slice(0, 50)
+    .replace(/^_+|_+$/g, '');
+}
 
 interface GenericCatalogItem {
   readonly id: string;
@@ -95,6 +107,8 @@ export const CatalogsPanel: React.FC = () => {
   const isRouted = useInRouterContext();
   const [activeCatalog, setActiveCatalog] = useState<CatalogType>('insurers');
   const [includeInactive, setIncludeInactive] = useState<boolean>(false);
+  const [productCompany, setProductCompany] = useState('');
+  const [showLegacy, setShowLegacy] = useState(false);
   const [items, setItems] = useState<GenericCatalogItem[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<AppErrorInfo | null>(null);
@@ -215,7 +229,15 @@ export const CatalogsPanel: React.FC = () => {
           // ignore
         }
         const appErr = parseAppError(res.status, errPayload?.error);
-        setMutationError(appErr);
+        setMutationError(
+          res.status === 409 && creating && activeCatalog === 'insurers'
+            ? {
+                ...appErr,
+                message:
+                  'Bu kod daha önce kullanılmış olabilir. Pasif kayıtları gösterip şirketi yeniden açabilir veya kodu değiştirebilirsiniz.',
+              }
+            : appErr,
+        );
         if (appErr.isRetryable) {
           setRetryAttempt(snapshot);
         } else {
@@ -228,6 +250,7 @@ export const CatalogsPanel: React.FC = () => {
       if (json.success) {
         setRetryAttempt(null);
         setMutationError(null);
+        if (creating || editingItem) setTerm('');
         await fetchItems();
         setCreating(false);
         setEditingItem(null);
@@ -393,14 +416,16 @@ export const CatalogsPanel: React.FC = () => {
     void executeMutation(snapshot);
   };
 
+  const reopening = activeCatalog === 'insurers' && deactivatingItem?.status === 'INACTIVE';
   const handleDeactivate = (item: GenericCatalogItem) => {
     if (mutationLocked) return;
     const snapshot: MutationSnapshot = {
-      url: `/api/catalogs/${activeCatalog}/${item.id}/deactivate`,
-      method: 'POST',
+      url: `/api/catalogs/${activeCatalog}/${item.id}${reopening ? '' : '/deactivate'}`,
+      method: reopening ? 'PATCH' : 'POST',
       idempotencyKey: crypto.randomUUID(),
       body: JSON.stringify({
         expectedVersion: item.version,
+        ...(reopening ? { reactivate: true, name: item.name } : {}),
       }),
     };
     void executeMutation(snapshot);
@@ -412,9 +437,32 @@ export const CatalogsPanel: React.FC = () => {
     }
   };
 
+  const standardPayments =
+    activeCatalog === 'payment-methods'
+      ? policyPaymentOptions.flatMap((option) => items.filter((item) => item.code === option.code))
+      : [];
+  const legacyCount = standardPayments.length ? items.length - standardPayments.length : 0;
+  const [term, setTerm] = useState('');
+  const scopedItems =
+    activeCatalog === 'products' && productCompany
+      ? items.filter((i) => i.insurerId === productCompany)
+      : standardPayments.length
+        ? showLegacy
+          ? [...standardPayments, ...items.filter((i) => !standardPayments.includes(i))]
+          : standardPayments
+        : items;
+  const needle = searchText(term);
+  const visibleItems = needle
+    ? scopedItems.filter(
+        (item) => searchText(item.name).includes(needle) || searchText(item.code).includes(needle),
+      )
+    : scopedItems;
+  const showActions = canManage && (!standardPayments.length || showLegacy);
   const [catalogName, recordName] = catalogLabels[activeCatalog];
 
+  const manualCode = useRef(false);
   const openCreateEditor = () => {
+    manualCode.current = false;
     setCreateCode('');
     setCreateName('');
     setClassification('');
@@ -493,6 +541,9 @@ export const CatalogsPanel: React.FC = () => {
               key={key}
               type="button"
               onClick={() => {
+                setTerm('');
+                setProductCompany('');
+                setShowLegacy(false);
                 setActiveCatalog(key);
                 setMutationError(null);
                 setRetryAttempt(null);
@@ -517,7 +568,7 @@ export const CatalogsPanel: React.FC = () => {
             </label>
           </div>
 
-          {canManage && (
+          {showActions && (
             <Button
               variant="default"
               type="button"
@@ -539,7 +590,72 @@ export const CatalogsPanel: React.FC = () => {
           </div>
         )}
         {!selected && mutationFeedback}
+        {(scopedItems.length > 5 || term) && (
+          <input
+            type="search"
+            className="catalog-search"
+            value={term}
+            placeholder={recordName + ' ara'}
+            aria-label={recordName + ' ara'}
+            onChange={(event) => setTerm(event.target.value)}
+          />
+        )}
 
+        {activeCatalog === 'branches' && (
+          <p className="catalog-row-detail">
+            Yeni branşlar bu acentedeki tüm etkin şirketlere otomatik eklenir.
+          </p>
+        )}
+        {activeCatalog === 'branches' &&
+          isRouted &&
+          !loading &&
+          items.some(
+            (i) =>
+              i.status === 'ACTIVE' &&
+              ['KASKO', 'TRAFIK'].includes(i.code) &&
+              i.supportsVehicleDetails === false,
+          ) && (
+            <p className="vehicle-review-help">
+              Bazı araç branşlarında plaka bağlantısı kapalı.{' '}
+              <Link to="/policies?status=VEHICLE_REVIEW">Araç kontrolünü aç</Link>
+            </p>
+          )}
+        {activeCatalog === 'products' && selectable && (
+          <div className="catalog-toolbar">
+            <label>
+              Sigorta şirketine göre göster{' '}
+              <select value={productCompany} onChange={(e) => setProductCompany(e.target.value)}>
+                <option value="">Tüm şirketler</option>
+                {selectable.insurers.map((i) => (
+                  <option key={i.id} value={i.id}>
+                    {i.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        )}
+        {standardPayments.length > 0 && !loading && (
+          <div className="catalog-toolbar">
+            <p>
+              Yeni poliçe ve yenilemelerde etkin standart yöntemler kullanılır.
+              {showLegacy &&
+                ' Katalogdaki ad ve taksit değişiklikleri standart seçenekleri değiştirmez.'}
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              aria-expanded={showLegacy}
+              onClick={() => setShowLegacy(!showLegacy)}
+            >
+              {showLegacy
+                ? 'Yalnız poliçe yöntemlerini göster'
+                : legacyCount
+                  ? `Eski yöntemleri de göster (${legacyCount})`
+                  : 'Katalog ayrıntılarını göster'}
+            </Button>
+          </div>
+        )}
         {/* Tablo */}
         <div
           ref={panel.table}
@@ -552,7 +668,7 @@ export const CatalogsPanel: React.FC = () => {
             <div className="catalog-feedback" role="status">
               Katalog verileri yükleniyor…
             </div>
-          ) : items.length === 0 ? (
+          ) : visibleItems.length === 0 ? (
             <div className="catalog-feedback">Kayıt bulunamadı.</div>
           ) : (
             <table>
@@ -561,80 +677,95 @@ export const CatalogsPanel: React.FC = () => {
                   <th scope="col">Ad</th>
                   <th scope="col">Kod</th>
                   <th scope="col">Durum</th>
-                  {canManage && <th scope="col">İşlemler</th>}
+                  {showActions && <th scope="col">İşlemler</th>}
                 </tr>
               </thead>
               <tbody>
-                {items.map((item) => (
-                  <tr key={item.id}>
-                    <th scope="row">
-                      {item.name}
-                      {activeCatalog === 'insurers' && item.isDefault && (
-                        <small className="catalog-row-detail">
-                          Varsayılan
-                          {canManage &&
-                            ' · Pasifleştirmek için önce Acente Ayarları’ndan başka bir şirket seçin.'}
-                        </small>
-                      )}
-                      {activeCatalog === 'payment-methods' && (
-                        <small className="catalog-row-detail">
-                          {item.supportsInstallments
-                            ? `En fazla ${item.maxInstallments} taksit`
-                            : 'Tek çekim / taksitsiz'}
-                        </small>
-                      )}
-                      {activeCatalog === 'branches' && (
-                        <small className="catalog-row-detail">
-                          {item.dataClassification === 'HEALTH'
-                            ? 'Sağlık sigortası'
-                            : item.dataClassification === 'GENERAL'
-                              ? 'Genel sigorta'
-                              : 'Veri sınıfı kullanılamıyor'}
-                        </small>
-                      )}
-                    </th>
-                    <td data-label="Kod">{item.code}</td>
-                    <td data-label="Durum">
-                      <span className="catalog-state" data-active={item.status === 'ACTIVE'}>
-                        {item.status === 'ACTIVE' ? 'Etkin' : 'Pasif'}
-                      </span>
-                    </td>
-                    {canManage && (
-                      <td className="catalog-table-action">
-                        <div className="catalog-actions">
-                          <Button
-                            variant="outline"
-                            type="button"
-                            disabled={mutationLocked}
-                            data-panel-trigger={`${item.id}:edit`}
-                            onClick={(event) => {
-                              panel.remember(event);
-                              openEditEditor(item);
-                            }}
-                          >
-                            Düzenle
-                          </Button>
-                          {item.status === 'ACTIVE' &&
-                            !(activeCatalog === 'insurers' && item.isDefault) && (
-                              <Button
-                                variant="outline"
-                                type="button"
-                                disabled={mutationLocked}
-                                data-panel-trigger={`${item.id}:deactivate`}
-                                onClick={(event) => {
-                                  panel.remember(event);
-                                  setMutationError(null);
-                                  setDeactivatingItem(item);
-                                }}
-                              >
-                                Pasifleştir
-                              </Button>
-                            )}
-                        </div>
+                {visibleItems.map((item) => {
+                  const standard =
+                    activeCatalog === 'payment-methods' && !showLegacy
+                      ? policyPaymentOptions.find((o) => o.code === item.code)
+                      : undefined;
+                  return (
+                    <tr key={item.id}>
+                      <th scope="row">
+                        {standard?.name ?? item.name}
+                        {activeCatalog === 'products' && (
+                          <small className="catalog-row-detail">
+                            {selectable?.insurers.find((i) => i.id === item.insurerId)?.name ??
+                              'Şirket bilgisi yok'}
+                          </small>
+                        )}
+                        {legacyCount > 0 && !standardPayments.includes(item) && (
+                          <small className="catalog-row-detail">Eski yöntem</small>
+                        )}
+                        {activeCatalog === 'insurers' && item.isDefault && (
+                          <small className="catalog-row-detail">
+                            Varsayılan
+                            {canManage &&
+                              ' · Pasifleştirmek için önce Acente Ayarları’ndan başka bir şirket seçin.'}
+                          </small>
+                        )}
+                        {activeCatalog === 'payment-methods' && (
+                          <small className="catalog-row-detail">
+                            {(standard?.installments ?? item.supportsInstallments)
+                              ? `En fazla ${standard ? 9 : item.maxInstallments} taksit`
+                              : 'Tek çekim / taksitsiz'}
+                          </small>
+                        )}
+                        {activeCatalog === 'branches' && (
+                          <small className="catalog-row-detail">
+                            {item.dataClassification === 'HEALTH'
+                              ? 'Sağlık sigortası'
+                              : item.dataClassification === 'GENERAL'
+                                ? 'Genel sigorta'
+                                : 'Veri sınıfı kullanılamıyor'}
+                          </small>
+                        )}
+                      </th>
+                      <td data-label="Kod">{item.code}</td>
+                      <td data-label="Durum">
+                        <span className="catalog-state" data-active={item.status === 'ACTIVE'}>
+                          {item.status === 'ACTIVE' ? 'Etkin' : 'Pasif'}
+                        </span>
                       </td>
-                    )}
-                  </tr>
-                ))}
+                      {showActions && (
+                        <td className="catalog-table-action">
+                          <div className="catalog-actions">
+                            <Button
+                              variant="outline"
+                              type="button"
+                              disabled={mutationLocked}
+                              data-panel-trigger={`${item.id}:edit`}
+                              onClick={(event) => {
+                                panel.remember(event);
+                                openEditEditor(item);
+                              }}
+                            >
+                              Düzenle
+                            </Button>
+                            {(item.status === 'ACTIVE' || activeCatalog === 'insurers') &&
+                              !(activeCatalog === 'insurers' && item.isDefault) && (
+                                <Button
+                                  variant="outline"
+                                  type="button"
+                                  disabled={mutationLocked}
+                                  data-panel-trigger={`${item.id}:deactivate`}
+                                  onClick={(event) => {
+                                    panel.remember(event);
+                                    setMutationError(null);
+                                    setDeactivatingItem(item);
+                                  }}
+                                >
+                                  {item.status === 'ACTIVE' ? 'Pasifleştir' : 'Yeniden aç'}
+                                </Button>
+                              )}
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           )}
@@ -701,7 +832,14 @@ export const CatalogsPanel: React.FC = () => {
                   aria-invalid={mutationError?.category === 'VALIDATION' && !createName.trim()}
                   aria-describedby={mutationError ? `${formId}-error` : undefined}
                   value={createName}
-                  onChange={(e) => setCreateName(e.target.value)}
+                  onChange={(e) => {
+                    setCreateName(e.target.value);
+                    if (
+                      !manualCode.current &&
+                      (activeCatalog === 'branches' || activeCatalog === 'insurers')
+                    )
+                      setCreateCode(suggestCode(e.target.value));
+                  }}
                 />
               </div>
               <div>
@@ -713,7 +851,10 @@ export const CatalogsPanel: React.FC = () => {
                   aria-invalid={mutationError?.category === 'VALIDATION' && !createCode.trim()}
                   aria-describedby={mutationError ? `${formId}-error` : `${formId}-code-hint`}
                   value={createCode}
-                  onChange={(e) => setCreateCode(e.target.value.toUpperCase())}
+                  onChange={(e) => {
+                    manualCode.current = true;
+                    setCreateCode(e.target.value.toUpperCase());
+                  }}
                 />
                 <p id={`${formId}-code-hint`} className="catalog-hint">
                   Kaydettikten sonra kod değiştirilemez.
@@ -917,7 +1058,7 @@ export const CatalogsPanel: React.FC = () => {
       {deactivatingItem && (
         <CatalogEditor
           id={`${formId}-deactivate-heading`}
-          title="Katalog kaydını pasifleştir"
+          title={reopening ? 'Şirketi yeniden aç' : 'Katalog kaydını pasifleştir'}
           subtitle={deactivatingItem.name}
           locked={mutationLocked}
           onDismiss={() => setDeactivatingItem(null)}
@@ -929,7 +1070,11 @@ export const CatalogsPanel: React.FC = () => {
               handleDeactivate(deactivatingItem);
             }}
           >
-            <p>Bu kayıt yeni işlemlerde seçilemez. Bağlı kayıtların geçmişi korunur.</p>
+            <p>
+              {reopening
+                ? 'Şirket yeniden seçilebilir. Daha önce kapattığınız ürünler kapalı kalır.'
+                : 'Bu kayıt yeni işlemlerde seçilemez. Bağlı kayıtların geçmişi korunur.'}
+            </p>
             {mutationFeedback}
             <div className="catalog-dialog-actions">
               <Button
@@ -940,8 +1085,12 @@ export const CatalogsPanel: React.FC = () => {
               >
                 Vazgeç
               </Button>
-              <Button type="submit" variant="danger" disabled={mutationLocked}>
-                {submitting ? 'Kaydediliyor…' : 'Pasifleştir'}
+              <Button
+                type="submit"
+                variant={reopening ? 'default' : 'danger'}
+                disabled={mutationLocked}
+              >
+                {submitting ? 'Kaydediliyor…' : reopening ? 'Yeniden aç' : 'Pasifleştir'}
               </Button>
             </div>
           </form>

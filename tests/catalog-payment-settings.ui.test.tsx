@@ -8,6 +8,34 @@ afterEach(() => {
   vi.unstubAllGlobals();
   invalidateCsrfToken();
 });
+it('keeps the four standard methods first and reveals legacy methods without changing them', async () => {
+  const rows = [
+    'CRM_VIRTUAL_POS',
+    'CRM_MAIL_ORDER',
+    'CRM_CASH_TRANSFER',
+    'CRM_OPEN_TERM',
+    'OLD',
+  ].map((code, i) => ({ id: code, code, name: 'Eski ' + i, status: 'ACTIVE', version: 1 }));
+  const fetcher = vi.fn(async (url: string) =>
+    Response.json({ success: true, data: url.includes('payment-methods') ? rows : [] }),
+  );
+  vi.stubGlobal('fetch', fetcher);
+  render(<CatalogsPanel />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Ödeme Yöntemleri' }));
+  await screen.findByText('Açık vade');
+  expect(screen.getAllByRole('row')).toHaveLength(5);
+  expect(screen.getAllByText('En fazla 9 taksit')).toHaveLength(2);
+  expect(screen.queryByRole('button', { name: 'Pasifleştir' })).toBeNull();
+  expect(screen.queryByText('Eski 4')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Eski yöntemleri de göster (1)' }));
+  expect(screen.getByText('Eski 4')).toBeTruthy();
+  expect(screen.getByText('Eski 0')).toBeTruthy();
+  expect(screen.getAllByRole('button', { name: 'Düzenle' })).toHaveLength(5);
+  expect(screen.getAllByRole('row')).toHaveLength(6);
+  fireEvent.click(screen.getByRole('button', { name: 'Yalnız poliçe yöntemlerini göster' }));
+  expect(screen.queryByText('Eski 4')).toBeNull();
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
 function fixture(failFirst = false) {
   invalidateCsrfToken();
   const writes: { body: string; key: string; method: string }[] = [];

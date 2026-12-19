@@ -14,7 +14,7 @@ import type {
   RenewalBrowseDetail,
   RenewalBrowsePage,
 } from '../../shared/renewal-browsing';
-import { vehicleFieldsSchema, normalizePlate } from '../../shared/vehicles';
+import { vehicleFieldsSchema } from '../../shared/vehicles';
 import { vehicleIssueSql } from '../policies/vehicle-review';
 import { vehicleLabelSql } from './vehicle-label';
 import { nextCycleCovered, originalRenewalId } from '../sales/next-cycle-coverage';
@@ -278,44 +278,17 @@ export async function browseRenewals(
     values.push(query.to);
   }
   if (query.q) {
-    // Y3: Aday poliçeler indeksten gelir (müşteri adı/e-posta/telefon belirteçleri veya poliçe no öneki);
-    // yenileme (agency_id, expiring_policy_id) tekil indeksiyle bulunur.
-    let tokens: string[] | null = null;
-    try {
-      tokens = customerSearchTokens(query.q);
-    } catch (error) {
-      if (!(error instanceof CustomerSearchTermError)) throw error;
-    }
-    let policyPrefix: string | null;
-    try {
-      policyPrefix = normalizePolicyNumber(query.q);
-    } catch {
-      policyPrefix = null;
-    }
-    if (policyPrefix !== null && policyPrefix.length < 2) policyPrefix = null;
-    if (!tokens && !policyPrefix) throw new RenewalCommandError('SEARCH_TOO_SHORT', 400);
-    const candidates: string[] = [];
-    if (tokens) {
-      const match = customerIdsMatchingSql(scope.active.agencyId, tokens);
-      // CROSS JOIN sırası sabitler: aday müşterilerden (agency_id, customer_id) poliçe indeksine gidilir.
+    const agencyId = scope.active.agencyId;
+    const { selects: candidates, params } = identifiers(agencyId, query.q);
+    values.push(...params);
+    const match = searchCustomers(agencyId, query.q);
+    if (match) {
       candidates.push(
         `SELECT sp.id FROM (${match.sql}) sm CROSS JOIN policies sp ON sp.agency_id=? AND sp.customer_id=sm.customer_id`,
       );
-      values.push(...match.params, scope.active.agencyId);
+      values.push(...match.params, agencyId);
     }
-    if (policyPrefix) {
-      candidates.push(
-        'SELECT sp.id FROM policies sp WHERE sp.agency_id=? AND sp.normalized_policy_number>=? AND sp.normalized_policy_number<?',
-      );
-      values.push(scope.active.agencyId, policyPrefix, prefixUpperBound(policyPrefix));
-    }
-    const plate = normalizePlate(query.q);
-    if (plate && /^[0-9]{2}[A-Z]{1,3}[0-9]{1,5}$/.test(plate)) {
-      // A vehicle can change plates. Match the plate displayed on this period, not its current registration.
-      candidates.push(`SELECT v.policy_id FROM policy_vehicle_snapshots v WHERE v.agency_id=? AND
-        upper(replace(replace(replace(replace(replace(replace(json_extract(v.details_json,'$.plate'),' ',''),'-',''),'.',''),'/',''),'ı','I'),'İ','I')) LIKE ?`);
-      values.push(scope.active.agencyId, plate + '%');
-    }
+    if (!candidates.length) throw new RenewalCommandError('SEARCH_TOO_SHORT', 400);
     where.push(`${today ? 'p.id' : 'r.expiring_policy_id'} IN (${candidates.join(' UNION ')})`);
   }
   const { cursor: ignored, ...filters } = query;
@@ -494,10 +467,4 @@ export async function readRenewal(
       : null,
   };
 }
-import {
-  customerIdsMatchingSql,
-  customerSearchTokens,
-  CustomerSearchTermError,
-  prefixUpperBound,
-} from '../customers/search-terms';
-import { normalizePolicyNumber } from '../policies/validation';
+import { identifiers, searchCustomers } from '../customers/portfolio-search';

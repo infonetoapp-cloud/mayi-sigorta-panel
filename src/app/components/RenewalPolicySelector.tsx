@@ -50,7 +50,8 @@ export function RenewalPolicySelector({
         if (customerId) query.set('customerId', customerId);
         if (appliedSearch) {
           query.set('search', appliedSearch);
-          query.set('searchMode', 'prefix');
+          query.set('includeLabels', 'true');
+          query.set('searchMode', 'any');
         }
         if (cursor) query.set('cursor', cursor);
         const response = await fetch(`/api/policies?${query}`, { cache: 'no-store' });
@@ -139,7 +140,7 @@ export function RenewalPolicySelector({
     <fieldset disabled={disabled}>
       <legend>Yeni dönem poliçesi</legend>
       <label>
-        Poliçe numarasıyla ara: {customerName}
+        Plaka veya poliçe numarasıyla ara: {customerName}
         <input
           value={search}
           maxLength={100}
@@ -169,7 +170,10 @@ export function RenewalPolicySelector({
           )}
           {items.map((item) => (
             <option key={item.id} value={item.id}>
-              {item.policyNumber} — {item.endDate}
+              {[item.labels?.plate, item.labels?.branchName, item.policyNumber]
+                .filter(Boolean)
+                .join(' · ')}{' '}
+              — {item.endDate}
             </option>
           ))}
         </select>

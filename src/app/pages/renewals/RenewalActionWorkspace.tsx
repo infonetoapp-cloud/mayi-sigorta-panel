@@ -109,6 +109,7 @@ export function RenewalActionWorkspace({
   quickLoss,
   recoverFollowup,
   lossCycleFrom,
+  returnToList,
   onDismissRenewal,
   onRisk,
   canOperate,
@@ -121,6 +122,7 @@ export function RenewalActionWorkspace({
   quickLoss?: boolean;
   recoverFollowup?: () => void;
   lossCycleFrom?: string;
+  returnToList?: () => void;
   onDismissRenewal: () => void;
   onRisk: (risk: TaskOperationRisk) => void;
   canOperate: () => boolean;
@@ -265,6 +267,7 @@ export function RenewalActionWorkspace({
               issueRequest={issueRequest}
               lossCycleFrom={lossCycleFrom}
               completedFollowup={!task}
+              returnToList={returnToList}
               onDismissRenewal={onDismissRenewal}
               task={outcomeTask}
               read={async (signal) => {

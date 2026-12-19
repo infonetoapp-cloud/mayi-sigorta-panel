@@ -1,3 +1,4 @@
+import { TrialHint } from '../../components/TrialHint';
 import { VehicleBranchSetup } from './VehicleBranchSetup';
 import { PolicyCancelLink } from './PolicyCancelLink';
 import { usePolicyAccess } from './use-policy-access';
@@ -24,7 +25,7 @@ import {
 } from './policy-display';
 
 const defaultFilters = {
-  searchMode: 'prefix',
+  searchMode: 'any',
   endFrom: '',
   endTo: '',
   sort: 'end_date_asc',
@@ -44,7 +45,7 @@ function filters(params: URLSearchParams) {
     status: params.get('status') ?? 'ACTIVE',
     advanced: {
       // Existing links with a search and no mode use the API's exact match.
-      searchMode: params.get('searchMode') ?? (params.has('search') ? 'exact' : 'prefix'),
+      searchMode: params.get('searchMode') ?? (params.has('search') ? 'exact' : 'any'),
       endFrom: params.get('endFrom') ?? '',
       endTo: params.get('endTo') ?? '',
       sort: params.get('sort') ?? defaultFilters.sort,
@@ -179,7 +180,7 @@ export default function PolicyListPage() {
           <button type="submit" hidden>
             Aramayı uygula
           </button>
-          <label htmlFor="policy-search">Poliçe numarası</label>
+          <label htmlFor="policy-search">Poliçe ara</label>
           <div className="customer-search-input">
             <Search size={18} aria-hidden="true" />
             <Input
@@ -190,7 +191,9 @@ export default function PolicyListPage() {
               autoCapitalize="off"
               spellCheck={false}
               enterKeyHint="search"
-              placeholder="Poliçe numarasıyla ara"
+              placeholder={
+                searchMode === 'any' ? 'Ad, telefon, plaka veya poliçe no' : 'Poliçe numarası'
+              }
               maxLength={100}
               value={search}
               aria-invalid={invalidSearch}
@@ -240,6 +243,7 @@ export default function PolicyListPage() {
                   value={draft.searchMode}
                   onChange={(event) => setDraft({ ...draft, searchMode: event.target.value })}
                 >
+                  <option value="any">Tüm alanlar</option>
                   <option value="prefix">Numara başlangıcı</option>
                   <option value="exact">Tam numara</option>
                 </select>
@@ -380,6 +384,10 @@ export default function PolicyListPage() {
                     {policy.labels?.plate && <small>{policy.labels.plate}</small>}
                   </th>
                   <td role="cell" className="policy-row-customer">
+                    <TrialHint
+                      name={policy.labels?.customerDisplayName}
+                      number={policy.policyNumber}
+                    />
                     {policy.labels?.customerDisplayName ? (
                       <Link to={`/customers/${encodeURIComponent(policy.customerId)}`}>
                         {policy.labels.customerDisplayName}

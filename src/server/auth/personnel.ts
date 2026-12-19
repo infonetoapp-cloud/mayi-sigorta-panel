@@ -26,6 +26,8 @@ import { computePayloadHash } from '../mutations/canonical';
 import { canonicalizeTargetIds, computeEvidenceHash } from '../mutations/grants';
 import {
   createFullPersonnelGrants,
+  dailyCollectionCodes,
+  withDailyCollections,
   FULL_PERSONNEL_TEMPLATE,
   getPermissionDefinition,
   isOwnerOnlyPermission,
@@ -87,6 +89,7 @@ export const personnelCommandSchema = z.discriminatedUnion('kind', [
 ]);
 type Command = z.infer<typeof personnelCommandSchema>;
 function sharedCustomerGrants(grants: z.infer<typeof grantsSchema>) {
+  grants = withDailyCollections(grants);
   if (grants.some(({ permission_code }) => permission_code === 'customer.read'))
     return grants.map((grant) =>
       grant.permission_code === 'customer.read' ? { ...grant, scope: 'AGENCY' as const } : grant,
@@ -463,7 +466,11 @@ async function buildPersonnelEvidence(
       ? command.newOwnerGrants
       : 'grants' in command
         ? command.grants
-        : old;
+        : command.kind === 'reactivate' &&
+            before?.type === 'MEMBER' &&
+            old.some((g) => g.permission_code === 'customer.read')
+          ? withDailyCollections(old)
+          : old;
   let secondary: PersonnelAuditMetadata['secondary'] = null;
   if (command.kind === 'transfer') {
     const actor = await memberEvidence(db, row.membership_id, row.agency_id);
@@ -523,7 +530,12 @@ async function buildPersonnelEvidence(
       : command.kind === 'create'
         ? ['membership', 'permissions', 'credential']
         : command.kind === 'reset' || command.kind === 'reactivate'
-          ? ['membership', 'credential', 'sessions']
+          ? [
+              'membership',
+              'credential',
+              'sessions',
+              ...(next.length !== old.length ? ['permissions'] : []),
+            ]
           : [
               'membership',
               'permissions',
@@ -1058,6 +1070,26 @@ export function registerPersonnelRoutes(
             if ('grants' in command) {
               validateGrants(command.grants, type);
               ops.push(...replacePermissions(db, membershipId, command.grants));
+            } else if (command.kind === 'reactivate' && type === 'MEMBER') {
+              // A suspended employee was deliberately skipped by the one-time rollout.
+              const granted = await memberGrants(db, membershipId);
+              const has = (code: string) => granted.some((g) => g.permission_code === code);
+              if (has('policy.read') && has('customer.read'))
+                for (const code of dailyCollectionCodes) {
+                  if (has(code)) continue;
+                  ops.push(
+                    db
+                      .prepare(
+                        "UPDATE membership_permissions SET finance_approved=1 WHERE membership_id=? AND permission_code=? AND scope='UNSCOPED'",
+                      )
+                      .bind(membershipId, code),
+                    db
+                      .prepare(
+                        "INSERT INTO membership_permissions(id,membership_id,permission_code,scope,finance_approved) SELECT ?,?,?,'UNSCOPED',1 WHERE NOT EXISTS(SELECT 1 FROM membership_permissions WHERE membership_id=? AND permission_code=?)",
+                      )
+                      .bind(crypto.randomUUID(), membershipId, code, membershipId, code),
+                  );
+                }
             }
           }
         }

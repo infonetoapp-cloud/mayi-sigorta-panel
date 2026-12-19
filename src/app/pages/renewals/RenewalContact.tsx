@@ -51,7 +51,9 @@ export function RenewalContact({ customer }: { customer: RenewalBrowseItem['cust
           ) : (
             <dl>
               <CustomerCallFact
+                customerId={data.id}
                 phone={data.phone}
+                onPhoneAdded={() => reload()}
                 primaryContact={
                   primary && {
                     displayName: primary.firstName + ' ' + primary.lastName,

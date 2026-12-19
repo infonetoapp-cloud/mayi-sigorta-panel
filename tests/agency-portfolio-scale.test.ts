@@ -71,6 +71,11 @@ it.skipIf(process.env.MAYI_LOCAL_SCALE !== '1')(
             '/api/policies?searchMode=prefix&sort=end_date_asc&pageSize=20&includeLabels=true&search=SYN-',
             'bp-',
           ],
+          [
+            'policy-name-search',
+            '/api/policies?searchMode=any&sort=end_date_asc&pageSize=20&includeLabels=true&search=ayit',
+            'bp-',
+          ],
           ['customer-search', '/api/customers?limit=20&include=coverage&search=Kayit', 'bulk-'],
           ['policies', '/api/policies?pageSize=20&sort=end_date_asc&includeLabels=true', 'bp-'],
           ['customers', '/api/customers?limit=20&include=coverage', 'bulk-'],

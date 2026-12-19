@@ -1,3 +1,4 @@
+import { useOperationExit } from '../today-work/useOperationExit';
 import { NextRenewalChoice, noContactNote } from '../renewals/NextRenewalChoice';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
@@ -40,6 +41,7 @@ const outcomeSchema = z.strictObject({
 });
 export function SalesLossSection({
   directLoss,
+  returnToList,
   caseId,
   recordName,
   tracking = false,
@@ -53,6 +55,7 @@ export function SalesLossSection({
   tracking?: boolean;
   result: string;
   directLoss?: boolean;
+  returnToList?: () => void;
   canOperate: () => boolean;
   onRisk: (risk: Risk) => void;
   onChanged: (nextDate?: string | null) => void;
@@ -61,6 +64,7 @@ export function SalesLossSection({
     base = `/api/sales-cases/${encodeURIComponent(caseId)}`;
   const summary = useCustomerResource<unknown>(result === 'LOST' ? `${base}/loss-result` : null);
   const outcome = outcomeSchema.safeParse(summary.data);
+  const [modified, setModified] = useState(false);
   const [editing, setEditing] = useState(false),
     [context, setContext] = useState<LossContext | null>(null),
     [reason, setReason] = useState(''),
@@ -90,8 +94,14 @@ export function SalesLossSection({
     context.lossReasons.some((r) => r.id === reason && r.code === 'OTHER');
   const latest = validBirthDate(deadline) ? shiftDeadlineDay(deadline, -1) : '';
   const dateError = 'Takip için vade gününden önce bir tarih seçin.';
+  const exit = useOperationExit(directLoss ? 'loss' : undefined, modified, locked, closeEditor);
   function closeEditor() {
     if (locked) return;
+    if (directLoss && returnToList) {
+      returnToList();
+      return;
+    }
+    setModified(false);
     setEditing(false);
     setError('');
     requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
@@ -103,8 +113,8 @@ export function SalesLossSection({
     };
   }, []);
   useEffect(() => {
-    onRisk({ dirty: editing, unresolved: locked });
-  }, [editing, locked, onRisk]);
+    onRisk({ dirty: editing && (!directLoss || modified), unresolved: locked });
+  }, [editing, locked, onRisk, directLoss, modified]);
   useEffect(() => {
     if (error) errorRef.current?.focus();
   }, [error]);
@@ -302,6 +312,7 @@ export function SalesLossSection({
       setError('Takip için zaman kalmadı. Sonraki dönem tarihini kontrol edin.');
       return;
     }
+    setModified(true);
     setDue(suggested);
     setConfirmed(false);
     setError('');
@@ -365,13 +376,26 @@ export function SalesLossSection({
             {editing && context && !denied && (
               <RecordEditorLayout
                 id={`${id}-heading`}
-                title={tracking ? 'Bu yıl bizden almadı' : 'Teklif çalışmasını kapat'}
+                title={
+                  directLoss
+                    ? 'Yenilenmedi olarak kapat'
+                    : tracking
+                      ? 'Bu yıl bizden almadı'
+                      : 'Teklif çalışmasını kapat'
+                }
                 titleRef={heading}
-                back={tracking ? 'Takibe dön' : 'Teklif çalışmasına dön'}
-                onBack={closeEditor}
+                back={
+                  directLoss && returnToList
+                    ? 'Yenilemelere dön'
+                    : tracking
+                      ? 'Takibe dön'
+                      : 'Teklif çalışmasına dön'
+                }
+                onBack={exit.requestExit}
                 locked={locked}
                 context={<p>{recordName ?? 'Teklif çalışması'}</p>}
               >
+                {exit.prompt}
                 <form
                   id={`${id}-form`}
                   aria-labelledby={`${id}-heading`}
@@ -379,6 +403,7 @@ export function SalesLossSection({
                   method="post"
                   action={`${base}/close-lost`}
                   onSubmit={submit}
+                  onChangeCapture={() => setModified(true)}
                   onChange={() => {
                     setConfirmed(false);
                     setError('');
@@ -598,7 +623,12 @@ export function SalesLossSection({
                           : 'Yenilenmedi olarak kaydet'
                         : 'Sonucu ve takibi kaydet'}
                     </Button>
-                    <Button type="button" variant="outline" disabled={locked} onClick={closeEditor}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={locked}
+                      onClick={exit.requestExit}
+                    >
                       Vazgeç
                     </Button>
                   </div>

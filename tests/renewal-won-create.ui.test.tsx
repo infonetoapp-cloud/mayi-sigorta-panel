@@ -92,6 +92,7 @@ function fixture(
   startWith?: { revisionId: string; n: number },
   autoStart = false,
 ) {
+  const risk = vi.fn();
   const applied = vi.fn(),
     read = vi.fn(async () => ({ current: { ...task }, apply: vi.fn() }));
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
@@ -115,15 +116,16 @@ function fixture(
       task={task}
       startWith={startWith}
       autoStart={autoStart}
+      returnToList={autoStart ? vi.fn() : undefined}
       read={read}
       canOperate={() => true}
       blocked={() => false}
-      onRisk={() => {}}
+      onRisk={risk}
       onApplied={applied}
     />
   );
   const view = render(strict ? <StrictMode>{ui}</StrictMode> : ui);
-  return { fetcher, applied, read, view };
+  return { fetcher, applied, read, view, risk };
 }
 it('direct renewal skips offers, keeps the same number for the same insurer and resets on change', async () => {
   const f = fixture(
@@ -144,6 +146,7 @@ it('direct renewal skips offers, keeps the same number for the same insurer and 
   );
   const number = (await screen.findByLabelText('Poliçe numarası *')) as HTMLInputElement;
   expect(number.value).toBe('OLD');
+  await waitFor(() => expect(f.risk).toHaveBeenLastCalledWith({ dirty: false, unresolved: false }));
   expect(screen.queryByLabelText('Kayıtlı teklif *')).toBeNull();
   expect(
     f.fetcher.mock.calls.some(([u]) => u.includes('/quotes') || u.includes('won-price-options')),
@@ -151,12 +154,16 @@ it('direct renewal skips offers, keeps the same number for the same insurer and 
   const insurer = screen.getByLabelText('Sigorta şirketi *');
   fireEvent.change(insurer, { target: { value: 'other' } });
   expect(number.value).toBe('');
+  await waitFor(() => expect(f.risk).toHaveBeenLastCalledWith({ dirty: true, unresolved: false }));
   fireEvent.change(insurer, { target: { value: 'i' } });
   expect(number.value).toBe('OLD');
   fireEvent.change(number, { target: { value: 'EDITED' } });
   fireEvent.change(screen.getByLabelText(/^Brüt prim/), { target: { value: '1200' } });
   fireEvent.click(screen.getByRole('button', { name: 'Devam et' }));
   await screen.findByText('EDITED');
+  fireEvent.click(screen.getByRole('button', { name: 'Yenilemelere dön' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Forma dön' }));
+  expect(screen.getByText('EDITED')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Geri' }));
   expect((screen.getByLabelText('Poliçe numarası *') as HTMLInputElement).value).toBe('EDITED');
 });

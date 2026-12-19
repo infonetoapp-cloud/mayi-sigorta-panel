@@ -47,7 +47,7 @@ import {
 } from './customer-read-schemas';
 import { PolicyPeriodBadge, policyDate, storedPolicyDate } from '../policies/policy-display';
 import { ReturnToWork, useWorkReturnBookmark } from '../today-work/work-navigation';
-import { workActionHref, workActionLabel } from '../today-work/work-presentation';
+import { workActionHref } from '../today-work/work-presentation';
 import { TrackingPanel } from '../sales/TrackingPanel';
 import { workTimezone } from '../today-work/task-queue-read-schema';
 import { renewalStateLabels } from '../../../shared/renewal-browsing';
@@ -55,7 +55,7 @@ import { CustomerCoverage, useCustomerCoverage } from './CustomerCoverage';
 import { CustomerInsurerNumbers } from './CustomerInsurerNumbers';
 import { CustomerVehicles } from './CustomerVehicles';
 import { SalesCasesSection } from '../sales/SalesCases';
-import { RecordStatus } from '../../components/ui/record-status';
+
 import { CustomerHistory } from './CustomerHistory';
 import { CustomerActivity } from './CustomerPresence';
 import { CustomerCallFact } from './CustomerCallFact';
@@ -555,7 +555,7 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
   const next = useCustomerResource(
     customer.archivedAt || section === 'management'
       ? null
-      : `/api/tasks/next?customerId=${encodeURIComponent(customer.id)}`,
+      : `/api/tasks/next?customerId=${encodeURIComponent(customer.id)}&kind=GENERAL`,
     nextTaskSchema,
   );
   const task = next.data?.task;
@@ -672,7 +672,7 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
                 />
               )}
               {showPolicy && (
-                <Button asChild variant={task ? 'outline' : 'default'}>
+                <Button asChild variant="default">
                   <Link
                     to={'/policies/new?customerId=' + encodeURIComponent(customer.id)}
                     state={customerHistoryLinkState(
@@ -735,55 +735,35 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
                 )}
               </dd>
             </div>
-            <div>
-              <dt>
-                <Clock3 size={16} aria-hidden="true" /> Sıradaki iş
-              </dt>
-              <dd className="customer-task-summary">
-                {task && next.data ? (
-                  <div>
-                    {task.title}
-                    <time className="customer-profile-task-time" dateTime={task.dueAt}>
+            {task && next.data && task.kind === 'GENERAL' && (
+              <div>
+                <dt>
+                  <Clock3 size={16} aria-hidden="true" /> Hatırlatma
+                </dt>
+                <dd className="customer-task-summary">
+                  <Link className="customer-profile-task-action" to={workActionHref(task)}>
+                    {task.title} ·{' '}
+                    <time dateTime={task.dueAt}>
                       {new Intl.DateTimeFormat('tr-TR', {
                         timeZone: next.data.timezone,
                         dateStyle: 'medium',
                         timeStyle: 'short',
                       }).format(new Date(task.dueAt))}
                     </time>
-                    {Date.parse(task.dueAt) < Date.now() && (
-                      <RecordStatus tone="danger">Takip gecikti</RecordStatus>
-                    )}
-                  </div>
-                ) : next.loading ? (
-                  'Takip alınıyor…'
-                ) : next.error ? (
-                  next.error.status === 403 ? (
-                    'Takip görüntüleme yetkisi gerekli'
-                  ) : (
-                    'Takip alınamadı'
-                  )
-                ) : (
-                  'Açık takip yok'
-                )}
-                {task && (
-                  <Button asChild className="customer-profile-task-action">
-                    <Link to={workActionHref(task)}>
-                      {workActionLabel(task)} <ArrowRight aria-hidden="true" />
-                    </Link>
-                  </Button>
-                )}
-                {next.error && next.error.status >= 500 && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="customer-profile-task-action"
-                    onClick={next.reload}
-                  >
+                  </Link>
+                </dd>
+              </div>
+            )}
+            {next.error && next.error.status >= 500 && (
+              <div>
+                <dt>Hatırlatma alınamadı</dt>
+                <dd>
+                  <Button variant="outline" onClick={next.reload}>
                     Takibi yeniden dene
                   </Button>
-                )}
-              </dd>
-            </div>
+                </dd>
+              </div>
+            )}
           </dl>
         )}
         {section !== 'management' && (
@@ -792,7 +772,7 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
           </div>
         )}
         <nav className="customer-profile-nav" aria-label="Müşteri bölümleri">
-          {primarySections.map(sectionLink)}
+          {primarySections.filter(([key]) => key !== 'sales').map(sectionLink)}
           <Link
             to={profileUrl + '/advanced'}
             state={route.state}
@@ -840,6 +820,13 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
                 </BackLink>
               </CardHeader>
               <CardContent className="customer-management-list">
+                <Link
+                  className="customer-management-item"
+                  to={profileUrl + '?section=sales'}
+                  state={route.state}
+                >
+                  Teklif geçmişi <ArrowRight aria-hidden="true" />
+                </Link>
                 {canReadClaims && (
                   <Link
                     className="customer-management-item"

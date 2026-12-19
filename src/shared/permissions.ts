@@ -923,10 +923,25 @@ export function isRetiredPermission(code: string): boolean {
   return code === 'customer.archive' || code === 'policy.archive' || code === 'document.archive';
 }
 
+export const dailyCollectionCodes = ['finance.read', 'finance.manage'] as const;
+
+// Keep the existing record scopes. Never add a policy or correction permission here.
+export function withDailyCollections<T extends { permission_code: string; scope: string }>(
+  grants: T[],
+): (T | { permission_code: (typeof dailyCollectionCodes)[number]; scope: 'UNSCOPED' })[] {
+  if (!grants.some((g) => g.permission_code === 'policy.read')) return grants;
+  return [
+    ...grants,
+    ...dailyCollectionCodes
+      .filter((code) => !grants.some((g) => g.permission_code === code))
+      .map((permission_code) => ({ permission_code, scope: 'UNSCOPED' as const })),
+  ];
+}
+
 export function createFullPersonnelGrants(): OnboardingTemplateGrant[] {
   return PERMISSION_CATALOG.filter(
     ({ code }) =>
-      !isOwnerOnlyPermission(code) && !isRetiredPermission(code) && !code.startsWith('finance.'),
+      !isOwnerOnlyPermission(code) && !isRetiredPermission(code) && code !== 'finance.correct',
   ).map(({ code, scopeKind }) => ({
     permission_code: code as PermissionCode,
     scope:

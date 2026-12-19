@@ -271,7 +271,17 @@ function PolicyPage({ id }: { id: string }) {
                 {otherSection && sectionLink(generalSection)}
                 <details className="policy-detail-more" open={otherSection}>
                   <summary>Diğer işlemler</summary>
-                  <div className="policy-detail-other-nav">{otherSections.map(sectionLink)}</div>
+                  <div className="policy-detail-other-nav">
+                    {otherSections
+                      .filter(([key]) => key === 'management' || key === 'external-references')
+                      .map(sectionLink)}
+                    <details className="policy-history-tools">
+                      <summary>Eski kayıtlar</summary>
+                      {otherSections
+                        .filter(([key]) => key === 'parties' || key === 'amendments')
+                        .map(sectionLink)}
+                    </details>
+                  </div>
                 </details>
               </nav>
               {section === 'general' ? (

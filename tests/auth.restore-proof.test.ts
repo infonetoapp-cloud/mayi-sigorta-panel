@@ -445,10 +445,10 @@ function artifactChange(change: (a: AuthBackupArtifact) => void, rehashRows = fa
   return b;
 }
 
-it('restores current 0051 profile, vehicles, notes and pending generation, resumes exactly once and remains sealed', async () => {
-  expect(source.backup.manifest.schemaVersion).toBe('0051');
-  expect(source.backup.manifest.highestMigration).toBe('0051_finance_tracking.sql');
-  expect(source.backup.manifest.history).toHaveLength(53);
+it('restores current 0054 profile, vehicles, notes and pending generation, resumes exactly once and remains sealed', async () => {
+  expect(source.backup.manifest.schemaVersion).toBe('0054');
+  expect(source.backup.manifest.highestMigration).toBe('0054_customer_name_search.sql');
+  expect(source.backup.manifest.history).toHaveLength(56);
   const restored = await restoreSyntheticAuthBackup(source.backup);
   try {
     for (const table of [
@@ -996,7 +996,7 @@ it('restores populated synthetic F-27 auth into a fresh native D1 and stays seal
   try {
     expect(restored.report.code).toBe('VERIFIED_SEALED');
     expect(restored.report.schemaHash).toBe(
-      '3926fb93464fefd0a54c98ae07d241d97b136ae6982455a27711b80177b42b31',
+      'bd56017585de31ef796b2122c0096a40274551b3c9c6bbb289d2750b329190bf',
     );
     expect(restored.report.fingerprints).toEqual(source.backup.manifest.fingerprints);
     expect(await restored.db.prepare('PRAGMA foreign_key_check').all()).toMatchObject({
@@ -1142,6 +1142,9 @@ it('manifest is canonical/deterministic and contains hashes only, not credential
     '0049_insurer_branch_catalog.sql',
     '0050_external_tracking.sql',
     '0051_finance_tracking.sql',
+    '0052_branch_coverage.sql',
+    '0053_staff_collections.sql',
+    '0054_customer_name_search.sql',
   ]);
   expect(JSON.stringify(m)).not.toContain('synthetic-verifier');
   expect(JSON.stringify(m)).not.toContain('a'.repeat(64));
