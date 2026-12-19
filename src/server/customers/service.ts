@@ -13,6 +13,7 @@
 
 import { z } from 'zod';
 import {
+  nationalIdSchema,
   taxNumberSchema,
   registrationInsurerNumberSchema,
 } from '../../shared/customer-registration';
@@ -117,6 +118,7 @@ const profileFields = {
 export const CreateCustomerSchema = z
   .object({
     ...profileFields,
+    nationalId: nationalIdSchema.optional(),
     taxNumber: taxNumberSchema.optional(),
     insurerNumber: registrationInsurerNumberSchema.optional(),
     type: z.enum(['INDIVIDUAL', 'COMPANY']),
@@ -494,8 +496,11 @@ export async function createCustomer(
     throw new ValidationError('Vergi no yalnız kurumsal müşteride kullanılır.', {
       taxNumber: 'Bireysel müşteri için vergi no gönderilemez.',
     });
+  if (data.type !== 'INDIVIDUAL' && data.nationalId !== undefined)
+    throw new ValidationError('T.C. kimlik no yalnız bireysel müşteride kullanılır.');
   let identity;
-  if (data.taxNumber !== undefined) {
+  const number = data.nationalId ?? data.taxNumber;
+  if (number !== undefined) {
     const identityAuth = await evaluateAuthorization(db, {
       context,
       action: 'customer.identity.update',
@@ -503,17 +508,20 @@ export async function createCustomer(
     });
     if (identityAuth.decision !== 'ALLOW')
       throw new CustomerForbiddenError(
-        'Kurumsal müşteri kaydı için kimlik bilgisi yazma yetkisi gereklidir.',
+        'Bu numarayı kaydetmek için kimlik bilgisi yazma yetkisi gereklidir.',
       );
     if (!options.identityCryptoConfig)
       throw new IdentityCryptoConfigError('Kimlik şifreleme altyapısı kullanılamıyor.');
-    identity = await encryptIdentity(data.taxNumber, options.identityCryptoConfig());
+    identity = await encryptIdentity(number, options.identityCryptoConfig());
   }
-  // Never fingerprint the low-entropy tax number with an unkeyed hash.
+  // Never fingerprint a personal or tax number with an unkeyed hash.
   const safePayload = { ...(rawPayload as Record<string, unknown>) };
   delete safePayload.taxNumber;
+  delete safePayload.nationalId;
   const payload = identity
-    ? { ...safePayload, taxNumberSearchHash: identity.searchHash }
+    ? data.type === 'INDIVIDUAL'
+      ? { ...safePayload, nationalIdSearchHash: identity.searchHash }
+      : { ...safePayload, taxNumberSearchHash: identity.searchHash }
     : rawPayload;
   const now = new Date().toISOString();
   const replay = await replayCompletedCustomerDomainCommand<CustomerDto>({

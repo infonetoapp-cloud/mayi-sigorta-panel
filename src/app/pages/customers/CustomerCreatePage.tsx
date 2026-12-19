@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { useCustomerListContext } from './customer-list-context';
-import { useCan } from '../../access';
+import { useCan, useCustomerIdentityEntry } from '../../access';
 import { usePolicyAccess } from '../policies/use-policy-access';
 import { z } from 'zod';
-import { taxNumberSchema, manualCustomerNumberSchema } from '../../../shared/customer-registration';
+import { taxNumberSchema, nationalIdSchema } from '../../../shared/customer-registration';
 import { istanbulToday, validBirthDate } from '../../../shared/customer-profile';
 import { CustomerReferenceField } from './CustomerReferenceField';
 import { CustomerOccupationField } from './CustomerOccupationField';
@@ -22,8 +22,7 @@ import { registerQuotePopGuard } from '../today-work/quote-navigation';
 
 const initial = {
   taxNumber: '',
-  insurerId: '',
-  customerNumber: '',
+  nationalId: '',
   birthDate: '',
   occupation: '',
   referenceName: '',
@@ -37,7 +36,6 @@ const initial = {
 };
 type Fields = typeof initial;
 interface Attempt {
-  insurerId: string;
   next?: 'profile' | 'policy' | 'tracking';
   body: string;
   key: string;
@@ -63,6 +61,8 @@ function CustomerCreateForm() {
       typeof phoneKey === 'string' ? list?.entries.get(phoneKey)?.filter.search : undefined;
     return value && value.length <= 50 && !phoneProblem(value) ? value : '';
   });
+  const canEnterIdentity = useCustomerIdentityEntry();
+  const [editingNumber, setEditingNumber] = useState(false);
   const canReadQuote = useCan('quote.read');
   const canManageQuote = useCan('quote.manage');
   const canReadTask = useCan('task.read'),
@@ -82,39 +82,6 @@ function CustomerCreateForm() {
   const [checking, setChecking] = useState(false);
   const optional = useRef<HTMLDetailsElement>(null);
   const [errors, setErrors] = useState<Partial<Fields>>({});
-  const [insurers, setInsurers] = useState<{ id: string; name: string }[]>([]);
-  const defaultInsurer = useRef('');
-  const [insurerError, setInsurerError] = useState('');
-  const [insurerLoad, setInsurerLoad] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    setInsurerError('');
-    void fetch('/api/catalogs/insurers', { signal: controller.signal, cache: 'no-store' })
-      .then(async (response) => {
-        const result = (await response.json()) as ApiResponse<
-          { id: string; name: string; isDefault?: boolean }[]
-        >;
-        if (controller.signal.aborted) return;
-        if (!response.ok || !result.success || !Array.isArray(result.data))
-          throw new Error('Insurers unavailable');
-        setInsurers(result.data);
-        // The agency's default insurer is the usual choice; prefill it but leave it changeable.
-        const preferred = result.data.find((insurer) => insurer.isDefault)?.id;
-        if (preferred) {
-          defaultInsurer.current = preferred;
-          setDraft((old) => (old.insurerId ? old : { ...old, insurerId: preferred }));
-        }
-        if (!result.data.length)
-          setInsurerError('Aktif şirket yok. Müşteriyi şirket numarası olmadan kaydedebilirsiniz.');
-      })
-      .catch(() => {
-        if (!controller.signal.aborted)
-          setInsurerError(
-            'Şirketler yüklenemedi. Müşteriyi şirket numarası olmadan kaydedebilirsiniz.',
-          );
-      });
-    return () => controller.abort();
-  }, [insurerLoad]);
 
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -129,10 +96,7 @@ function CustomerCreateForm() {
     dirty:
       type !== 'INDIVIDUAL' ||
       Object.entries(draft).some(
-        ([key, value]) =>
-          value !== '' &&
-          !(key === 'insurerId' && value === defaultInsurer.current) &&
-          !(key === 'phone' && value === startingPhone),
+        ([key, value]) => value !== '' && !(key === 'phone' && value === startingPhone),
       ),
     frozen: checking || busy || !!pending,
   };
@@ -233,9 +197,23 @@ function CustomerCreateForm() {
     if (navigationMessage) navigationNotice.current?.focus();
   }, [navigationMessage]);
   useEffect(() => {
-    if (Object.keys(errors)[0] === 'customerNumber' && errors.customerNumber && !locked)
-      document.getElementById('new-customerNumber')?.focus();
+    if (errors.nationalId && !locked && Object.keys(errors)[0] === 'nationalId')
+      document.getElementById('error-nationalId')?.focus();
   }, [errors, locked]);
+  useEffect(() => {
+    if (!editingNumber) return;
+    const conceal = () => {
+      const current = document.activeElement;
+      if (
+        current instanceof HTMLInputElement &&
+        ['new-nationalId', 'new-taxNumber'].includes(current.id)
+      )
+        current.blur();
+      setEditingNumber(false);
+    };
+    addEventListener('blur', conceal);
+    return () => removeEventListener('blur', conceal);
+  }, [editingNumber]);
   async function send(current: Attempt) {
     if (saving.current || blocked) return;
     saving.current = true;
@@ -273,17 +251,17 @@ function CustomerCreateForm() {
           envelope && !envelope.success ? envelope.error : null,
         );
         if (info.isRetryable || response.status === 429) throw new Error('UNCERTAIN');
-        const duplicateNumber =
+        setPending(null);
+        if (
           response.status === 409 &&
           envelope &&
           !envelope.success &&
-          envelope.error.code === 'DUPLICATE_EXTERNAL_REFERENCE';
-        setPending(null);
-        if (duplicateNumber) {
+          envelope.error.code === 'CUSTOMER_REGISTRATION_CONFLICT'
+        ) {
           attempt.current = null;
           setErrors({
-            customerNumber:
-              'Bu sigorta şirketindeki müşteri no başka bir müşteride kayıtlı. Şirketi ve numarayı kontrol edin.',
+            nationalId:
+              'Kayıt açılamadı. T.C. kimlik numarasını ve mevcut müşteri kayıtlarını kontrol edin.',
           });
           return;
         }
@@ -305,18 +283,7 @@ function CustomerCreateForm() {
           : `/customers/${encodeURIComponent(envelope.data.id)}${current.next === 'tracking' ? '?tracking=new' : ''}`,
         {
           replace: true,
-          state: {
-            customerCreated: true,
-            ...(current.next === 'policy'
-              ? {
-                  registration: {
-                    customerId: envelope.data.id,
-                    insurerId: current.insurerId,
-                    destination: current.next,
-                  },
-                }
-              : {}),
-          },
+          state: { customerCreated: true },
         },
       );
     } catch {
@@ -352,15 +319,15 @@ function CustomerCreateForm() {
         ? 'Vergi no 10 rakamdan oluşmalıdır.'
         : 'Vergi no zorunludur.';
     if (
-      values.customerNumber &&
-      (!values.insurerId || !insurers.some((insurer) => insurer.id === values.insurerId))
+      type === 'INDIVIDUAL' &&
+      values.nationalId &&
+      !nationalIdSchema.safeParse(values.nationalId).success
     )
-      invalid.insurerId = 'Sigorta şirketi seçin.';
-    if (
-      values.customerNumber &&
-      !manualCustomerNumberSchema.safeParse(values.customerNumber).success
-    )
-      invalid.customerNumber = 'Geçerli bir müşteri no girin (en fazla 100 karakter).';
+      invalid.nationalId = 'T.C. kimlik no 11 rakamdan oluşmalıdır.';
+    if (!canEnterIdentity && (type === 'COMPANY' || values.nationalId)) {
+      setError('Kimlik bilgisi kaydetme yetkiniz yok. Acente sahibine başvurun.');
+      return;
+    }
     if (values.email && !z.email().safeParse(values.email).success)
       invalid.email = 'Geçerli bir e-posta adresi girin.';
     if (values.phone.length > 50) invalid.phone = 'Telefon en fazla 50 karakter olabilir.';
@@ -381,14 +348,16 @@ function CustomerCreateForm() {
       first?.focus();
       return;
     }
+    if (editingNumber) {
+      document.getElementById(type === 'INDIVIDUAL' ? 'new-nationalId' : 'new-taxNumber')?.blur();
+      setEditingNumber(false);
+    }
     const body = JSON.stringify({
       type,
       ...(type === 'INDIVIDUAL'
         ? { firstName: values.firstName, lastName: values.lastName }
         : { companyTitle: values.companyTitle, taxNumber: values.taxNumber }),
-      ...(values.customerNumber
-        ? { insurerNumber: { insurerId: values.insurerId, customerNumber: values.customerNumber } }
-        : {}),
+      ...(type === 'INDIVIDUAL' && values.nationalId ? { nationalId: values.nationalId } : {}),
       email: values.email || null,
       phone: values.phone || null,
       address: values.address || null,
@@ -400,9 +369,7 @@ function CustomerCreateForm() {
       ...(values.referenceName ? { referenceName: values.referenceName } : {}),
     });
     const snapshot: Attempt =
-      attempt.current?.body === body
-        ? attempt.current
-        : { body, insurerId: values.insurerId, key: crypto.randomUUID() };
+      attempt.current?.body === body ? attempt.current : { body, key: crypto.randomUUID() };
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
     const next = submitter instanceof HTMLElement ? submitter.dataset.next : undefined;
     snapshot.next = next === 'policy' || next === 'tracking' ? next : 'profile';
@@ -428,80 +395,76 @@ function CustomerCreateForm() {
   }
   function changeField(name: keyof Fields, value: string) {
     setDraft((previous) => ({ ...previous, [name]: value }));
-    if (name === 'insurerId') setErrors((previous) => ({ ...previous, customerNumber: undefined }));
+    attempt.current = null;
     setErrors((previous) => (previous[name] ? { ...previous, [name]: undefined } : previous));
   }
-  const field = (name: keyof Fields, label: string, maximum?: number, inputType = 'text') => (
-    <div className={name === 'address' ? 'customer-form-wide' : ''}>
-      <label htmlFor={`new-${name}`}>{label}</label>
-      {name === 'address' ? (
-        <textarea
-          id={`new-${name}`}
-          rows={4}
-          value={draft[name]}
-          maxLength={maximum}
-          aria-invalid={!!errors[name]}
-          aria-describedby={errors[name] ? `error-${name}` : undefined}
-          onChange={(event) => changeField(name, event.target.value)}
-        />
-      ) : (
-        <Input
-          id={`new-${name}`}
-          type={inputType}
-          name={name}
-          max={inputType === 'date' ? istanbulToday() : undefined}
-          autoComplete={
-            name === 'birthDate'
-              ? 'bday'
-              : name === 'firstName'
-                ? 'given-name'
-                : name === 'lastName'
-                  ? 'family-name'
-                  : name === 'email'
-                    ? 'email'
-                    : name === 'phone'
-                      ? 'tel'
-                      : undefined
-          }
-          required={[
-            'firstName',
-            'lastName',
-            'companyTitle',
-            'taxNumber',
-            'customerNumber',
-          ].includes(name)}
-          inputMode={name === 'taxNumber' ? 'numeric' : undefined}
-          placeholder={name === 'phone' ? 'İsteğe bağlı' : undefined}
-          pattern={name === 'taxNumber' ? '[0-9]{10}' : undefined}
-          spellCheck={name === 'taxNumber' || name === 'customerNumber' ? false : undefined}
-          value={draft[name]}
-          maxLength={maximum}
-          aria-invalid={!!errors[name]}
-          aria-describedby={
-            errors[name]
-              ? `error-${name}`
-              : name === 'customerNumber'
-                ? 'customer-number-hint'
+  const field = (name: keyof Fields, label: string, maximum?: number, inputType = 'text') => {
+    const sensitive = name === 'nationalId' || name === 'taxNumber';
+    return (
+      <div className={name === 'address' ? 'customer-form-wide' : ''}>
+        <label htmlFor={`new-${name}`}>{label}</label>
+        {name === 'address' ? (
+          <textarea
+            id={`new-${name}`}
+            rows={4}
+            value={draft[name]}
+            maxLength={maximum}
+            aria-invalid={!!errors[name]}
+            aria-describedby={errors[name] ? `error-${name}` : undefined}
+            onChange={(event) => changeField(name, event.target.value)}
+          />
+        ) : (
+          <Input
+            id={`new-${name}`}
+            type={inputType}
+            name={name}
+            max={inputType === 'date' ? istanbulToday() : undefined}
+            autoComplete={
+              sensitive
+                ? 'off'
+                : name === 'birthDate'
+                  ? 'bday'
+                  : name === 'firstName'
+                    ? 'given-name'
+                    : name === 'lastName'
+                      ? 'family-name'
+                      : name === 'email'
+                        ? 'email'
+                        : name === 'phone'
+                          ? 'tel'
+                          : undefined
+            }
+            required={['firstName', 'lastName', 'companyTitle', 'taxNumber'].includes(name)}
+            inputMode={sensitive ? 'numeric' : undefined}
+            placeholder={name === 'phone' || name === 'nationalId' ? 'İsteğe bağlı' : undefined}
+            spellCheck={sensitive ? false : undefined}
+            onFocus={sensitive ? () => setEditingNumber(true) : undefined}
+            onBlur={sensitive ? () => setEditingNumber(false) : undefined}
+            value={
+              sensitive && draft[name] && (!editingNumber || locked) ? '••••••••' : draft[name]
+            }
+            maxLength={maximum}
+            aria-invalid={!!errors[name]}
+            aria-describedby={errors[name] ? `error-${name}` : undefined}
+            onInput={
+              inputType === 'date'
+                ? (event) => {
+                    const value = event.currentTarget.value;
+                    changeField(name, value);
+                  }
                 : undefined
-          }
-          onInput={
-            inputType === 'date'
-              ? (event) => {
-                  const value = event.currentTarget.value;
-                  changeField(name, value);
-                }
-              : undefined
-          }
-          onChange={(event) => changeField(name, event.target.value)}
-        />
-      )}
-      {errors[name] && (
-        <p id={`error-${name}`} className="customer-field-error">
-          {errors[name]}
-        </p>
-      )}
-    </div>
-  );
+            }
+            onChange={(event) => changeField(name, event.target.value)}
+          />
+        )}
+        {errors[name] && (
+          <p id={`error-${name}`} tabIndex={-1} className="customer-field-error">
+            {errors[name]}
+          </p>
+        )}
+      </div>
+    );
+  };
   return (
     <div className="customer-modern customer-create">
       {leave && (
@@ -542,7 +505,11 @@ function CustomerCreateForm() {
       <BackLink to="/customers">Müşteri listesine dön</BackLink>
       <PageHeader
         title="Yeni müşteri"
-        description="Ad veya telefon bilgisiyle acentedeki benzer kayıtları kontrol ederiz."
+        description={
+          type === 'INDIVIDUAL'
+            ? 'Kayıt için ad ve soyad yeterli.'
+            : 'Şirket unvanı ve vergi numarası gerekli.'
+        }
       />
       <Card>
         <CardContent>
@@ -563,7 +530,12 @@ function CustomerCreateForm() {
                     value={type}
                     onChange={(event) => {
                       setType(event.target.value as CustomerType);
+                      setEditingNumber(false);
+                      setDraft((old) => ({ ...old, taxNumber: '', nationalId: '', birthDate: '' }));
                       setErrors({});
+                      setError('');
+                      setReview(null);
+                      attempt.current = null;
                     }}
                   >
                     <option value="INDIVIDUAL">Bireysel</option>
@@ -575,11 +547,20 @@ function CustomerCreateForm() {
                   <>
                     {field('firstName', 'Ad', 100)}
                     {field('lastName', 'Soyad', 100)}
+                    {canEnterIdentity && field('nationalId', 'T.C. kimlik no')}
+                    {field('birthDate', 'Doğum tarihi', undefined, 'date')}
                   </>
                 ) : (
                   <>
                     {field('companyTitle', 'Şirket unvanı', 255)}
-                    {field('taxNumber', 'Vergi no (zorunlu)', 10)}
+                    {canEnterIdentity ? (
+                      field('taxNumber', 'Vergi no (zorunlu)')
+                    ) : (
+                      <p role="status">
+                        Kurumsal kayıt için kimlik bilgisi yazma yetkisi gerekir. Acente sahibine
+                        başvurun.
+                      </p>
+                    )}
                   </>
                 )}
               </div>
@@ -597,51 +578,6 @@ function CustomerCreateForm() {
                 if (review && !locked) void send(review);
               }}
             />
-            <fieldset disabled={locked}>
-              <legend>Sigorta şirketi bilgileri</legend>
-              <div className="customer-form-grid">
-                <div>
-                  <label htmlFor="new-insurerId">Sigorta şirketi</label>
-                  <select
-                    id="new-insurerId"
-                    name="insurerId"
-                    required
-                    value={draft.insurerId}
-                    aria-invalid={!!errors.insurerId}
-                    aria-describedby={errors.insurerId ? 'error-insurerId' : undefined}
-                    onChange={(event) => changeField('insurerId', event.target.value)}
-                  >
-                    <option value="">Sigorta şirketi seçin</option>
-                    {insurers.map((insurer) => (
-                      <option key={insurer.id} value={insurer.id}>
-                        {insurer.name}
-                      </option>
-                    ))}
-                  </select>
-                  {errors.insurerId && (
-                    <p id="error-insurerId" className="customer-field-error">
-                      {errors.insurerId}
-                    </p>
-                  )}
-                  {insurerError && (
-                    <p role="alert">
-                      {insurerError}{' '}
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => setInsurerLoad((v) => v + 1)}
-                      >
-                        Şirketleri yeniden yükle
-                      </Button>
-                    </p>
-                  )}
-                </div>
-                {field('customerNumber', 'Şirket müşteri no (isteğe bağlı)', 100)}
-              </div>
-              <small id="customer-number-hint">
-                Numara varsa başındaki sıfırlarla birlikte yazın. Daha sonra da ekleyebilirsiniz.
-              </small>
-            </fieldset>
             <details ref={optional} className="customer-extra">
               <summary>
                 Ek bilgiler <span>İsteğe bağlı</span>
@@ -650,13 +586,10 @@ function CustomerCreateForm() {
                 <legend className="sr-only">Ek müşteri bilgileri</legend>
                 <div className="customer-form-grid">
                   {type === 'INDIVIDUAL' && (
-                    <>
-                      {field('birthDate', 'Doğum tarihi', undefined, 'date')}
-                      <CustomerOccupationField
-                        value={draft.occupation}
-                        onChange={(occupation) => setDraft((old) => ({ ...old, occupation }))}
-                      />
-                    </>
+                    <CustomerOccupationField
+                      value={draft.occupation}
+                      onChange={(occupation) => setDraft((old) => ({ ...old, occupation }))}
+                    />
                   )}
                   <CustomerReferenceField
                     membershipId={draft.referenceMembershipId}
@@ -681,7 +614,7 @@ function CustomerCreateForm() {
             )}
             {busy && <p role="status">Kaydediliyor…</p>}
             <div className="customer-form-actions">
-              {review ? (
+              {type === 'COMPANY' && !canEnterIdentity ? null : review ? (
                 <Button
                   type="button"
                   variant="outline"

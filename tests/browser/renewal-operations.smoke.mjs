@@ -29,7 +29,12 @@ try {
   });
   const app = await import(pathToFileURL(bundle).href);
   const passwords = Array.from({ length: 3 }, () => randomBytes(24).toString('hex'));
-  demo = await app.openDemo(passwords);
+  demo = await app.openDemo(
+    passwords,
+    process.argv.includes('--registration')
+      ? { companyRegistrationActors: app.DEMO_USERS.slice(0, 2).map((u) => u.id) }
+      : {},
+  );
   tls = await demoCertificate();
   server = await serveDemo(demo, tls);
   browser = await chromium.launch({
@@ -223,7 +228,132 @@ try {
     }
     return { scenarios, originId, evidence };
   };
-  if (process.argv.includes('--finance')) {
+  if (process.argv.includes('--registration')) {
+    for (const [index, width] of [
+      [1, 320],
+      [0, 1440],
+      [2, 390],
+    ]) {
+      stage = 'registration-' + index;
+      const actor = index === 1 ? page : await browser.newPage({ ignoreHTTPSErrors: true });
+      actor.setDefaultTimeout(15000);
+      if (index !== 1) {
+        await actor.goto(origin);
+        await actor.getByLabel('E-posta', { exact: true }).fill(app.DEMO_USERS[index].email);
+        await actor.getByLabel('Şifre', { exact: true }).fill(passwords[index]);
+        await actor.getByRole('button', { name: 'Giriş Yap' }).click();
+        await actor.getByRole('heading', { name: 'Yenilemeler', exact: true }).waitFor();
+      }
+      await actor.setViewportSize({ width, height: 880 });
+      const secret = String(index + 3).repeat(11);
+      let leaks = 0,
+        catalogs = 0;
+      actor.on('request', (req) => {
+        if (req.url().includes(secret)) leaks++;
+        if (req.url().endsWith('/api/catalogs/insurers')) catalogs++;
+      });
+      await actor.goto(origin + '/customers/new');
+      const form = actor.getByRole('form', { name: 'Yeni müşteri oluşturma' });
+      const field = (name) => form.getByLabel(name, { exact: true });
+      const name = 'Deneme' + index;
+      await field('Ad').fill(name);
+      await field('Soyad').fill('Kayıt');
+      await field('Doğum tarihi').fill('2000-02-29');
+      assert.equal(await field('Sigorta şirketi').count(), 0);
+      assert.equal(await form.getByLabel(/Şirket müşteri no/).count(), 0);
+      const id = field('T.C. kimlik no');
+      if (index === 2) assert.equal(await id.count(), 0);
+      else {
+        await id.fill(secret);
+        await actor.evaluate(() => globalThis.dispatchEvent(new globalThis.Event('blur')));
+        assert.ok(!(await id.inputValue()).includes(secret));
+        await id.focus();
+        assert.ok((await id.inputValue()) === secret);
+        await field('Doğum tarihi').focus();
+        assert.ok(!(await id.inputValue()).includes(secret));
+        assert.ok(
+          await id.evaluate(
+            (el) =>
+              el.closest('fieldset') ===
+              globalThis.document.querySelector('#new-birthDate').closest('fieldset'),
+          ),
+        );
+      }
+      assert.ok(
+        await actor.evaluate(
+          () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth,
+        ),
+      );
+      await actor.screenshot({ path: 'dist/customer-create-' + width + '.png', fullPage: true });
+      assert.equal(catalogs, 0);
+      let originalRequest;
+      if (index === 0)
+        await actor.route(
+          '**/api/customers',
+          async (route) => {
+            originalRequest = route.request();
+            const accepted = await route.fetch();
+            assert.equal(accepted.status(), 201);
+            await route.abort('failed');
+          },
+          { times: 1 },
+        );
+      const result = actor.waitForResponse(
+        (res) => res.url().endsWith('/api/customers') && res.request().method() === 'POST',
+      );
+      await form
+        .getByRole('button', {
+          name: index === 1 ? 'Kaydet ve poliçe ekle' : 'Müşteriyi kaydet',
+          exact: true,
+        })
+        .click();
+      if (index === 0)
+        await actor.getByRole('button', { name: 'Aynı kaydı güvenle yeniden dene' }).click();
+      const response = await result;
+      assert.equal(response.status(), 201);
+      if (index === 0) {
+        assert.ok(originalRequest.postData() === response.request().postData());
+        assert.ok(
+          originalRequest.headers()['idempotency-key'] ===
+            response.request().headers()['idempotency-key'],
+        );
+      }
+      const payload = response.request().postDataJSON();
+      assert.equal('insurerNumber' in payload, false);
+      assert.ok(index === 2 ? !('nationalId' in payload) : payload.nationalId === secret);
+      const body = await response.json();
+      assert.ok(!JSON.stringify(body).includes(secret));
+      assert.equal(body.data.identityMasked, index === 2 ? null : '***');
+      assert.equal(body.data.birthDate, '2000-02-29');
+      if (index === 1) {
+        await actor.waitForURL('**/policies/new?customerId=*');
+        await actor.locator('#contract-insurerId').waitFor();
+        assert.equal(await actor.locator('#contract-insurerId').inputValue(), 'demo-insurer');
+      } else await actor.getByRole('heading', { name: name + ' Kayıt', exact: true }).waitFor();
+      assert.equal(leaks, 0);
+      assert.ok(
+        await actor.evaluate(
+          (v) =>
+            !JSON.stringify(globalThis.history.state).includes(v) &&
+            !globalThis.document.body.innerText.includes(v),
+          secret,
+        ),
+      );
+      if (index === 0) {
+        stage = 'company-registration';
+        await actor.goto(origin + '/customers/new');
+        await field('Müşteri türü').selectOption('COMPANY');
+        assert.equal(await id.count(), 0);
+        assert.equal(await field('Doğum tarihi').count(), 0);
+        await field('Şirket unvanı').fill('Sentetik Firma');
+        await field('Vergi no (zorunlu)').fill('0'.repeat(10));
+        await form.getByRole('button', { name: 'Müşteriyi kaydet', exact: true }).click();
+        await actor.getByRole('heading', { name: 'Sentetik Firma', exact: true }).waitFor();
+      }
+      if (index !== 1) await actor.close();
+      console.info('REGISTRATION PASS role', index, 'width', width);
+    }
+  } else if (process.argv.includes('--finance')) {
     stage = 'finance-policy';
     await demo.db
       .prepare(
@@ -1209,15 +1339,15 @@ try {
         const button = (name) => page.getByRole('button', { name, exact: true });
         await field('Ad').fill('Yeni');
         await field('Soyad').fill('Poliçe');
-        await field('Sigorta şirketi').selectOption('company-4');
-        await field('Şirket müşteri no (isteğe bağlı)').fill('004002');
+        assert.equal(await field('Sigorta şirketi').count(), 0);
         assert.equal(await button('Kaydet ve teklif tutarı gir').count(), 0);
         await button('Kaydet ve poliçe ekle').click();
         await page.waitForURL('**/policies/new?customerId=*');
         await field('Sigorta şirketi')
           .getByRole('option', { name: 'Sentetik Sigorta 4' })
           .waitFor({ state: 'attached' });
-        assert.equal(await field('Sigorta şirketi').inputValue(), 'company-4');
+        assert.equal(await field('Sigorta şirketi').inputValue(), 'demo-insurer');
+        await field('Sigorta şirketi').selectOption('company-4');
         await field('Branş')
           .getByRole('option', { name: 'Kasko', exact: true })
           .waitFor({ state: 'attached' });
@@ -1238,7 +1368,10 @@ try {
           assert.equal(saved.productId, 'product-4');
           await page.getByRole('heading', { name: 'STAFF-FOUR', exact: true }).waitFor();
         }
-        console.info('RENEWAL_OPERATIONS PASS registration company and single branch', stage);
+        console.info(
+          'RENEWAL_OPERATIONS PASS default policy insurer, alternate company and single branch',
+          stage,
+        );
       }
     }
   }

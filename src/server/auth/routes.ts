@@ -354,9 +354,11 @@ export function registerLocalAuthRoutes(
         .first<{ type: string }>();
       // Permission codes only shape the menu; every page and API still checks them on its own.
       const grants =
-        row.kind === 'NORMAL' && member?.type !== 'OWNER'
+        row.kind === 'NORMAL'
           ? await c.env.DB.prepare(
-              "SELECT DISTINCT permission_code AS code FROM membership_permissions WHERE membership_id=? AND (permission_code NOT IN ('finance.read','finance.manage','finance.correct') OR finance_approved=1) ORDER BY permission_code",
+              member?.type === 'OWNER'
+                ? "SELECT DISTINCT permission_code AS code FROM membership_permissions WHERE membership_id=? AND permission_code IN ('sensitive.identity.read','sensitive.identity.write') AND scope='UNSCOPED' ORDER BY permission_code"
+                : "SELECT DISTINCT permission_code AS code FROM membership_permissions WHERE membership_id=? AND (permission_code NOT IN ('finance.read','finance.manage','finance.correct') OR finance_approved=1) ORDER BY permission_code",
             )
               .bind(row.membership_id)
               .all<{ code: string }>()

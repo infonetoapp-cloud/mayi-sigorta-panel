@@ -981,8 +981,9 @@ async function checkCustomerDemographics(page, index) {
   page.on('request', countWrites);
   const evidence = resolve('dist/release-audit/customer-create');
   await mkdir(evidence, { recursive: true });
-  await form.getByLabel('Sigorta şirketi').selectOption('demo-insurer');
-  await form.getByLabel('Şirket müşteri no (isteğe bağlı)').fill('CHECK-' + width);
+  assert.equal(await form.getByLabel('Sigorta şirketi').count(), 0);
+  assert.equal(await form.getByLabel(/Şirket müşteri no/).count(), 0);
+  await form.getByLabel('Doğum tarihi').fill(birthYear + '-01-01');
   await form.getByLabel('Ad', { exact: true }).fill('Deniz');
   await form.getByLabel('Soyad', { exact: true }).fill('Yılmaz');
   await form.getByRole('button', { name: 'Müşteriyi kaydet', exact: true }).click();
@@ -1000,17 +1001,14 @@ async function checkCustomerDemographics(page, index) {
   const card = await popup;
   await card.getByRole('heading', { name: 'Deniz Yılmaz', exact: true }).waitFor();
   await card.close();
-  assert.equal(
-    await form.getByLabel('Şirket müşteri no (isteğe bağlı)').inputValue(),
-    'CHECK-' + width,
-  );
+  assert.equal(await form.getByLabel('Doğum tarihi').inputValue(), birthYear + '-01-01');
   assert.equal(writes, 0);
   page.off('request', countWrites);
   stage = 'customer-demographics-create-' + width;
   await form.getByLabel('Ad', { exact: true }).fill('Sentetik');
   await form.getByLabel('Soyad', { exact: true }).fill(lastName);
   assert.equal(await form.getByText('Henüz kayıt oluşturulmadı.', { exact: true }).count(), 0);
-  await form.getByLabel('Şirket müşteri no (isteğe bağlı)').fill('DEMO-D-' + width);
+  assert.equal(await form.getByLabel('T.C. kimlik no').isVisible(), true);
   await page.evaluate(() => globalThis.scrollTo({ top: 0, behavior: 'instant' }));
   await page.screenshot({ path: join(evidence, 'create-' + width + '.png'), fullPage: true });
   await form.locator('.customer-extra summary').click();
@@ -1299,8 +1297,7 @@ async function checkCustomerOfferContext(page, index) {
   await page.goto(origin + '/customers/new');
   await page.getByLabel('Ad', { exact: true }).fill('Teklif');
   await page.getByLabel('Soyad', { exact: true }).fill(`Provası ${width}`);
-  await page.getByLabel('Sigorta şirketi', { exact: true }).selectOption('demo-insurer');
-  await page.getByLabel('Şirket müşteri no (isteğe bağlı)', { exact: true }).fill(`OFFER-${width}`);
+  assert.equal(await page.getByLabel('Sigorta şirketi', { exact: true }).count(), 0);
   assert.equal(await page.getByRole('button', { name: 'Kaydet ve teklif tutarı gir' }).count(), 0);
   const saved = page.waitForResponse(
     (res) => res.url().endsWith('/api/customers') && res.request().method() === 'POST',
@@ -1454,10 +1451,7 @@ async function checkCustomerOfferContext(page, index) {
     await picker.getByRole('link', { name: 'Yeni müşteri ekle' }).click();
     await page.getByLabel('Ad', { exact: true }).fill('Poliçe');
     await page.getByLabel('Soyad', { exact: true }).fill('Denemesi ' + width);
-    await page.getByLabel('Sigorta şirketi', { exact: true }).selectOption('demo-insurer');
-    await page
-      .getByLabel('Şirket müşteri no (isteğe bağlı)', { exact: true })
-      .fill('POLICY-' + width);
+    assert.equal(await page.getByLabel('Sigorta şirketi', { exact: true }).count(), 0);
     const customerResponse = page.waitForResponse(
       (res) => res.url().endsWith('/api/customers') && res.request().method() === 'POST',
     );
@@ -2203,10 +2197,7 @@ try {
         await page.getByLabel('Şirket unvanı', { exact: true }).fill(name);
         await page.getByLabel('Vergi no (zorunlu)', { exact: true }).fill(`900000000${index}`);
       }
-      await page.getByLabel('Sigorta şirketi', { exact: true }).selectOption('demo-insurer');
-      await page
-        .getByLabel('Şirket müşteri no (isteğe bağlı)', { exact: true })
-        .fill(`00-smoke-${index}-${type}`);
+      assert.equal(await page.getByLabel('Sigorta şirketi', { exact: true }).count(), 0);
       for (const width of [1440, 768, 360]) {
         await page.setViewportSize({ width, height: 900 });
         assert.equal(

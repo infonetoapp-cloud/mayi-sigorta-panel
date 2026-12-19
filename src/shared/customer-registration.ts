@@ -1,5 +1,9 @@
 import { z } from 'zod';
 
+export const nationalIdSchema = z
+  .string()
+  .trim()
+  .regex(/^[0-9]{11}$/, 'T.C. kimlik no 11 rakamdan oluşmalıdır.');
 export const taxNumberSchema = z
   .string()
   .trim()

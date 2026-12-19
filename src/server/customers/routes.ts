@@ -335,6 +335,7 @@ export function registerCustomerRoutes(
         err.code === 'REPLAY_AUTHORIZATION_DENIED'
           ? 404
           : err.code === 'MULTIPLE_ACTIVE_PRIMARY_CONTACTS_PROHIBITED' ||
+              err.code === 'CUSTOMER_REGISTRATION_CONFLICT' ||
               err.code === 'DUPLICATE_EXTERNAL_REFERENCE' ||
               err.code === 'DUPLICATE_VEHICLE_PLATE' ||
               err.code === 'OPEN_DEPENDENCIES'
