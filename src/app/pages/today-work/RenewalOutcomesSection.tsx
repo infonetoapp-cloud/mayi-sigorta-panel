@@ -1,3 +1,4 @@
+import { useOperationExit } from './useOperationExit';
 import { NextRenewalChoice, noContactNote } from '../renewals/NextRenewalChoice';
 import { SalesWriteError } from '../sales/sales-write';
 import { RenewalConflict, FollowupChanges } from './RenewalConflict';
@@ -31,6 +32,7 @@ interface Props {
   completedFollowup?: boolean;
   /** "Poliçeleştir" on an offer row: open the policy step with that chosen price. */
   issueRequest?: { revisionId: string; n: number };
+  returnToList?: () => void;
   onDismissRenewal?: () => void;
   read: (signal: AbortSignal) => Promise<TaskReadback>;
   canOperate: () => boolean;
@@ -167,6 +169,7 @@ async function renewalReadback(a: Attempt, signal: AbortSignal) {
 }
 function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
   const editorId = useId();
+  const [modified, setModified] = useState(false);
   const [target, setTarget] = useState<TodayTaskDto | null>(null),
     [reason, setReason] = useState(''),
     [notes, setNotes] = useState(''),
@@ -295,6 +298,7 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
     setCycleDate('');
     setException('');
     setCycleNotes('');
+    setModified(false);
     setTarget({ ...props.task });
     setReason('');
     setNotes('');
@@ -654,9 +658,15 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
     });
   }
   const unresolved = busy || !!pending || !!accepted,
-    risk = { dirty: !!target, unresolved };
+    directLoss = props.directAction === 'lost' && kind === 'LOST',
+    risk = { dirty: !!target && (!directLoss || modified), unresolved };
+  const exit = useOperationExit(directLoss ? 'loss' : undefined, modified, unresolved, close);
   function close() {
     if (unresolved) return;
+    if (directLoss && props.returnToList) {
+      props.returnToList();
+      return;
+    }
     setTarget(null);
     setReason('');
     setNotes('');
@@ -678,8 +688,9 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
             id={editorId}
             title={kind === 'LOST' ? 'Yenilenmedi olarak kapat' : 'Hatalı yenileme kaydını düzelt'}
             titleRef={heading}
-            back="Sonuca dön"
-            onBack={close}
+            compact={!!props.quickLoss && directLoss}
+            back={directLoss && props.returnToList ? 'Yenilemelere dön' : 'Sonuca dön'}
+            onBack={exit.requestExit}
             locked={unresolved}
             context={
               <p>
@@ -689,7 +700,9 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
               </p>
             }
           >
+            {exit.prompt}
             <form
+              onChangeCapture={() => setModified(true)}
               aria-label={`${kind} sonuçlandırma`}
               onSubmit={(e) => void submit(e)}
               className="today-outcome-form"
@@ -968,7 +981,12 @@ function useOutcome(kind: Kind, props: Props, blocked: () => boolean) {
                   Yalnız yenileme okumasını yeniden dene
                 </Button>
               )}
-              <Button type="button" variant="outline" disabled={unresolved} onClick={close}>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={unresolved}
+                onClick={exit.requestExit}
+              >
                 Vazgeç
               </Button>
             </form>

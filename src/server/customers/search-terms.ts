@@ -8,7 +8,7 @@
  * - E-posta: kırpılmış ve katlanmış tam değer tek belirteçtir.
  * - Telefon: yalnız rakamlar; Türkiye numarası için 10 haneli ulusal biçim, başında 0 ve 90 olanlar.
  * - Her belirteç en fazla 64 karakterdir.
- * Arama her kelimeyi bir belirtecin öneki olarak arar; (agency_id, term) birincil anahtarı kullanılır.
+ * 0054 adı kelime içinden de bulur. Telefon ve e-posta yalnız önek eşleşmesi kullanır.
  */
 
 export const SEARCH_TERM_MAX_LENGTH = 64;
@@ -111,15 +111,30 @@ export const prefixUpperBound = (prefix: string) => `${prefix}\u{10FFFF}`;
  * INTERSECT yerine iç içe IN kullanılır: en seçici (en uzun) kelime dış aralığı, diğerleri süzgeci verir.
  * SQL yalnız sabit metin içerir; değerler bağlanır.
  */
-export function customerIdsMatchingSql(agencyId: string, tokens: readonly string[]) {
-  const range = 'agency_id = ? AND term >= ? AND term < ?';
+export function customerIdsMatchingSql(
+  agencyId: string,
+  tokens: readonly string[],
+  combine = false,
+) {
   let sql = '';
   const params: string[] = [];
   for (const token of [...tokens].reverse()) {
-    sql = `SELECT DISTINCT customer_id FROM customer_search_terms WHERE ${range}${
-      sql ? ` AND customer_id IN (${sql})` : ''
-    }`;
-    params.unshift(agencyId, token, prefixUpperBound(token));
+    const suffix = !token.includes('@') && !/^\d+$/.test(token);
+    const range = (column: string) => `agency_id=? AND ${column}>=? AND ${column}<?`;
+    const terms = `SELECT customer_id FROM customer_search_terms WHERE ${range('term')}`;
+    const matches = suffix
+      ? `${terms} UNION ALL SELECT customer_id FROM customer_search_suffixes WHERE ${range('suffix')}`
+      : terms;
+    if (combine && tokens.length === 1)
+      return {
+        sql: matches,
+        params: suffix
+          ? [agencyId, token, prefixUpperBound(token), agencyId, token, prefixUpperBound(token)]
+          : [agencyId, token, prefixUpperBound(token)],
+      };
+    sql = `SELECT DISTINCT customer_id FROM (${matches})${sql ? ` WHERE customer_id IN (${sql})` : ''}`;
+    const values = [agencyId, token, prefixUpperBound(token)];
+    params.unshift(...values, ...(suffix ? values : []));
   }
   return { sql, params };
 }

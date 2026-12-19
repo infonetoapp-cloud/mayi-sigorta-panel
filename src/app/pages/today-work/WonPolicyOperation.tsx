@@ -1,3 +1,4 @@
+import { useOperationExit } from './useOperationExit';
 import { FollowupChanges, RenewalConflict } from './RenewalConflict';
 import { exactQuoteUrl } from './quote-model';
 import { vehicleLabel } from '../../../shared/vehicles';
@@ -16,7 +17,7 @@ import { parseAppError } from '../../App';
 import { CustomerReadError, readCustomerResource } from '../customers/customer-resource';
 import type { TaskOperationRisk, TaskReadback } from './TaskOperationsSection';
 import type { QuoteRecord, QuoteVersion } from './quote-model';
-import { WonCreatePolicyForm, useOfferDraftExit, type CreateReview } from './WonCreatePolicyForm';
+import { WonCreatePolicyForm, type CreateReview } from './WonCreatePolicyForm';
 import { premiumMinor } from '../policies/policy-form-model';
 import type { AcceptedPriceSource, WonPriceOption } from '../../../shared/renewal-won-price';
 import {
@@ -32,6 +33,7 @@ interface Props {
   useSourceDefaults?: boolean;
   startWith?: { revisionId: string; n: number };
   completedFollowup?: boolean;
+  returnToList?: () => void;
   onDismiss?: () => void;
   task: TodayTaskDto;
   read: (signal: AbortSignal) => Promise<TaskReadback>;
@@ -347,10 +349,12 @@ export function WonPolicyOperation(props: Props) {
   useEffect(() => {
     if (target) heading.current?.focus();
   }, [target]);
+  const [modified, setModified] = useState(false);
+  const directCreate = creating && props.autoStart && !props.startWith;
   const unresolved = busy || formBusy || !!pending || !!accepted;
   useEffect(
-    () => props.onRisk({ dirty: !!target, unresolved }),
-    [target, unresolved, props.onRisk],
+    () => props.onRisk({ dirty: !!target && (!directCreate || modified), unresolved }),
+    [target, unresolved, props.onRisk, directCreate, modified],
   );
   const alive = (e: number, c: AbortController) => e === epoch.current && !c.signal.aborted;
   async function job(work: (e: number, c: AbortController) => Promise<void>) {
@@ -391,7 +395,7 @@ export function WonPolicyOperation(props: Props) {
     });
     if (s) {
       query.set('search', s);
-      query.set('searchMode', 'prefix');
+      query.set('searchMode', 'any');
     }
     if (next) query.set('cursor', next);
     try {
@@ -426,6 +430,7 @@ export function WonPolicyOperation(props: Props) {
     if (target || lock.current || props.blocked() || !props.canOperate() || !open(props.task))
       return;
     const t = { ...props.task };
+    setModified(false);
     setTarget(t);
     setError('');
     if (creating) return;
@@ -822,6 +827,10 @@ export function WonPolicyOperation(props: Props) {
     });
   }
   function reset() {
+    if (directCreate && props.returnToList && !unresolved) {
+      props.returnToList();
+      return;
+    }
     if (unresolved) return;
     requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
     epoch.current++;
@@ -912,7 +921,12 @@ export function WonPolicyOperation(props: Props) {
       }
     });
   }
-  const exit = useOfferDraftExit(!!props.startWith, unresolved, reset);
+  const exit = useOperationExit(
+    props.startWith ? 'offer' : directCreate ? 'policy' : undefined,
+    modified,
+    unresolved,
+    reset,
+  );
   if (creating)
     return (
       <>
@@ -932,11 +946,13 @@ export function WonPolicyOperation(props: Props) {
             title="Yenilemeden yeni poliçe oluştur"
             titleRef={heading}
             back={
-              props.onDismiss
-                ? props.startWith
-                  ? 'Tekliflere dön'
-                  : 'Görüşmelere dön'
-                : 'Sonuca dön'
+              directCreate && props.returnToList
+                ? 'Yenilemelere dön'
+                : props.onDismiss
+                  ? props.startWith
+                    ? 'Tekliflere dön'
+                    : 'Yenileme detayına dön'
+                  : 'Sonuca dön'
             }
             onBack={exit.requestExit}
             locked={unresolved}
@@ -951,7 +967,7 @@ export function WonPolicyOperation(props: Props) {
             <section aria-label="WON yeni poliçe oluşturma" className="today-outcome-form">
               {exit.prompt}
               <WonCreatePolicyForm
-                onEdit={exit.markEdited}
+                onEdit={() => setModified(true)}
                 task={target}
                 sourcePolicyId={target.policyId ?? undefined}
                 useSourceDefaults={props.useSourceDefaults ?? !!props.autoStart}
@@ -1096,7 +1112,7 @@ export function WonPolicyOperation(props: Props) {
                 <fieldset disabled={unresolved || conflict}>
                   <legend>Mevcut poliçeyi seç ve doğrula</legend>
                   <label>
-                    Poliçe numarasıyla ara
+                    Plaka veya poliçe numarasıyla ara
                     <input
                       value={search}
                       maxLength={100}

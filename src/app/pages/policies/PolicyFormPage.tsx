@@ -103,7 +103,7 @@ function CustomerPicker() {
           autoComplete="off"
           value={search}
           maxLength={200}
-          placeholder="Ad, unvan veya telefon"
+          placeholder="Ad, telefon, plaka veya poliçe no"
           onChange={(event) => setSearch(event.target.value)}
         />
         <Button type="submit" aria-label="Müşterileri ara" disabled={short}>

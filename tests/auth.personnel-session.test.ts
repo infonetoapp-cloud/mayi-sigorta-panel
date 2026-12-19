@@ -31,13 +31,21 @@ it.each([
 ])('allows an active owner to complete %s without repeating their password', async (kind) => {
   const actor = kind === 'transfer' ? await f.seed('transfer-actor', 'OWNER') : owner;
   const target = await f.seed('employee-' + kind, kind === 'demote' ? 'OWNER' : 'MEMBER');
-  if (kind === 'reactivate')
+  if (kind === 'reactivate') {
+    for (const code of ['customer.read', 'policy.read'])
+      await f.db
+        .prepare(
+          "INSERT INTO membership_permissions(id,membership_id,permission_code,scope) VALUES(?,?,?,'ASSIGNED')",
+        )
+        .bind(crypto.randomUUID(), target.membershipId, code)
+        .run();
     await f.db
       .prepare(
         "UPDATE agency_memberships SET status='INACTIVE',inactivated_at=?,version=version+1,permission_version=permission_version+1 WHERE id=?",
       )
       .bind(new Date().toISOString(), target.membershipId)
       .run();
+  }
   const command =
     kind === 'create'
       ? {
@@ -57,6 +65,7 @@ it.each([
         };
   const { send, session } = await signedIn(actor.id);
   const grant = await send('grants', command);
+
   expect(grant.status).toBe(200);
   const { data } = (await grant.json()) as { data: { grantEvidenceToken: string } };
   const body = { command, grantEvidenceToken: data.grantEvidenceToken };
@@ -68,6 +77,18 @@ it.each([
     expect(retry.status).toBe(409);
     expect(await retry.text()).not.toContain('temporaryPassword');
   } else expect(retry.status).toBe(200);
+  if (kind === 'reactivate') {
+    const entries = await f.db
+      .prepare(
+        'SELECT permission_code FROM membership_permissions WHERE membership_id=? AND finance_approved=1 ORDER BY permission_code',
+      )
+      .bind(target.membershipId)
+      .all<{ permission_code: string }>();
+    expect(entries.results.map((g) => g.permission_code)).toEqual([
+      'finance.manage',
+      'finance.read',
+    ]);
+  }
   expect(
     await f.db
       .prepare('SELECT recent_password_at FROM local_sessions WHERE token_hash=?')

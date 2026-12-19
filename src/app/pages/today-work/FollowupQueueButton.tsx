@@ -93,6 +93,11 @@ function FollowupQueue({ owner }: { owner: boolean }) {
     if (positions.size > 10) positions.delete(positions.keys().next().value!);
   }
 
+  useEffect(() => {
+    if (search.trim() === queue.searchTerm || search.trim().length === 1) return;
+    const timer = setTimeout(() => queue.search(search.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [queue.searchTerm, search, queue.search]);
   function searchQueue(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     queue.search(search);
@@ -106,7 +111,7 @@ function FollowupQueue({ owner }: { owner: boolean }) {
         <Input
           type="search"
           aria-label="Müşteri, plaka, poliçe veya iş adı"
-          placeholder="Ad, plaka, poliçe veya iş"
+          placeholder="Ad, telefon, plaka veya poliçe no"
           value={search}
           maxLength={80}
           onChange={(event) => setSearch(event.target.value)}
@@ -168,7 +173,7 @@ function FollowupQueue({ owner }: { owner: boolean }) {
         />
       )}
       {!!items?.length && (
-        <ul className="followup-queue-rows" role="list">
+        <ul aria-label="Görev tarihine göre takipler" className="followup-queue-rows" role="list">
           {items.map((task) => {
             const topic =
               task.kind === 'GENERAL'
@@ -292,6 +297,7 @@ export function FollowupQueueButton({
       {open && (
         <CustomerEditDialog
           title="Takip listesi"
+
           closeLabel="Takip listesini kapat"
           onDismiss={() => {
             void navigate(location.pathname + location.search, {

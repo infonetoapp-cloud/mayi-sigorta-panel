@@ -80,10 +80,18 @@ describe('belirteç kuralları', () => {
           .prepare('SELECT term FROM customer_search_terms WHERE customer_id=? ORDER BY term')
           .all('c') as Array<{ term: string }>
       ).map((r) => r.term);
+    const suffixes = () =>
+      db
+        .prepare('SELECT suffix FROM customer_search_suffixes WHERE customer_id=?')
+        .all('c')
+        .map((row) => row.suffix);
+    expect(suffixes()).toEqual(expect.arrayContaining(['ski', 'ki']));
     expect(terms()).toContain('eski');
     db.exec(
       "UPDATE customers SET display_name='Yeni Ünvan',email=NULL,phone='+90 532 000 00 00',version=version+1 WHERE id='c'",
     );
+    expect(suffixes()).not.toContain('ski');
+    expect(suffixes()).toContain('nvan');
     expect(terms()).toEqual(
       customerIndexTerms({
         display_name: 'Yeni Ünvan',
@@ -199,6 +207,8 @@ describe('15.000 sentetik müşteride okuma maliyeti', () => {
   it('müşteri araması indeksi kullanır; nadir eşleşmede okuma ≤ 200, eski tam taramayla karşılaştırma', async () => {
     const cases: Array<[string, string[] | null]> = [
       ['benzersiz', ['rare']],
+      ['zersiz', ['rare']],
+      ['dir zersiz', ['rare']],
       ['NADİR benz', ['rare']],
       ['nadir.kisi@ex', ['rare']],
       ['0555 000 11', ['rare']],
@@ -235,7 +245,7 @@ describe('15.000 sentetik müşteride okuma maliyeti', () => {
     const common = await measured('/api/customers?limit=20&search=ad17', 'customer_search_terms');
     const commonMatches = (await f.db
       .prepare(
-        "SELECT count(DISTINCT customer_id) n FROM customer_search_terms WHERE agency_id='agency-auth-test' AND term>='ad17' AND term<'ad17'||char(1114111)",
+        "SELECT count(*) n FROM customers WHERE agency_id='agency-auth-test' AND instr(lower(display_name),'ad17')>0",
       )
       .first<{ n: number }>())!.n;
     expect(common.response.status).toBe(200);
@@ -258,6 +268,31 @@ describe('15.000 sentetik müşteride okuma maliyeti', () => {
     expect((await f.request('/api/customers?search=a', 'GET', f.owner)).status).toBe(400);
   }, 120_000);
 
+  it('şirket kayıtlarını ararken yalnız erişilebilen poliçeleri ve müşteri adlarını bulur', async () => {
+    const read = async (path: string, cookie: string) => {
+      const res = await f.request(path, 'GET', cookie);
+      expect(res.status).toBe(200);
+      return ((await res.json()) as { data: { items: { id: string }[] } }).data.items.map(
+        (item) => item.id,
+      );
+    };
+    const policy = '/api/policies?includeLabels=true&searchMode=any&search=';
+    expect(await read(policy + 'zersiz', f.owner)).toEqual(['rare-p']);
+    expect(await read(policy + '05550001122', f.member)).toEqual(['rare-p']);
+    expect(await read('/api/customers?search=NDR-7', f.member)).toEqual(['rare']);
+    await f.customer('hidden', 'coverage-owner', 'Eda Hürışık');
+    await f.policy('HIDDEN883', 'hidden', 'health');
+    expect(await read('/api/customers?search=HIDDEN883', f.member)).toEqual([]);
+    expect(await read(policy + 'urisik', f.member)).toEqual([]);
+    expect(await read('/api/customers?search=HIDDEN883', f.owner)).toEqual([]);
+    await f.db
+      .prepare(
+        "INSERT INTO membership_permissions(id,membership_id,permission_code,scope) VALUES('coverage-health-grant','membership-coverage-a','sensitive.health.read','UNSCOPED')",
+      )
+      .run();
+    expect(await read('/api/customers?search=HIDDEN883', f.member)).toEqual(['hidden']);
+    expect(await read(policy + 'urisik', f.member)).toEqual(['HIDDEN883']);
+  });
   it('tek müşteri poliçe özetini getirirken portföyü taramaz', async () => {
     const db = f.db;
     const reads: number[] = [];
@@ -294,6 +329,7 @@ describe('15.000 sentetik müşteride okuma maliyeti', () => {
     const report: Record<string, number> = {};
     for (const [q, expected] of [
       ['Benzersizoğlu', null],
+      ['zersiz', null],
       ['NDR-7', null],
       ['SYN-01234', null],
       ['yokboyle', []],
@@ -305,7 +341,7 @@ describe('15.000 sentetik müşteride okuma maliyeti', () => {
       expect(response.status, q).toBe(200);
       const { data } = (await response.json()) as { data: RenewalBrowsePage };
       if (expected && expected.length === 0) expect(data.items, q).toEqual([]);
-      if (q === 'Benzersizoğlu' || q === 'NDR-7')
+      if (q === 'zersiz' || q === 'Benzersizoğlu' || q === 'NDR-7')
         expect(
           data.items.map((r) => r.policy.number),
           q,

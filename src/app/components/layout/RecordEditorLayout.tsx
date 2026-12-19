@@ -29,6 +29,7 @@ export function RecordEditorLayout({
   title,
   titleRef,
   back,
+  compact = false,
   onBack,
   locked,
   context,
@@ -38,20 +39,29 @@ export function RecordEditorLayout({
   title: string;
   titleRef: Ref<HTMLHeadingElement>;
   back: string;
+  compact?: boolean;
   onBack: () => void;
   locked: boolean;
   context: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <section className="record-editor-view" aria-labelledby={id}>
+    <section
+      className="record-editor-view"
+      data-compact={compact || undefined}
+      aria-labelledby={id}
+    >
       <ReturnToRecords onClick={onBack} disabled={locked}>
         {back}
       </ReturnToRecords>
       <h2 id={id} ref={titleRef} tabIndex={-1}>
         {title}
       </h2>
-      <RecordEditorPanel context={context}>{children}</RecordEditorPanel>
+      {compact ? (
+        <div className="finance-editor">{children}</div>
+      ) : (
+        <RecordEditorPanel context={context}>{children}</RecordEditorPanel>
+      )}
     </section>
   );
 }

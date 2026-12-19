@@ -52,12 +52,13 @@ it('defaults to full worker grants and keeps an editable restricted draft', asyn
   expect(screen.queryByRole('checkbox')).toBeNull();
   fireEvent.click(restricted);
   expect(restricted.checked).toBe(true);
-  const finance = screen.getAllByRole<HTMLInputElement>('checkbox', { name: /Acente Alacak/ });
-  expect(finance).toHaveLength(2);
-  expect(finance.every((box) => !box.checked)).toBe(true);
+  expect(screen.queryByRole('checkbox', { name: /Acente Alacak/ })).toBeNull();
   expect(
-    createFullPersonnelGrants().some((grant) => grant.permission_code.startsWith('finance.')),
-  ).toBe(false);
+    createFullPersonnelGrants()
+      .filter((g) => g.permission_code.startsWith('finance.'))
+      .map((g) => g.permission_code),
+  ).toEqual(['finance.read', 'finance.manage']);
+  fireEvent.click(screen.getByText('Hassas bilgiler (kimlik, sağlık)'));
   const health = screen.getByRole('checkbox', {
     name: /Hassas Sağlık Bilgisi Okuma/,
   }) as HTMLInputElement;
@@ -66,6 +67,7 @@ it('defaults to full worker grants and keeps an editable restricted draft', asyn
   expect(health.checked).toBe(true);
   fireEvent.click(full);
   fireEvent.click(restricted);
+  fireEvent.click(screen.getByText('Hassas bilgiler (kimlik, sağlık)'));
   expect(
     (screen.getByRole('checkbox', { name: /Hassas Sağlık Bilgisi Okuma/ }) as HTMLInputElement)
       .checked,
@@ -118,24 +120,25 @@ it('keeps shared customer visibility fixed and saves the edited draft without a 
   render(<PersonnelPanel />);
   fireEvent.click(await screen.findByRole('button', { name: 'İzinleri düzenle' }));
   expect(screen.getByText(/bu hesabın açık oturumları kapanır/)).toBeTruthy();
+  fireEvent.click(screen.getByText('Müşteri'));
   const customerRead = screen.getByRole('checkbox', {
     name: 'Müşteri Görüntüleme',
   }) as HTMLInputElement;
   expect(customerRead.checked).toBe(true);
+  fireEvent.click(screen.getByText('Görüşme ve takip'));
   expect(customerRead.disabled).toBe(true);
   expect(screen.queryByLabelText('Müşteri Görüntüleme kapsamı')).toBeNull();
-  expect(screen.getByText('Önce Poliçe Görüntüleme iznini seçin.')).toBeTruthy();
+  expect(screen.getByText(/Çalışan gördüğü poliçelere ödeme girebilir/)).toBeTruthy();
   expect(screen.queryByText('Tahsilat girişini taslağa ekle')).toBeNull();
   expect(fetcher).toHaveBeenCalledTimes(1);
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Standart ortak çalışma izinlerini taslağa uygula' }),
-  );
+  fireEvent.click(screen.getByRole('button', { name: 'Standart izinleri ekle' }));
   expect(customerRead.checked).toBe(true);
   expect(
     (screen.getByLabelText('Görev Görüntüleme kapsamı') as unknown as HTMLSelectElement).value,
   ).toBe('ASSIGNED');
   expect(fetcher).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+  expect(screen.getByText('Tahsilat kapalı')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'İzinleri düzenle' }));
   expect(
     (screen.getByRole('checkbox', { name: 'Müşteri Görüntüleme' }) as HTMLInputElement).disabled,
@@ -143,11 +146,8 @@ it('keeps shared customer visibility fixed and saves the edited draft without a 
   expect(screen.queryByLabelText('Görev Görüntüleme kapsamı')).toBeNull();
   expect(fetcher).toHaveBeenCalledTimes(1);
   expect(screen.queryByLabelText('Gerekçe')).toBeNull();
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Standart ortak çalışma izinlerini taslağa uygula' }),
-  );
-  fireEvent.click(screen.getByRole('button', { name: 'Tahsilat girişini taslağa ekle' }));
-  expect(screen.getByText(/Tahsilat izinleri seçili/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Standart izinleri ekle' }));
+  expect(screen.queryByText('Tahsilat girişini taslağa ekle')).toBeNull();
   expect(fetcher).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole('button', { name: 'İzinleri kaydet' }));
   await waitFor(() => expect(screen.queryByRole('button', { name: 'İzinleri kaydet' })).toBeNull());

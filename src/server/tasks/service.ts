@@ -5,6 +5,7 @@ import {
 } from '../auth/authorization';
 import { vehicleLabelSql } from '../renewals/vehicle-label';
 import { generalTaskSelect } from './general';
+import { searchCustomers } from '../customers/portfolio-search';
 import { literalTurkishSearch } from '../db/literal-search';
 import { computePayloadHash } from '../mutations/canonical';
 import type { WorkTaskDto } from '../../shared/types';
@@ -389,7 +390,7 @@ async function loadTaskPage(input: {
   readonly policyHealthReadScope: 'ASSIGNED' | 'AGENCY' | null;
   readonly canSeeUnassigned: boolean;
   readonly cursor: TaskCursor | null;
-  readonly search?: { predicate: string; needle: string };
+  readonly search?: { predicate: string; params: string[] };
   readonly searchFingerprint?: string;
   readonly limit: number;
   readonly queue: 'WORK' | 'UNASSIGNED' | 'REASSIGNMENT' | 'UNIFIED';
@@ -546,7 +547,7 @@ async function loadTaskPage(input: {
     .bind(
       ...values,
       ...general.args,
-      ...(input.search ? [input.search.needle] : []),
+      ...(input.search ? input.search.params : []),
       input.limit + 1,
     );
   // Targeted reads use the request-bound batch's live session assertion.
@@ -659,7 +660,11 @@ function toDto(
 export async function listTodayTasks(
   context: AuthenticatedUserContext,
   db: D1Database,
-  query: TodayTasksQuery & { readonly customerId?: string; readonly planOnly?: boolean },
+  query: TodayTasksQuery & {
+    readonly customerId?: string;
+    readonly planOnly?: boolean;
+    readonly remindersOnly?: boolean;
+  },
   exactTaskId?: string,
   renewalReadAuthorization?: RenewalReadAuthorization,
 ): Promise<TodayTasksResponseData> {
@@ -724,7 +729,7 @@ export async function listTodayTasks(
   const nowIso = now.toISOString();
   const todayLocalDate = localDate(now, agency.timezone);
   // Search only fields that the matching queue row can disclose.
-  const search = query.q
+  const literal = query.q
     ? literalTurkishSearch(
         `customer_display_name || ' ' ||
          COALESCE(CASE WHEN can_read_policy=1 THEN policy_number END, '') || ' ' ||
@@ -734,7 +739,16 @@ export async function listTodayTasks(
         query.q,
       )
     : undefined;
-  const searchFingerprint = search && (await computePayloadHash(search.needle));
+  const match = query.q && searchCustomers(active.agencyId, query.q);
+  const search = literal
+    ? {
+        predicate: match
+          ? `(${literal.predicate} OR customer_id IN (${match.sql}))`
+          : literal.predicate,
+        params: [literal.needle, ...(match ? match.params : [])],
+      }
+    : undefined;
+  const searchFingerprint = literal && (await computePayloadHash(literal.needle));
   const cursorScopes = {
     agencyId: active.agencyId,
     membershipId: active.id,
@@ -754,7 +768,7 @@ export async function listTodayTasks(
   });
   if (unassignedCursor && !canSeeUnassigned) throw new TaskForbiddenError();
   const pageInput = {
-    canReadRenewals,
+    canReadRenewals: canReadRenewals && !query.remindersOnly,
     exactTaskId,
     planOnly: query.planOnly,
     customerId: query.customerId,

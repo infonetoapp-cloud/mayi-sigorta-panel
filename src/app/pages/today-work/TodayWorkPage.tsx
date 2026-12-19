@@ -1,3 +1,4 @@
+import { searchText } from '../../search-text';
 import {
   useCallback,
   useEffect,
@@ -659,15 +660,15 @@ function Workspace({ owner }: { owner: boolean }) {
     buttons.current.get(row.taskId)?.focus();
   }
   const hasMore = queue.view === 'UNASSIGNED' ? queue.data?.unassignedHasMore : queue.data?.hasMore;
-  const draftSearch = queueSearch.trim().toLocaleLowerCase('tr-TR');
+  const draftSearch = searchText(queueSearch);
   const appliedSearch = queueSearch.trim() === queue.searchTerm;
   const visibleItems = items.filter(
     (task) =>
       (queueBucket === 'ALL' || task.bucket === queueBucket) &&
       (appliedSearch ||
-        `${task.customerDisplayName} ${task.policyNumber ?? ''} ${task.kind === 'GENERAL' ? '' : (task.policyVehicleLabel ?? '')} ${task.title} ${task.kind === 'GENERAL' ? (task.branchName ?? '') : (task.policyBranchName ?? '')}`
-          .toLocaleLowerCase('tr-TR')
-          .includes(draftSearch)),
+        searchText(
+          `${task.customerDisplayName} ${task.customerPhone ?? ''} ${task.policyNumber ?? ''} ${task.kind === 'GENERAL' ? '' : (task.policyVehicleLabel ?? '')} ${task.title} ${task.kind === 'GENERAL' ? (task.branchName ?? '') : (task.policyBranchName ?? '')}`,
+        ).includes(draftSearch)),
   );
   const operationIds: Array<keyof typeof workSectionLabels> = ['communication', 'task', 'outcomes'];
   const activeOperation =
@@ -914,7 +915,7 @@ function Workspace({ owner }: { owner: boolean }) {
               maxLength={80}
               value={queueSearch}
               onChange={(event) => setQueueSearch(event.target.value)}
-              placeholder="Müşteri, branş veya poliçe"
+              placeholder="Ad, telefon, plaka veya poliçe no"
             />
             <Button type="submit" variant="outline" aria-label="Tüm yetkili takiplerde ara">
               Ara

@@ -179,7 +179,7 @@ async function checkVehicleReview(page, index) {
   const rows = page.getByRole('rowheader');
   await rows.nth(19).waitFor();
   const readyMs = await page.evaluate(() => Math.round(globalThis.performance.now()));
-  const search = page.getByRole('searchbox', { name: 'Poliçe numarası' });
+  const search = page.getByRole('searchbox', { name: 'Poliçe ara' });
   const numbered = page.locator('.policy-number-link');
   const numbers = async () => (await numbered.allTextContents()).map((s) => s.trim());
   const response = () =>
@@ -351,7 +351,8 @@ async function checkPortfolio(page, index) {
         fullPage: true,
       });
       await page.getByRole('button', { name: /Deniz Yılmaz telefonunu göster/ }).click();
-      await page.getByText('Telefon belirtilmedi').waitFor();
+      const missing = region.locator('.renewal-contact').filter({ hasText: 'Telefon yok' });
+      await missing.getByRole('button', { name: 'Telefon ekle', exact: true }).waitFor();
       assert(
         await page.evaluate(
           () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth + 1,
@@ -1761,7 +1762,7 @@ async function checkCustomerProfile(page) {
     İletişim: 'İletişim bilgileri',
     'Poliçeler ve yenilemeler': 'Poliçeler',
     Araçlar: 'Araçlar',
-    'Teklif geçmişi': 'Teklif çalışmaları',
+    'Diğer müşteri işlemleri': 'Müşteri işlemleri',
   };
   const edge = (a, b) => {
     if (Math.abs(a - b) > 1) console.error('CUSTOMER_PROFILE_GEOMETRY', stage, a, b);
@@ -1823,6 +1824,11 @@ async function checkCustomerProfile(page) {
       edge(section.content.left, overview.content.left);
       edge(section.content.right, overview.content.right);
     }
+    stage = `profile-offer-history-${width}`;
+    assert.equal(await nav.getByRole('link', { name: 'Teklif geçmişi' }).count(), 0);
+    await page.getByRole('link', { name: 'Teklif geçmişi', exact: true }).click();
+    await page.getByRole('heading', { name: 'Teklif çalışmaları', exact: true }).first().waitFor();
+    assert.ok((await measure()).maxScroll <= 0, `Teklif geçmişi overflows at ${width}px`);
     await nav.getByRole('link', { name: 'Geçmiş', exact: true }).click();
     await page.getByRole('link', { name: 'Not ekle', exact: true }).click();
     await page.getByRole('heading', { name: 'Müşteri Notları', exact: true }).waitFor();
@@ -2543,7 +2549,7 @@ try {
     const savedPolicy = await saveDemoPolicy(page, policyNumber);
     await page.goto('https://localhost:8443/policies');
     await page.getByRole('heading', { name: 'Poliçeler', exact: true }).waitFor();
-    await page.getByLabel('Poliçe numarası', { exact: true }).fill(policyNumber);
+    await page.getByRole('searchbox', { name: 'Poliçe ara', exact: true }).fill(policyNumber);
     await page.locator('.policy-advanced-filters summary').click();
     await page.getByLabel('Eşleştirme', { exact: true }).selectOption('exact');
     await page.getByRole('button', { name: 'Filtreleri uygula', exact: true }).click();
@@ -2599,8 +2605,11 @@ try {
         'Zeyiller (poliçe değişiklikleri)',
         'Harici kayıt numaraları',
       ]) {
-        if (name === 'Sigortalılar ve lehtarlar')
+        if (name === 'Sigortalılar ve lehtarlar') {
           await page.getByText('Diğer işlemler', { exact: true }).click();
+          if (!(await page.getByRole('link', { name, exact: true }).isVisible()))
+            await page.getByText('Eski kayıtlar', { exact: true }).click();
+        }
         await page.getByRole('link', { name, exact: true }).click();
         await page.getByRole('heading', { name, exact: true }).waitFor();
         await page.getByText('Bu bölümde kayıt bulunmuyor.', { exact: true }).waitFor();
@@ -2684,6 +2693,7 @@ try {
         .bind(Math.floor(Date.now() / 1000), 'demo-user-' + user.id)
         .run();
       await page.getByText('Diğer işlemler', { exact: true }).click();
+      await page.getByText('Eski kayıtlar', { exact: true }).click();
       await page.getByRole('link', { name: 'Sigortalılar ve lehtarlar', exact: true }).click();
     } else {
       await page.getByRole('button', { name: 'Hesap menüsü', exact: true }).click();

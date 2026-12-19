@@ -1,4 +1,4 @@
-import { literalTurkishSearch } from '../db/literal-search';
+import { portfolioMatch } from '../customers/portfolio-search';
 import { z } from 'zod';
 import type { AuthenticatedUserContext } from '../auth/identity';
 import { evaluateAuthorization } from '../auth/authorization';
@@ -186,14 +186,6 @@ export async function financeActivity(
     totals,
   };
 }
-function financeSearch(text: string, customerOnly = false) {
-  const plate =
-    "(SELECT json_extract(v.details_json,'$.plate') FROM policy_vehicle_snapshots v WHERE v.agency_id=p.agency_id AND v.policy_id=p.id)";
-  const value = customerOnly
-    ? 'c.display_name'
-    : `c.display_name||char(31)||p.policy_number||char(31)||coalesce(${plate},'')`;
-  return literalTurkishSearch(`replace(${value},' ','')`, text.replace(/\s+/g, ''));
-}
 
 // The open debt list stays authoritative for balances. Additional matches are
 // discovery only and the chosen policy and balance are re-read before entry.
@@ -218,9 +210,9 @@ function paymentCandidates(
     }
   }
   if (q.q) {
-    const match = financeSearch(q.q);
+    const match = portfolioMatch(active(ctx).agencyId, q.q);
     where.push(match.predicate);
-    values.push(match.needle);
+    values.push(...match.params);
   }
   // The ordinary screen includes only policies awaiting an explicit open-term
   // confirmation. A deliberate lookup also finds other policies and paid debts.
@@ -240,7 +232,7 @@ function paymentCandidates(
   if (q.q && !q.customerId && !q.policyId && !q.branchId) {
     // A namesake with no accessible policy must not disappear just because
     // another customer has a debt. Apply the same visibility gate inside NOT EXISTS.
-    const match = financeSearch(q.q, true);
+    const match = portfolioMatch(active(ctx).agencyId, q.q, { customerOnly: true });
     candidates.push(`SELECT NULL,NULL,c.id,c.display_name,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,2,c.id
       FROM customers c JOIN agency_memberships m ON m.agency_id=c.agency_id
       JOIN users u ON u.id=m.user_id JOIN agencies a ON a.id=m.agency_id
@@ -248,7 +240,7 @@ function paymentCandidates(
       AND NOT EXISTS(SELECT 1 FROM policies p JOIN insurance_branches b ON b.agency_id=p.agency_id AND b.id=p.branch_id
          WHERE p.agency_id=c.agency_id AND p.customer_id=c.id AND ${g.sql}
          AND ((p.status='ACTIVE' AND p.archived_at IS NULL) OR EXISTS(SELECT 1 FROM finance_receivables debt WHERE debt.agency_id=p.agency_id AND debt.policy_id=p.id AND debt.status='ACTIVE')))`);
-    values.push(...g.params, match.needle, ...g.params);
+    values.push(...g.params, ...match.params, ...g.params);
   }
   if (after) values.push(after.extra, after.id);
   return db
@@ -311,9 +303,9 @@ export async function listFinance(
     params.push(q.branchId);
   }
   if (q.q) {
-    const { predicate, needle } = financeSearch(q.q);
+    const { predicate, params: terms } = portfolioMatch(active(ctx).agencyId, q.q);
     where.push(predicate);
-    params.push(needle);
+    params.push(...terms);
   }
   const binding = await computePayloadHash({
     actor: ctx.userId,

@@ -48,7 +48,8 @@ it('associates product selectors and edit controls without changing catalog iden
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Ürünler' }));
   });
-  await screen.findByText('Sentetik');
+  await screen.findByRole('rowheader', { name: /Sentetik/ });
+  expect(associated('Sigorta şirketine göre göster').value).toBe('');
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Yeni kayıt ekle' }));
   });

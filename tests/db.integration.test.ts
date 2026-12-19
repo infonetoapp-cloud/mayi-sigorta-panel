@@ -642,6 +642,7 @@ describe('M1-T03 gerçek yerel D1 identity/agency sözleşmesi', () => {
       'customer_notes_validate_insert',
       'customer_search_terms_insert',
       'customer_search_terms_update',
+      'customer_suffix_insert',
       'customer_vehicles_parent_immutable',
       'finance_entry_insert_guard',
       'finance_entry_no_delete',

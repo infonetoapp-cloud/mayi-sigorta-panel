@@ -11,6 +11,8 @@
  * 5. Tüm mutasyonlar sunucu mülkiyetindeki kapalı CustomerDomainCommand yürütücüsüne iletilir.
  */
 
+import { evaluatePortfolioRead } from '../auth/authorization';
+import { identifiers } from './portfolio-search';
 import { z } from 'zod';
 import {
   nationalIdSchema,
@@ -993,8 +995,7 @@ export async function listCustomers(
     }
   }
 
-  // Y3: Arama, indeksli belirteç tablosundan aday kimlikleri sürer (CROSS JOIN sırası sabitler);
-  // müşteri satırları yalnız eşleşenler için okunur.
+  // Search candidates by id before sorting, even for a very common term.
   const term = typeof query.search === 'string' ? query.search.trim() : '';
   let from = 'customers';
   const fromParams: unknown[] = [];
@@ -1009,9 +1010,41 @@ export async function listCustomers(
         throw new ValidationError('Müşteri araması en az 2 karakter olmalıdır.');
       throw error;
     }
-    const match = customerIdsMatchingSql(agencyId, tokens);
-    from = `(${match.sql}) AS search_match CROSS JOIN customers ON customers.id = search_match.customer_id`;
-    fromParams.push(...match.params);
+    let includePolicies = false;
+    let candidates = '';
+    const lookup = identifiers(agencyId, term);
+    if (lookup.selects.length) {
+      const { related: policy, health } = await evaluatePortfolioRead(
+        db,
+        context,
+        agencyId,
+        'coverage',
+        false,
+      );
+      if (
+        policy?.decision === 'ALLOW' &&
+        (policy.effectiveScope === 'AGENCY' || policy.effectiveScope === 'ASSIGNED')
+      ) {
+        includePolicies = true;
+        const restrictions = ['sp.agency_id=?'];
+        fromParams.push(...lookup.params, agencyId);
+        if (policy.effectiveScope === 'ASSIGNED') {
+          restrictions.push('(sp.assignee_membership_id=? OR sc.assignee_membership_id=?)');
+          fromParams.push(activeMembership.id, activeMembership.id);
+        }
+        if (health?.decision !== 'ALLOW') restrictions.push("sb.data_classification='GENERAL'");
+        else if (health.effectiveScope === 'ASSIGNED') {
+          restrictions.push(
+            "(sb.data_classification='GENERAL' OR sp.assignee_membership_id=? OR sc.assignee_membership_id=?)",
+          );
+          fromParams.push(activeMembership.id, activeMembership.id);
+        }
+        candidates += ` UNION ALL SELECT sp.customer_id FROM (${lookup.selects.join(' UNION ')}) hit CROSS JOIN policies sp ON sp.id=hit.id CROSS JOIN insurance_branches sb ON sb.agency_id=sp.agency_id AND sb.id=sp.branch_id CROSS JOIN customers sc ON sc.agency_id=sp.agency_id AND sc.id=sp.customer_id WHERE ${restrictions.join(' AND ')}`;
+      }
+    }
+    const match = customerIdsMatchingSql(agencyId, tokens, includePolicies);
+    fromParams.unshift(...match.params);
+    from = `(SELECT DISTINCT customer_id FROM (${match.sql}${candidates})) search_match CROSS JOIN customers ON customers.id = search_match.customer_id`;
   }
 
   // Kararlı imleç (Strict cursor decode & sort/order match)

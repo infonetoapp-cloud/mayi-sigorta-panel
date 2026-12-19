@@ -141,8 +141,8 @@ describe('renewal analysis charts', () => {
     expect(region.querySelector('[data-outcome]')).toBeNull();
     empty.unmount();
     mount('?period=due', { ...summary, counts: counts(10, 0, 0, 10) });
-    const allOpen = await screen.findByRole('region', { name: 'Yenileme oranı' });
-    expect(allOpen.querySelector('.analysis-hero-value')?.textContent).toBe('%0');
+    const allOpen = await screen.findByRole('region', { name: 'Sonuç bekliyor' });
+    expect(allOpen.querySelector('.analysis-hero-value')?.textContent).toBe('10 açık');
     expect(allOpen.querySelectorAll('[data-outcome]')).toHaveLength(1);
     expect(allOpen.querySelector('[data-outcome="open"]')?.getAttribute('stroke-dasharray')).toBe(
       '100 100',

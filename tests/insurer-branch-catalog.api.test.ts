@@ -131,7 +131,7 @@ it('extends the Turkish catalog exactly once and registers health and motor poli
       await count(
         "insurance_products WHERE insurer_id=(SELECT id FROM insurers WHERE code='SYNTH')",
       ),
-    ).toBe(16);
+    ).toBe(18);
     expect(newId).toBeTruthy();
     const customerId = await create('customers', {
       type: 'INDIVIDUAL',
@@ -182,6 +182,108 @@ it('extends the Turkish catalog exactly once and registers health and motor poli
     ).run();
     await runMigration();
     expect(await count("insurance_products WHERE insurer_id='HDI' AND status='ACTIVE'")).toBe(15);
+    // New and historic branches have to work even without an Anadolu product.
+    await sql(
+      "INSERT INTO insurers (id,agency_id,code,name,status) VALUES ('off',?,'OFF','Eski','INACTIVE')",
+    )
+      .bind(agency)
+      .run();
+    await sql(
+      "INSERT INTO insurance_branches(id,agency_id,code,name,status) VALUES('off-b',?,'OFF','Kapalı','INACTIVE')",
+    )
+      .bind(agency)
+      .run();
+    const key = crypto.randomUUID();
+    const addBranch = async () =>
+      f.request(
+        '/api/catalogs/branches',
+        'POST',
+        cookie,
+        { code: 'HEKIM', name: 'Hekim Sorumluluk' },
+        await f.csrf(cookie),
+        { 'idempotency-key': key },
+      );
+    const branch = await addBranch();
+    expect(branch.status, await branch.clone().text()).toBe(201);
+    const branchId = ((await branch.json()) as { data: { id: string } }).data.id;
+    expect((await addBranch()).status).toBe(201);
+    const match = await sql('SELECT id,insurer_id FROM insurance_products WHERE branch_id=?')
+      .bind(branchId)
+      .all<{ id: string; insurer_id: string }>();
+    expect(match.results).toHaveLength(62);
+    expect(new Set(match.results.map((p) => p.insurer_id)).size).toBe(62);
+    expect(new Set(match.results.map((p) => p.id)).size).toBe(62);
+    expect(match.results.some((p) => ['off', 'other-i'].includes(p.insurer_id))).toBe(false);
+    await create('policies', {
+      customerId,
+      insurerId: 'MARPFRE',
+      branchId,
+      productId: match.results.find((p) => p.insurer_id === 'MARPFRE')!.id,
+      paymentMethodId: 'pay',
+      policyNumber: 'NEW-HEKIM',
+      startDate: '2026-12-01',
+      endDate: '2027-12-01',
+      grossPremium: '100',
+      currency: 'TRY',
+      installmentCount: null,
+    });
+    await sql(
+      "INSERT INTO insurance_branches(id,agency_id,code,name) VALUES('legacy',?,'1','Eski branş')",
+    )
+      .bind(agency)
+      .run();
+    const fill = () => sql(readFileSync('db/migrations/0052_branch_coverage.sql', 'utf8')).run();
+    const previous = await rows();
+    await fill();
+    const after = await rows();
+    expect(after).toEqual(expect.arrayContaining(previous));
+    expect(await count("insurance_products WHERE branch_id='legacy'")).toBe(62);
+    expect(
+      await count("insurance_products WHERE branch_id='off-b' OR insurer_id IN ('off','other-i')"),
+    ).toBe(0);
+    expect(
+      await count(
+        "insurance_products WHERE insurer_id='HDI' AND branch_id='b0' AND status='ACTIVE'",
+      ),
+    ).toBe(0);
+    await fill();
+    expect(await rows()).toEqual(after);
+    await sql("INSERT INTO insurers(id,agency_id,code,name) VALUES('reopen',?,'REOPEN','Eski')")
+      .bind(agency)
+      .run();
+    await sql(
+      "INSERT INTO insurance_products(id,agency_id,insurer_id,branch_id,code,name,status) VALUES('closed-item',?,'reopen','b0','OLD01','Kapalı ürün','INACTIVE')",
+    )
+      .bind(agency)
+      .run();
+    await sql("UPDATE insurers SET status='INACTIVE',version=2 WHERE id='reopen'").run();
+    const reopenKey = crypto.randomUUID();
+    const reopen = async (idempotencyKey: string) =>
+      f.request(
+        '/api/catalogs/insurers/reopen',
+        'PATCH',
+        cookie,
+        { expectedVersion: 2, name: 'Eski', reactivate: true },
+        await f.csrf(cookie),
+        { 'idempotency-key': idempotencyKey },
+      );
+    const activated = await reopen(reopenKey);
+    expect(activated.status, await activated.clone().text()).toBe(200);
+    expect((await reopen(reopenKey)).status).toBe(200);
+    expect((await reopen(crypto.randomUUID())).status).toBe(409);
+    expect(await count("insurers WHERE id='reopen' AND status='ACTIVE' AND version=3")).toBe(1);
+    expect(await count("insurance_products WHERE insurer_id='reopen' AND status='ACTIVE'")).toBe(
+      (await count("insurance_branches WHERE agency_id='agency-auth-test' AND status='ACTIVE'")) -
+        1,
+    );
+    expect(
+      await count(
+        "insurance_products WHERE insurer_id='reopen' AND branch_id='b0' AND status='ACTIVE'",
+      ),
+    ).toBe(0);
+    expect(await count("insurance_products WHERE insurer_id='reopen' AND branch_id='off-b'")).toBe(
+      0,
+    );
   } finally {
     await f.mf.dispose();
   }

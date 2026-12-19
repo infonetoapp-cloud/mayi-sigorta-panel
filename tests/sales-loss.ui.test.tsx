@@ -11,6 +11,7 @@ afterEach(() => {
 const ok = (data: unknown) => Response.json({ success: true, data });
 function setup(
   options: {
+    direct?: boolean;
     unknown?: boolean;
     proofFail?: boolean;
     conflict?: boolean;
@@ -25,7 +26,8 @@ function setup(
   const bodies: string[] = [],
     keys: string[] = [],
     changed = vi.fn(),
-    risk = vi.fn();
+    risk = vi.fn(),
+    returnToList = vi.fn();
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url.includes('csrf-token')) return ok({ token: 'csrf' });
@@ -74,7 +76,13 @@ function setup(
             cycleDate: '2026-12-31',
             renewalWindowDays: 30,
             canCreateFollowup: options.canCreate ?? true,
-            lossReasons: [{ id: 'reason1', code: 'PRICE', name: 'Fiyat uygun bulunmadı' }],
+            lossReasons: [
+              {
+                id: 'reason1',
+                code: options.direct ? 'OTHER' : 'PRICE',
+                name: 'Fiyat uygun bulunmadı',
+              },
+            ],
           });
     if (url.includes('/loss-operations/')) {
       reads++;
@@ -87,6 +95,8 @@ function setup(
   render(
     <MemoryRouter>
       <SalesLossSection
+        directLoss={options.direct}
+        returnToList={options.direct ? returnToList : undefined}
         caseId="c1"
         result="OPEN"
         canOperate={() => true}
@@ -95,8 +105,32 @@ function setup(
       />
     </MemoryRouter>,
   );
-  return { fetcher, changed, risk, bodies, keys, posts: () => posts };
+  return { fetcher, changed, risk, returnToList, bodies, keys, posts: () => posts };
 }
+it('opens an inbox loss without a draft and protects changes to next year before save', async () => {
+  const f = setup({ direct: true });
+  const date = await screen.findByLabelText(/Sonraki vade/);
+  expect(screen.getByRole('heading', { name: 'Yenilenmedi olarak kapat' })).toBeTruthy();
+  await waitFor(() => expect(f.risk).toHaveBeenLastCalledWith({ dirty: false, unresolved: false }));
+  fireEvent.change(date, { target: { value: '2027-12-23' } });
+  await waitFor(() => expect(f.risk).toHaveBeenLastCalledWith({ dirty: true, unresolved: false }));
+  const back = screen.getByRole('button', { name: 'Yenilemelere dön' });
+  fireEvent.click(back);
+  expect(f.returnToList).not.toHaveBeenCalled();
+  fireEvent.click(await screen.findByRole('button', { name: 'Forma dön' }));
+  expect((date as HTMLInputElement).value).toBe('2027-12-23');
+  fireEvent.click(back);
+  fireEvent.click(await screen.findByRole('button', { name: 'Taslağı bırak ve ayrıl' }));
+  expect(f.returnToList).toHaveBeenCalledOnce();
+  expect(f.posts()).toBe(0);
+});
+it('returns an untouched inbox loss to the list with no confirmation or write', async () => {
+  const f = setup({ direct: true });
+  await screen.findByLabelText(/Sonraki vade/);
+  fireEvent.click(screen.getByRole('button', { name: 'Yenilemelere dön' }));
+  expect(f.returnToList).toHaveBeenCalledOnce();
+  expect(f.posts()).toBe(0);
+});
 async function edit() {
   fireEvent.click(screen.getByRole('button', { name: 'Poliçelendirilmedi' }));
   await screen.findByRole('form', { name: 'Teklif çalışmasını kapat' });
