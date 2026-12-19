@@ -2549,7 +2549,7 @@ try {
     const savedPolicy = await saveDemoPolicy(page, policyNumber);
     await page.goto('https://localhost:8443/policies');
     await page.getByRole('heading', { name: 'Poliçeler', exact: true }).waitFor();
-    await page.getByLabel('Poliçe numarası', { exact: true }).fill(policyNumber);
+    await page.getByRole('searchbox', { name: 'Poliçe ara', exact: true }).fill(policyNumber);
     await page.locator('.policy-advanced-filters summary').click();
     await page.getByLabel('Eşleştirme', { exact: true }).selectOption('exact');
     await page.getByRole('button', { name: 'Filtreleri uygula', exact: true }).click();
