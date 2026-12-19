@@ -173,7 +173,7 @@ export async function openDemo(
         "INSERT INTO payment_methods(id,agency_id,code,name,supports_installments,max_installments) VALUES('demo-payment','demo-agency','CASH','Peşin',0,12)",
       ),
       db.prepare(
-        "INSERT INTO loss_reasons(id,agency_id,code,name) VALUES('demo-loss-price','demo-agency','PRICE','Fiyat nedeniyle'),('demo-loss-other','demo-agency','OTHER','Diğer')",
+        "INSERT INTO loss_reasons(id,agency_id,code,name) VALUES('demo-loss-price','demo-agency','PRICE','Fiyat nedeniyle'),('demo-loss-other','demo-agency','OTHER','Diğer'),('demo-loss-sale','demo-agency','VEHICLE_SOLD','Araç veya konut satıldı'),('demo-loss-payment','demo-agency','PAYMENT_DIFFICULTY','Ödeme yapılamadı'),('demo-loss-request','demo-agency','CUSTOMER_REQUEST','Müşteri talebi')",
       ),
       db.prepare(
         "INSERT INTO agency_settings(id,agency_id,default_insurer_id) VALUES('demo-settings','demo-agency','demo-insurer')",

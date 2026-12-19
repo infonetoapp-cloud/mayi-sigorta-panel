@@ -1,3 +1,4 @@
+import { PolicyCancelLink } from './PolicyCancelLink';
 import { usePolicyAccess } from './use-policy-access';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ArrowRight, Plus, Search, SlidersHorizontal } from 'lucide-react';
@@ -412,6 +413,14 @@ export default function PolicyListPage() {
                         {vehicleIssueLabels[policy.labels.vehicleIssue]}{' '}
                         <ArrowRight size={14} aria-hidden="true" />
                       </Link>
+                    )}
+                    {access.update && access.customer && status !== 'VEHICLE_REVIEW' && (
+                      <PolicyCancelLink
+                        policy={policy}
+                        state={{ policyList: listUrl, listPositionKey }}
+                        remember={rememberPosition}
+                        target={policy.id}
+                      />
                     )}
                     {policy.archivedAt && policy.status !== 'ACTIVE' && (
                       <small>{policyStatusLabel[policy.status]}</small>

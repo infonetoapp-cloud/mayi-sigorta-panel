@@ -47,11 +47,26 @@ afterAll(async () => {
   await f?.mf.dispose();
 });
 
-it('provisions default payment methods in one batch, preserving replay and auth isolation', async () => {
+it('provisions cancellation reasons and default payment methods in one batch, preserving replay and auth isolation', async () => {
   const db = (await remote.openRemoteAdminDatabase(target, env, fetch)) as D1Database;
   const first = await provisionInitialAgency(db, target);
   const firstBatch = calls[0]!.batch!;
-  expect(firstBatch).toHaveLength(9);
+  expect(firstBatch).toHaveLength(13);
+  const reasons = async () =>
+    (
+      await f.db
+        .prepare('SELECT id,code,status FROM loss_reasons WHERE agency_id=? ORDER BY code')
+        .bind(target.agencyId)
+        .all()
+    ).results;
+  const seeded = await reasons();
+  expect(seeded.map((r) => r.code)).toEqual([
+    'CUSTOMER_REQUEST',
+    'OTHER',
+    'PAYMENT_DIFFICULTY',
+    'VEHICLE_SOLD',
+  ]);
+  expect(seeded.every((r) => r.status === 'ACTIVE')).toBe(true);
   const paymentRows = [
     {
       code: 'CRM_CASH_TRANSFER',
@@ -78,6 +93,7 @@ it('provisions default payment methods in one batch, preserving replay and auth 
     ),
   ).toBe(false);
   expect(await provisionInitialAgency(db, target)).toEqual(first);
+  expect(await reasons()).toEqual(seeded);
   await expect(
     provisionInitialAgency(db, { ...target, agencyId: 'conflicting-agency' }),
   ).rejects.toThrow();

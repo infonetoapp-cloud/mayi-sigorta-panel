@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { beforeAll, afterAll, it, expect } from 'vitest';
 import { localAuthFixture } from './support/local-auth-fixture';
+import { verifyFinanceRecovery } from '../scripts/recovery/finance-data-proof';
 import { verifyPolicyLifecycleRecovery } from '../scripts/recovery/policy-lifecycle-proof';
 import { ensureRenewalForPolicy } from '../src/server/renewals/generation';
 let f: Awaited<ReturnType<typeof localAuthFixture>>,
@@ -87,7 +88,7 @@ async function write(
 ) {
   return f.request(path, method, cookie, body, await f.csrf(cookie), { 'idempotency-key': key });
 }
-async function make(open = false) {
+async function make(open = false, initial?: string) {
   const response = await write('/api/policies', {
     customerId,
     insurerId: 'cancel-i',
@@ -100,6 +101,12 @@ async function make(open = false) {
     grossPremium: '1234.56',
     currency: 'TRY',
     installmentCount: null,
+    ...(initial && {
+      finance: {
+        dueDate: '',
+        initial: { amount: initial, method: 'BANK', receivedDate: agencyDateAfter(-30) },
+      },
+    }),
   });
   expect(response.status, await response.clone().text()).toBe(201);
   return ((await response.json()) as { data: { id: string; version: number } }).data;
@@ -238,6 +245,67 @@ it('closes its real renewal and primary Task atomically, leaving another policy 
       .first<{ n: number }>())!.n,
   ).toBe(2);
 });
+it.each(['456.78', '1234.56'])(
+  'keeps the customer, sibling renewal, all debts and payments unchanged when a sold policy has %s paid',
+  async (initial) => {
+    const sold = await make(true, initial),
+      sibling = await make(true, '100.00');
+    const snapshot = async () =>
+      Promise.all(
+        [
+          f.db.prepare('SELECT * FROM customers WHERE id=?').bind(customerId),
+          f.db
+            .prepare('SELECT * FROM policies WHERE customer_id=? AND id<>? ORDER BY id')
+            .bind(customerId, sold.id),
+          f.db
+            .prepare('SELECT * FROM renewal_opportunities WHERE expiring_policy_id=?')
+            .bind(sibling.id),
+          f.db
+            .prepare(
+              'SELECT * FROM tasks WHERE renewal_id IN (SELECT id FROM renewal_opportunities WHERE expiring_policy_id=?)',
+            )
+            .bind(sibling.id),
+          f.db.prepare('SELECT * FROM finance_receivables ORDER BY id'),
+          f.db.prepare('SELECT * FROM finance_entries ORDER BY id'),
+          f.db.prepare('SELECT * FROM finance_revisions ORDER BY id'),
+        ].map(async (s) => (await s.all()).results),
+      );
+    const before = await snapshot();
+    expect(before[2]).toHaveLength(1);
+    expect(before[3]).toMatchObject([{ status: 'OPEN' }]);
+    expect(before[4]?.length).toBeGreaterThanOrEqual(2);
+    expect(before[5]?.length).toBeGreaterThanOrEqual(2);
+    const c = await context(sold.id, 'cancel', member);
+    expect(c.expectedRenewal).toBeTruthy();
+    const res = await write(
+      '/api/policies/' + sold.id + '/cancel',
+      input(c),
+      crypto.randomUUID(),
+      member,
+    );
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await snapshot()).toEqual(before);
+    expect(
+      await f.db.prepare('SELECT status FROM policies WHERE id=?').bind(sold.id).first(),
+    ).toEqual({ status: 'CANCELLED' });
+    await verifyFinanceRecovery(async (sql) => (await f.db.prepare(sql).all()).results);
+  },
+);
+
+it('prevents a sale with an impossible legacy period while preserving the original policy', async () => {
+  const p = await make();
+  await f.db
+    .prepare("UPDATE policies SET end_date='2099-02-31',version=version+1 WHERE id=?")
+    .bind(p.id)
+    .run();
+  const c = await context(p.id);
+  const r = await write('/api/policies/' + p.id + '/cancel', input(c));
+  expect(r.status).toBe(400);
+  expect(await f.db.prepare('SELECT status FROM policies WHERE id=?').bind(p.id).first()).toEqual({
+    status: 'ACTIVE',
+  });
+});
+
 it('rejects stale context, invalid dates/reasons, missing CSRF, oversized JSON and cross agency', async () => {
   const p = await make(),
     c = await context(p.id),

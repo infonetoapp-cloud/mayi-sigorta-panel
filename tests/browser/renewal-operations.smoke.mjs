@@ -164,6 +164,9 @@ try {
         plate: '06 BBB 222',
       },
     ];
+    if (process.argv.includes('--cancel')) {
+      scenarios.push({ ...scenarios[2], id: 'second-home', old: 'SENTETIK-KONUT-2' });
+    }
     if (process.argv.includes('--two-staff')) {
       scenarios.push({ ...scenarios[2], id: 'race', old: 'RACE-HOME', customer: 'quick-company' });
     }
@@ -228,7 +231,126 @@ try {
     }
     return { scenarios, originId, evidence };
   };
-  if (process.argv.includes('--registration')) {
+  if (process.argv.includes('--cancel')) {
+    const { scenarios, originId } = await seedRenewalMatrix();
+    const [, car, home, other, secondHome] = scenarios;
+    const profile = origin + '/customers/renew-multi?section=policies';
+    const list = origin + '/policies?search=SENTETIK&searchMode=prefix';
+    const select = (actor, item) =>
+      actor.getByRole('link', { name: 'İptal et · ' + item.old, exact: true });
+    const read = async (item) =>
+      demo.db
+        .prepare(
+          `SELECT p.status,r.state,t.status task FROM policies p
+    JOIN renewal_opportunities r ON r.expiring_policy_id=p.id JOIN tasks t ON t.renewal_id=r.id WHERE p.id=?`,
+        )
+        .bind(originId(item, 'policy'))
+        .first();
+    const before = await read(other);
+    const vehicles = async () =>
+      (
+        await demo.db
+          .prepare(
+            "SELECT * FROM policy_vehicle_snapshots WHERE customer_id='renew-multi' ORDER BY policy_id",
+          )
+          .all()
+      ).results;
+    const plates = await vehicles();
+    assert.equal(plates.length, 2);
+    const owner = await browser.newPage({
+      ignoreHTTPSErrors: true,
+      viewport: { width: 1440, height: 900 },
+    });
+    owner.setDefaultTimeout(15000);
+    await owner.goto(origin);
+    await owner.getByLabel('E-posta', { exact: true }).fill(app.DEMO_USERS[0].email);
+    await owner.getByLabel('Şifre', { exact: true }).fill(passwords[0]);
+    await owner.getByRole('button', { name: 'Giriş Yap' }).click();
+    await owner.getByRole('heading', { name: 'Yenilemeler', exact: true }).waitFor();
+    for (const [actor, item, url, width] of [
+      [page, car, profile, 320],
+      [owner, home, list, 1440],
+    ]) {
+      stage = 'cancel-' + item.id;
+      await actor.setViewportSize({ width, height: 875 });
+      await actor.goto(url);
+      await select(actor, item).waitFor();
+      const fits = () =>
+        actor.evaluate(
+          () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth,
+        );
+      assert(await fits());
+      await select(actor, item).scrollIntoViewIfNeeded();
+      await actor.screenshot({ path: 'dist/cancel-list-' + width + '.png' });
+      await select(actor, item).click();
+      const form = actor.getByRole('form', { name: 'İptal bilgileri' });
+      await form.waitFor();
+      const context = actor.getByLabel('İlgili kayıt');
+      await context.getByText(item.old, { exact: true }).waitFor();
+      await context.getByText(item.plate ? /34 AAA 111/ : /Konut/).waitFor();
+      assert(!(await context.innerText()).includes(other.old));
+      const sale = form.getByLabel('Araç veya konut satıldı');
+      assert.equal(await sale.isChecked(), false);
+      await sale.check();
+      assert.equal(await form.getByLabel(/Açıklama/).count(), 0);
+      assert(await fits());
+      await actor.screenshot({ path: 'dist/cancel-' + width + '.png', fullPage: true });
+      if (item === car) {
+        await form.getByRole('button', { name: 'Vazgeç' }).click();
+        await actor.waitForURL(url);
+        assert.deepEqual(await read(car), before);
+        await select(actor, item).click();
+        await sale.check();
+        await owner.goto(list);
+        await select(owner, item).click();
+        await owner.getByLabel('Araç veya konut satıldı').check();
+      }
+      stage = 'save-' + item.id;
+      await form.getByRole('button', { name: 'İptali kaydet' }).click();
+      await actor.getByText(/Poliçe iptal edildi\. İlgili açık/).waitFor();
+      assert.deepEqual(await read(item), { status: 'CANCELLED', state: 'LOST', task: 'COMPLETED' });
+      assert.deepEqual(await read(other), before);
+      assert.deepEqual(await read(secondHome), before);
+      if (item === car) {
+        assert.deepEqual(await read(home), before);
+        stage = 'conflict-after-cancel';
+        await owner.getByRole('button', { name: 'İptali kaydet' }).click();
+        await owner.getByRole('button', { name: /Taslağı koru/ }).click();
+        await owner.getByText(/İkinci kayıt oluşturulmadı/).waitFor();
+        assert.equal(await owner.getByRole('button', { name: 'İptali kaydet' }).count(), 0);
+        assert.deepEqual(
+          await demo.db
+            .prepare('SELECT count(*) n FROM policy_cancellations WHERE policy_id=?')
+            .bind(originId(car, 'policy'))
+            .first(),
+          { n: 1 },
+        );
+      }
+      assert.deepEqual(await vehicles(), plates);
+      await actor
+        .getByRole('button', {
+          name: item === car ? 'Müşterinin poliçelerine dön' : 'Poliçe listesine dön',
+        })
+        .click();
+      await actor.waitForURL(url);
+      await select(actor, other).waitFor();
+      assert.equal(await select(actor, item).count(), 0);
+      if (item === car)
+        await actor
+          .getByText(/SENTETIK-KASKO/)
+          .first()
+          .waitFor();
+    }
+    stage = 'cancel-detail';
+    await page.goto(origin + '/policies/' + originId(other, 'policy'));
+    await select(page, other).click();
+    await page.getByRole('button', { name: 'Poliçeye dön' }).click();
+    await select(page, other).waitFor();
+    assert.deepEqual(await read(other), before);
+    console.log(
+      'RENEWAL_OPERATIONS PASS policy cancellation, staff and owner, mobile and desktop, sibling, history and snapshots',
+    );
+  } else if (process.argv.includes('--registration')) {
     for (const [index, width] of [
       [1, 320],
       [0, 1440],

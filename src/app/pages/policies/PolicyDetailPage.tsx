@@ -1,6 +1,7 @@
 import { RecordDocuments } from '../../components/RecordDocuments';
 import { usePolicyAccess } from './use-policy-access';
-import { Link, useLocation, useParams, useSearchParams } from 'react-router';
+import { PolicyCancelLink } from './PolicyCancelLink';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useEffect, useMemo, useState } from 'react';
 import { PolicyVehicleSection } from './PolicyVehicleSection';
 import { PolicyPartiesSection } from './PolicyPartiesSection';
@@ -48,6 +49,7 @@ function PolicyPage({ id }: { id: string }) {
   const canReadClaims = useCan('claim.read');
   const canReadRenewals = useCan('renewal.read');
   const location = useLocation();
+  const navigate = useNavigate();
   const workOrigin = useWorkReturnBookmark();
   const [params] = useSearchParams();
   const vehicleReview = params.get('section') === 'vehicle';
@@ -96,6 +98,41 @@ function PolicyPage({ id }: { id: string }) {
   const renewalReturn = renewalRecordReturn(location.state, id, 'policyId');
   const otherSection = otherSections.some(([key]) => section === key);
   const showLifecycle = (access.update && access.customer) || policy?.status !== 'ACTIVE';
+  if (params.get('section') === 'cancel') {
+    const origin = profileReturn
+      ? { ...profileReturn, label: 'Müşterinin poliçelerine dön' }
+      : returnTo === back
+        ? { to: returnTo, state: listState, label: 'Poliçe listesine dön' }
+        : {
+            to: '/policies/' + encodeURIComponent(id),
+            state: location.state,
+            label: 'Poliçeye dön',
+          };
+    const dismiss = () => void navigate(origin.to, { state: origin.state, replace: true });
+    return (
+      <div className="customer-modern policy-modern policy-detail">
+        <PolicyReadNotice {...state} />
+        {policy && showLifecycle && !policy.archivedAt ? (
+          <>
+            <CustomerActivity customerId={policy.customerId} />
+            <PolicyLifecycleSection
+              key={id}
+              policy={policy}
+              onUpdated={acceptUpdated}
+              direct={{ label: origin.label, dismiss }}
+            />
+          </>
+        ) : (
+          <>
+            <BackLink to={origin.to} state={origin.state}>
+              {origin.label}
+            </BackLink>
+            {policy && <p role="alert">Bu poliçe için iptal işlemi yapılamıyor.</p>}
+          </>
+        )}
+      </div>
+    );
+  }
   function managementLabel(defaultLabel: string) {
     if (!access.assign)
       return policy?.status === 'ACTIVE' ? 'İptal ve kayıt düzeltme' : 'İşlem geçmişi';
@@ -177,6 +214,9 @@ function PolicyPage({ id }: { id: string }) {
                         Poliçeyi düzenle
                       </Link>
                     </Button>
+                  )}
+                  {access.update && access.customer && (
+                    <PolicyCancelLink policy={policy} state={location.state} />
                   )}
                   {canReadRenewals && (
                     <PolicyRenewalLink policyId={policy.id} customerId={policy.customerId} />

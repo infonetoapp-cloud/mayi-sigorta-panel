@@ -1,3 +1,4 @@
+import { cancellationReasons } from '../../shared/policy-cancellation';
 import { policyPaymentOptions } from '../../shared/policy-payments';
 import { z } from 'zod';
 import { generateTemporaryPassword, normalizeLoginEmail, type PasswordHasher } from './password';
@@ -145,6 +146,15 @@ export async function provisionInitialAgency(
       AND action='auth.admin.provision-agency' AND idempotency_key=?`,
       )
       .bind(target.agencyId, auditKey),
+    // New agencies do not exist yet when the lifecycle migration seeds existing catalogs.
+    ...Object.entries(cancellationReasons).map(([code, name]) =>
+      db
+        .prepare(
+          `INSERT INTO loss_reasons(id,agency_id,code,name)
+        VALUES(?,?,?,?) ON CONFLICT(agency_id,code) DO NOTHING`,
+        )
+        .bind(crypto.randomUUID(), target.agencyId, code, name),
+    ),
     ...policyPaymentOptions.map((option) =>
       db
         .prepare(
