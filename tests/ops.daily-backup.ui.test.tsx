@@ -8,6 +8,50 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const scheduled = 'Bugünkü tarama 03.00’te başlayacak';
+const missing = 'Bugün henüz doğrulanmadı';
+it.each([
+  ['2026-12-31T20:59:59Z', '2026-12-31', 'IDLE', 'Bugün tamamlandı', false],
+  ['2026-12-31T21:00:00Z', '2026-12-31', 'IDLE', scheduled, false],
+  ['2026-12-31T23:59:59Z', '2026-12-31', 'IDLE', scheduled, false],
+  ['2027-01-01T00:00:00Z', '2026-12-31', 'IDLE', missing, true],
+  ['2027-01-01T00:01:00Z', '2027-01-01', 'IDLE', 'Bugün tamamlandı', false],
+  ['2026-12-31T22:00:00Z', '2026-12-30', 'IDLE', missing, true],
+  ['2026-12-31T22:00:00Z', null, 'IDLE', 'Doğrulanamadı', true],
+  ['2026-12-31T22:00:00Z', '2026-12-31', 'UNKNOWN', missing, true],
+  ['2026-12-31T22:00:00Z', '2026-12-31', 'PENDING', 'Devamı bekliyor', true],
+] as const)(
+  'reports the Istanbul scan at %s after %s (%s)',
+  async (checkedAt, renewalLastCompletedDate, renewals, label, warning) => {
+    vi.stubGlobal('fetch', async () =>
+      Response.json({
+        data: {
+          database: 'OK',
+          schema: 'OK',
+          backup: 'OK',
+          documentJobs: 'INACTIVE',
+          documentAccessEnabled: false,
+          documentWorkerEnabled: false,
+          documentScheduleEnabled: false,
+          documentLastSuccessAt: null,
+          checkedAt,
+          renewalLastCompletedDate,
+          renewals,
+        },
+      }),
+    );
+    render(
+      <MemoryRouter>
+        <OperationsReadinessPage />
+      </MemoryRouter>,
+    );
+    const card = (await screen.findByRole('heading', { name: 'Yenileme taraması' })).closest('li')!;
+    expect(within(card).getByText(label)).toBeTruthy();
+    expect(!!screen.queryByText(/Bugünkü tarama doğrulanana kadar/)).toBe(warning);
+    expect(!!screen.queryByText('Kontrol gerektiren alanlar var')).toBe(warning);
+  },
+);
+
 it.each([
   ['OK', 'Tamamlandı', 200],
   ['PENDING', 'Bekleniyor', 200],

@@ -29,7 +29,6 @@ import { shiftDeadlineDay } from '../renewals/renewal-deadline';
 import { SalesIssueSection } from './SalesIssueSection';
 import { SalesCaseCorrectionSection } from './SalesCaseCorrectionSection';
 import { SalesWonCorrectionSection } from './SalesWonCorrectionSection';
-import { CustomerOfferEntry } from './CustomerOfferEntry';
 type Page = { items: SalesCaseDto[]; hasMore: boolean; nextCursor: string | null };
 type Task = { taskId: string; taskVersion: number; dueAt: string; assigneeMembershipId: string };
 const caseSections = [
@@ -249,33 +248,11 @@ export function RenewalSalesCaseAction({
 export function SalesCasesSection({
   customer,
   profileSummaryReady = true,
-  startQuickOffer = false,
-  historyOnly = false,
+  historyOnly = true,
 }: {
   customer: { id: string; displayName: string; archivedAt: string | null };
   profileSummaryReady?: boolean;
-  startQuickOffer?: boolean;
   historyOnly?: boolean;
-}) {
-  if (!historyOnly && startQuickOffer && !customer.archivedAt)
-    return <CustomerOfferEntry customer={customer} />;
-  return (
-    <SalesCasesList
-      historyOnly={historyOnly}
-      customer={customer}
-      profileSummaryReady={profileSummaryReady}
-    />
-  );
-}
-
-function SalesCasesList({
-  customer,
-  profileSummaryReady,
-  historyOnly,
-}: {
-  historyOnly: boolean;
-  customer: { id: string; displayName: string; archivedAt: string | null };
-  profileSummaryReady: boolean;
 }) {
   const [cursor, setCursor] = useState<string | null>(null),
     [opened, setOpened] = useState(false),
@@ -292,7 +269,7 @@ function SalesCasesList({
     if (opened) editorHeading.current?.focus();
   }, [opened]);
   const list = useCustomerResource<Page>(
-    `/api/sales-cases?customerId=${encodeURIComponent(customer.id)}&limit=20${branch ? '&branchId=' + encodeURIComponent(branch) : ''}${cursor ? '&cursor=' + encodeURIComponent(cursor) : ''}`,
+    `/api/sales-cases?customerId=${encodeURIComponent(customer.id)}&limit=20${historyOnly ? '&result=ALL' : ''}${branch ? '&branchId=' + encodeURIComponent(branch) : ''}${cursor ? '&cursor=' + encodeURIComponent(cursor) : ''}`,
   );
   const { tableRegion, rememberPosition, listPositionKey } = useListReturn(
     !!list.data && profileSummaryReady,
@@ -350,7 +327,7 @@ function SalesCasesList({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Teklif çalışmaları</CardTitle>
+        <CardTitle>{historyOnly ? 'Teklif geçmişi' : 'Teklif çalışmaları'}</CardTitle>
       </CardHeader>
       <CardContent>
         <CustomerNumberGuard
@@ -499,7 +476,7 @@ function SalesCasesList({
         {Array.isArray(list.data?.items) && (
           <div className="sales-case-list" ref={tableRegion}>
             {list.data.items.length === 0 ? (
-              <p>Açık teklif çalışması yok.</p>
+              <p>{historyOnly ? 'Kayıtlı teklif yok.' : 'Açık teklif çalışması yok.'}</p>
             ) : (
               list.data.items.map((c) => (
                 <article className="sales-case-row" key={c.id}>
@@ -1060,7 +1037,6 @@ function SalesCase({ id }: { id: string }) {
                                   Müşterinin yanıtı bekleniyor
                                 </option>
                                 <option value="DOCUMENTS_PENDING">Evrak bekleniyor</option>
-                                <option value="PRICE_REVISION_PENDING">Fiyat güncellenecek</option>
                               </select>
                               <label htmlFor="case-notes">Kısa not (isteğe bağlı)</label>
                               <textarea

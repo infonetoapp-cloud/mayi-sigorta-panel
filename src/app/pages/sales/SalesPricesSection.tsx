@@ -242,10 +242,10 @@ export function SalesPricesSection({
   const quickBlocked = quickRisk.dirty || quickRisk.unresolved;
   const dirty = !!draft || eventRisk.dirty || quickRisk.dirty;
   const unresolved = locked || eventRisk.unresolved || quickRisk.unresolved;
-  const recordedOffers = renewalHistory || quickEntry;
+  const recordedOffers = historyOnly || renewalHistory || quickEntry;
   const [addingOffer, setAddingOffer] = useState(false);
   const hasOffers = page.success && page.data.items.length > 0;
-  const showAmountForm = addingOffer || quickBlocked || (!hasOffers && writable);
+  const showAmountForm = !historyOnly && (addingOffer || quickBlocked || (!hasOffers && writable));
   function closePriceEditor() {
     if (locked || eventBlocked) return;
     setDraft(null);

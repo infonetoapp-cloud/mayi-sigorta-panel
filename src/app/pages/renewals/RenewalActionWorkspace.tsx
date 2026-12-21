@@ -4,7 +4,6 @@ import { Button } from '../../components/ui/button';
 import { readCustomerResource, useCustomerResource } from '../customers/customer-resource';
 import { RenewalOutcomesSection } from '../today-work/RenewalOutcomesSection';
 import { TaskOperationsSection, type TaskOperationRisk } from '../today-work/TaskOperationsSection';
-import { RenewalSalesCaseAction } from '../sales/SalesCases';
 import { renewalFollowupContextFor } from '../today-work/task-queue-read-schema';
 
 function OpenRenewalFollowup({
@@ -134,15 +133,13 @@ export function RenewalActionWorkspace({
     risks = useRef({
       outcome: { dirty: false, unresolved: false },
       followup: { dirty: false, unresolved: false },
-      admission: { dirty: false, unresolved: false },
     });
   const outcomeRisk = useCallback(
     (r: TaskOperationRisk) => {
       risks.current.outcome = r;
       onRisk({
-        dirty: r.dirty || risks.current.followup.dirty || risks.current.admission.dirty,
-        unresolved:
-          r.unresolved || risks.current.followup.unresolved || risks.current.admission.unresolved,
+        dirty: r.dirty || risks.current.followup.dirty,
+        unresolved: r.unresolved || risks.current.followup.unresolved,
       });
     },
     [onRisk],
@@ -151,20 +148,8 @@ export function RenewalActionWorkspace({
     (r: TaskOperationRisk) => {
       risks.current.followup = r;
       onRisk({
-        dirty: r.dirty || risks.current.outcome.dirty || risks.current.admission.dirty,
-        unresolved:
-          r.unresolved || risks.current.outcome.unresolved || risks.current.admission.unresolved,
-      });
-    },
-    [onRisk],
-  );
-  const admissionRisk = useCallback(
-    (r: TaskOperationRisk) => {
-      risks.current.admission = r;
-      onRisk({
-        dirty: risks.current.outcome.dirty || risks.current.followup.dirty || r.dirty,
-        unresolved:
-          risks.current.outcome.unresolved || risks.current.followup.unresolved || r.unresolved,
+        dirty: r.dirty || risks.current.outcome.dirty,
+        unresolved: r.unresolved || risks.current.outcome.unresolved,
       });
     },
     [onRisk],
@@ -180,7 +165,6 @@ export function RenewalActionWorkspace({
     risks.current = {
       outcome: { dirty: false, unresolved: false },
       followup: { dirty: false, unresolved: false },
-      admission: { dirty: false, unresolved: false },
     };
     onRisk({ dirty: false, unresolved: false });
     setMessage(policyId ? '' : m);
@@ -281,27 +265,11 @@ export function RenewalActionWorkspace({
                 };
               }}
               canOperate={() =>
-                canOperate() &&
-                !risks.current.followup.dirty &&
-                !risks.current.followup.unresolved &&
-                !risks.current.admission.unresolved
+                canOperate() && !risks.current.followup.dirty && !risks.current.followup.unresolved
               }
               onRisk={outcomeRisk}
               onApplied={applied}
             />
-            {task && !directAction && (
-              <RenewalSalesCaseAction
-                task={task}
-                canOperate={() =>
-                  canOperate() &&
-                  !risks.current.outcome.dirty &&
-                  !risks.current.outcome.unresolved &&
-                  !risks.current.followup.dirty &&
-                  !risks.current.followup.unresolved
-                }
-                onRisk={admissionRisk}
-              />
-            )}
           </div>
           {task && (
             <div hidden={!showFollowup}>
@@ -317,10 +285,7 @@ export function RenewalActionWorkspace({
                   };
                 }}
                 canOperate={() =>
-                  canOperate() &&
-                  !risks.current.outcome.dirty &&
-                  !risks.current.outcome.unresolved &&
-                  !risks.current.admission.unresolved
+                  canOperate() && !risks.current.outcome.dirty && !risks.current.outcome.unresolved
                 }
                 onRisk={followupRisk}
                 onApplied={(message) => applied(message)}

@@ -300,7 +300,7 @@ it('keeps cancelled/archived renewal price history readable and exposes no creat
   await screen.findByText('12.500,50 ₺');
   expect(screen.queryByRole('textbox', { name: 'Anadolu Sigorta' })).toBeNull();
   expect(screen.queryByRole('button', { name: /Tutar.* kaydet|Müşteri bunu seçti/ })).toBeNull();
-  const details = screen.getByText('Fiyat geçmişi ve ayrıntılı kayıt').closest('details')!;
+  const details = screen.getByText('Fiyat geçmişi').closest('details')!;
   details.open = true;
   fireEvent(details, new Event('toggle'));
   fireEvent.click(await screen.findByRole('button', { name: 'Fiyat geçmişi' }));
@@ -340,6 +340,7 @@ it('opens a selected call without an offer table and loads history only on reque
 it('opens an existing case with history but no new price entry', async () => {
   const requests = setup(false, false, false, false, '/sales-cases/case1');
   await screen.findByText('12.500,50 ₺');
+  expect(screen.queryByText(/Aldığınız fiyatı elle girin/)).toBeNull();
   expect(screen.queryByRole('button', { name: 'Yeni teklif tutarı gir' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Fiyat gir' })).toBeNull();
   expect(posts(requests)).toEqual([]);

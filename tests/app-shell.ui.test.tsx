@@ -62,6 +62,8 @@ const fetcher = vi.fn(async (path: string) => {
   return reply({});
 });
 beforeEach(() => {
+  // The recovery report scrolls to its drill-down heading in a browser.
+  Element.prototype.scrollIntoView = vi.fn();
   memberPermissions = ['customer.read', 'policy.read', 'renewal.read', 'task.read'];
   owner = false;
   state = 'NORMAL';
@@ -71,6 +73,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
   vi.unstubAllGlobals();
 });
 it('opens Renewals and loads the queue only when requested', async () => {
@@ -79,9 +82,7 @@ it('opens Renewals and loads the queue only when requested', async () => {
   expect((await screen.findByRole('link', { name: 'Müşteriler' })).getAttribute('href')).toBe(
     '/customers',
   );
-  expect(
-    (await screen.findByRole('button', { name: 'Takip listesi' })).getAttribute('aria-haspopup'),
-  ).toBe('dialog');
+  expect(screen.queryByRole('button', { name: 'Takip listesi' })).toBeNull();
   expect(screen.queryByText(/M1-T01|FAIL-CLOSED|INDIVIDUAL|Sistem Temeli/)).toBeNull();
   expect(screen.queryByRole('link', { name: 'Genel Bakış' })).toBeNull();
   expect(fetcher.mock.calls.map((call) => call[0])).toEqual([
@@ -113,14 +114,24 @@ it('returns an older workload URL to Renewals without requesting statistics', as
   expect(screen.queryByText('İş yükü özeti')).toBeNull();
   expect(fetcher.mock.calls.every(([url]) => !url.includes('/statistics'))).toBe(true);
 });
+it('keeps filtered renewals free of the separate task panel', async () => {
+  window.history.replaceState(null, '', '/renewals?vade=near');
+  render(<AuthShell />);
+  await screen.findByRole('heading', { name: 'Yenilemeler' });
+  expect(screen.queryByRole('button', { name: 'Takip listesi' })).toBeNull();
+  expect(fetcher.mock.calls.some(([url]) => url.startsWith('/api/tasks/'))).toBe(false);
+});
+
+const recoveryPage = '/renewals/analysis?metric=unrecovered';
 it('shows a recoverable failure in the owner queue panel', async () => {
   owner = true;
   let attempts = 0;
   vi.stubGlobal('fetch', (path: string) =>
     path.startsWith('/api/tasks/today') && ++attempts === 1 ? reply({}, 503) : fetcher(path),
   );
+  window.history.replaceState(null, '', recoveryPage);
   render(<AuthShell />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Takip listesi' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Takip listesi' }, { timeout: 4000 }));
   const drawer = within(await screen.findByRole('dialog', { name: 'Takip listesi' }));
   fireEvent.click(await drawer.findByRole('button', { name: 'Yeniden dene' }));
   await drawer.findByText('Açık takip bulunamadı.');
@@ -160,8 +171,9 @@ it('puts the earliest urgent task first and opens its authorized assignment sect
         })
       : fetcher(path),
   );
+  window.history.replaceState(null, '', recoveryPage);
   render(<AuthShell />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Takip listesi' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Takip listesi' }, { timeout: 4000 }));
   const renewals = within(await screen.findByRole('dialog', { name: 'Takip listesi' }));
   await renewals.findByText('Deniz Yılmaz');
   const [overdue, today, upcoming] = renewals.getAllByRole('listitem');
@@ -195,8 +207,9 @@ it('surfaces the next authorized upcoming task when there is nothing due today',
         })
       : fetcher(path),
   );
+  window.history.replaceState(null, '', recoveryPage);
   render(<AuthShell />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Takip listesi' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Takip listesi' }, { timeout: 4000 }));
   const lead = within(await screen.findByRole('dialog', { name: 'Takip listesi' }));
   expect(await lead.findByText('Yaklaşan')).toBeTruthy();
   expect(lead.getByRole('link', { name: /Görüşmeyi aç/ }).getAttribute('href')).toBe(
@@ -206,7 +219,6 @@ it('surfaces the next authorized upcoming task when there is nothing due today',
   expect(screen.queryByRole('link', { name: 'İşletim durumu' })).toBeNull();
 });
 it('returns a focused conversation to the same filtered queue row', async () => {
-  window.history.replaceState(null, '', '/renewals?vade=near');
   const task = {
     ...testFollowUp,
     assigneeMembershipId: 'staff-1',
@@ -259,8 +271,9 @@ it('returns a focused conversation to the same filtered queue row', async () => 
       });
     return fetcher(path);
   });
+  window.history.replaceState(null, '', recoveryPage);
   render(<AuthShell />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Takip listesi' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Takip listesi' }, { timeout: 4000 }));
   const firstPanel = within(await screen.findByRole('dialog', { name: 'Takip listesi' }));
   fireEvent.change(firstPanel.getByRole('searchbox'), { target: { value: 'Deniz' } });
   fireEvent.click(firstPanel.getByRole('button', { name: 'Ara' }));
@@ -304,7 +317,7 @@ it('returns a focused conversation to the same filtered queue row', async () => 
   const returnedRow = await returnedPanel.findByRole('link', { name: /Deniz Yılmaz/ });
   expect(returnedPanel.getByRole('searchbox')).toHaveProperty('value', 'Deniz');
   await waitFor(() => expect(document.activeElement).toBe(returnedRow));
-  expect(window.location.pathname + window.location.search).toBe('/renewals?vade=near');
+  expect(window.location.pathname + window.location.search).toBe(recoveryPage);
 });
 it('lets a read-only employee browse customers without offering creation', async () => {
   window.history.replaceState(null, '', '/customers');

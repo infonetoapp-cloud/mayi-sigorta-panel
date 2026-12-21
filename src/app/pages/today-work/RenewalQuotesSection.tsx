@@ -288,17 +288,20 @@ function QuoteWorkspace(props: Props) {
         historyHeading.current?.focus();
         return;
       }
-      const cat = await readCatalogs(c.signal, h);
-      if (e !== epoch.current || c.signal.aborted || g !== readGeneration.current) return;
-      setCatalogs(cat?.catalogs ?? null);
       const labels: Record<string, string> = {};
       for (const q of h.quotes)
         for (const v of q.versions)
           if (typeof v.insurer_name === 'string' && v.insurer_name.trim())
             labels[v.insurer_id] = v.insurer_name;
+      // History already carries the insurer name on newer records. Older rows
+      // may still need the authorized catalog to resolve missing labels.
+      const missingLabel = h.quotes.some((q) => q.versions.some((v) => !labels[v.insurer_id]));
+      const cat = props.renewalOpen || missingLabel ? await readCatalogs(c.signal, h) : null;
+      if (e !== epoch.current || c.signal.aborted || g !== readGeneration.current) return;
+      setCatalogs(cat?.catalogs ?? null);
       setNames({ ...labels, ...(cat?.names ?? {}) });
       setCatalogError(
-        cat
+        cat || !props.renewalOpen
           ? ''
           : 'Teklif kataloglarına erişilemiyor. Geçmiş salt okunabilir; yeni yazım için yetkili kataloglar gerekir.',
       );
@@ -611,12 +614,12 @@ function QuoteWorkspace(props: Props) {
       <h3 ref={historyHeading} tabIndex={-1}>
         Teklifler
       </h3>
-      {!form && (
+      {props.renewalOpen && !form && (
         <p className="today-state-help">
           Çalışanın elle kaydettiği şirket tekliflerini karşılaştırın veya yeni bir teklif ekleyin.
         </p>
       )}
-      {!form && (
+      {props.renewalOpen && !form && (
         <p className="quote-history-help">
           Sigorta şirketlerinden otomatik fiyat alınmaz. Her satır ayrı bir şirket teklifidir. Fiyat
           güncellendiğinde önceki fiyat korunur.
@@ -663,7 +666,7 @@ function QuoteWorkspace(props: Props) {
           </p>
         )}
         {catalogError && <p>{catalogError}</p>}
-        {opened && (
+        {opened && props.renewalOpen && (
           <QuoteSentOperation
             renewalId={props.renewalId}
             renewalOpen={props.renewalOpen}

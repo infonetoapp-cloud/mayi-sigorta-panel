@@ -280,7 +280,7 @@ export function UnrecoveredCustomers({
         <Link to={summaryUrl} preventScrollReset>
           Özete dön
         </Link>
-        <FollowupQueueButton owner={owner} />
+        <FollowupQueueButton owner={owner} onOpen={rememberPosition} />
       </div>
       <p>
         Geçen yıl aynı {filters.period === 'due' ? 'vade' : 'kapanış'} döneminde yenilenmeyen ve o

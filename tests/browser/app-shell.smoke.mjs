@@ -1379,7 +1379,18 @@ async function checkCustomerOfferContext(page, index) {
         { id, renewalId, width },
       );
     const sale = await historicCase(customerId);
-    await page.goto(origin + '/sales-cases/' + sale);
+    // Even a bookmarked create URL should show only the existing record.
+    await page.goto(origin + '/customers/' + customerId + '?section=sales&offer=new');
+    const oldCase = page.locator('.sales-case-list a[href="/sales-cases/' + sale + '"]');
+    await page.getByRole('heading', { name: 'Teklif geçmişi', exact: true }).first().waitFor();
+    await page.locator('.sales-case-list').waitFor();
+    assert.equal(await oldCase.count(), 1);
+    await oldCase.waitFor();
+    assert.equal(
+      await page.getByRole('button', { name: /Yeni teklif|Teklif tutarı gir|Fiyat gir/ }).count(),
+      0,
+    );
+    await oldCase.click();
     await issueSavedOffer(page, width, customerId, false);
     const sample = [2, 4, 3][index];
     const renewal = await demo.db
@@ -1387,6 +1398,11 @@ async function checkCustomerOfferContext(page, index) {
       .bind('demo-policy-' + sample)
       .first();
     await historicCase('demo-customer-' + sample, renewal.id);
+    await page.goto(origin + '/renewals/' + renewal.id + '?section=outcomes');
+    await page
+      .getByRole('region', { name: 'Yenileme sonuçlandırma', exact: true })
+      .waitFor({ timeout: 10000 });
+    assert.equal(await page.getByRole('button', { name: 'Teklif çalışmasını aç' }).count(), 0);
     await page.goto(origin + '/renewals/' + renewal.id + '?section=quotes');
     await issueSavedOffer(page, width, 'demo-customer-' + sample, true);
   }
@@ -1492,15 +1508,23 @@ async function checkCustomerOfferContext(page, index) {
 }
 
 async function checkFollowupQueue(page, owner) {
-  const target = 'https://localhost:8443/renewals?vade=near';
+  const target = 'https://localhost:8443/renewals/analysis?metric=unrecovered';
   for (const width of [1440, 390, 320]) {
     stage = `followup-queue-${owner ? 'owner' : 'member'}-${width}`;
     await page.setViewportSize({ width, height: 900 });
     await page.goto('https://localhost:8443/');
     await page.waitForURL('https://localhost:8443/renewals');
     assert.equal(await page.getByRole('link', { name: 'Genel Bakış', exact: true }).count(), 0);
-    await page.goto(target);
     const trigger = page.getByRole('button', { name: 'Takip listesi', exact: true });
+    await page.getByRole('heading', { name: 'Yenilemeler', exact: true }).waitFor();
+    assert.equal(await trigger.count(), 0);
+    await page.goto('https://localhost:8443/renewals?vade=near');
+    assert.equal(
+      await page.getByRole('button', { name: '0–7 gün', exact: true }).getAttribute('aria-pressed'),
+      'true',
+    );
+    assert.equal(await trigger.count(), 0);
+    await page.goto(target);
     await trigger.click();
     const drawer = page.getByRole('dialog', { name: 'Takip listesi', exact: true });
     await drawer.getByRole('search', { name: 'Takip araması' }).waitFor();
@@ -1548,10 +1572,7 @@ async function checkFollowupQueue(page, owner) {
         globalThis.document.activeElement?.getAttribute('data-list-return-target') ===
         'followup-queue',
     );
-    assert.equal(
-      await page.getByRole('button', { name: '0–7 gün', exact: true }).getAttribute('aria-pressed'),
-      'true',
-    );
+    assert.equal(page.url(), target);
     assert.equal(await page.getByText('İş yükü özeti', { exact: true }).count(), 0);
     await checkOperationsSettings(page, owner);
     console.info('RENEWALS_NAVIGATION PASS', owner ? 'owner' : 'employee', width);
@@ -1561,13 +1582,8 @@ async function checkFollowupQueue(page, owner) {
     .getByRole('link', { name: 'Çalışma alanı', exact: true })
     .click();
   await page.waitForURL('https://localhost:8443/renewals');
-  const overviewQueue = page.getByRole('button', { name: 'Takip listesi' });
-  await overviewQueue.click();
-  await page
-    .getByRole('dialog', { name: 'Takip listesi' })
-    .getByRole('button', { name: 'Takip listesini kapat' })
-    .click();
-  assert.equal(new URL(page.url()).pathname, '/renewals');
+  await page.getByRole('heading', { name: 'Yenilemeler', exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Takip listesi' }).count(), 0);
   await page.setViewportSize({ width: 1440, height: 900 });
   for (const [path, parent, label] of [
     ['/customers/demo-customer-0', '/customers', 'Müşteriler'],
@@ -1827,7 +1843,11 @@ async function checkCustomerProfile(page) {
     stage = `profile-offer-history-${width}`;
     assert.equal(await nav.getByRole('link', { name: 'Teklif geçmişi' }).count(), 0);
     await page.getByRole('link', { name: 'Teklif geçmişi', exact: true }).click();
-    await page.getByRole('heading', { name: 'Teklif çalışmaları', exact: true }).first().waitFor();
+    await page.getByRole('heading', { name: 'Teklif geçmişi', exact: true }).first().waitFor();
+    assert.equal(
+      await page.getByRole('button', { name: /Yeni teklif|Teklif tutarı gir|Fiyat gir/ }).count(),
+      0,
+    );
     assert.ok((await measure()).maxScroll <= 0, `Teklif geçmişi overflows at ${width}px`);
     await nav.getByRole('link', { name: 'Geçmiş', exact: true }).click();
     await page.getByRole('link', { name: 'Not ekle', exact: true }).click();
@@ -2631,11 +2651,8 @@ try {
     await page.getByRole('heading', { name: 'Deniz Yılmaz', exact: true }).waitFor();
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.getByRole('link', { name: 'Yenilemeler', exact: true }).click();
-    await page.getByRole('button', { name: 'Takip listesi', exact: true }).click();
-    const queue = page.getByRole('dialog', { name: 'Takip listesi' });
-    await queue.waitFor();
-    await queue.getByRole('button', { name: 'Takip listesini kapat' }).click();
-    await queue.waitFor({ state: 'hidden' });
+    await page.getByRole('heading', { name: 'Yenilemeler', exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Takip listesi' }).count(), 0);
     assert.equal(await page.getByText('İş yükü özeti', { exact: true }).count(), 0);
     const work = await page.evaluate(async () =>
       (await globalThis.fetch('/api/tasks/today')).json(),

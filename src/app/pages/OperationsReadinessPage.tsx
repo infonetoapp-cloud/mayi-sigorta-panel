@@ -98,9 +98,16 @@ function writeBudgetCheck(budget: NonNullable<Status['writeBudget']>) {
 
 function ReadinessReport({ data }: { data: Status }) {
   const database = data.database === 'OK' && data.schema === 'OK';
-  const renewalVerified =
-    data.renewals !== 'UNKNOWN' &&
-    data.renewalLastCompletedDate === istanbulDate.format(new Date(data.checkedAt));
+  const checkedAt = new Date(data.checkedAt);
+  // The daily run starts at 03.00 in Istanbul. Only yesterday's confirmed run
+  // covers the gap before then. Never infer completion from an idle worker.
+  const completedToday =
+    data.renewals !== 'UNKNOWN' && data.renewalLastCompletedDate === istanbulDate.format(checkedAt);
+  const awaitingSchedule =
+    data.renewals === 'IDLE' &&
+    !completedToday &&
+    data.renewalLastCompletedDate === istanbulDate.format(checkedAt.getTime() - 3 * 60 * 60 * 1000);
+  const renewalVerified = completedToday || awaitingSchedule;
   const needsAttention =
     !database ||
     data.backup === 'STALE' ||
@@ -203,15 +210,22 @@ function ReadinessReport({ data }: { data: Status }) {
     {
       title: 'Yenileme taraması',
       icon: CalendarClock,
-      tone: data.renewals === 'PENDING' ? 'info' : renewalVerified ? 'success' : 'waiting',
+      tone:
+        data.renewals === 'PENDING' || awaitingSchedule
+          ? 'info'
+          : completedToday
+            ? 'success'
+            : 'waiting',
       label:
         data.renewals === 'PENDING'
           ? 'Devamı bekliyor'
-          : renewalVerified
-            ? 'Bugün tamamlandı'
-            : data.renewalLastCompletedDate
-              ? 'Bugün henüz doğrulanmadı'
-              : 'Doğrulanamadı',
+          : awaitingSchedule
+            ? 'Bugünkü tarama 03.00’te başlayacak'
+            : completedToday
+              ? 'Bugün tamamlandı'
+              : data.renewalLastCompletedDate
+                ? 'Bugün henüz doğrulanmadı'
+                : 'Doğrulanamadı',
       detail: data.renewalLastCompletedDate ? (
         <>
           Son tamamlanan tarama{' '}
@@ -257,8 +271,7 @@ function ReadinessReport({ data }: { data: Status }) {
           {needsAttention ? 'Kontrol gerektiren alanlar var' : 'Kontroller tamamlandı'}
         </strong>
         <span>
-          Son kontrol{' '}
-          <time dateTime={data.checkedAt}>{dateTime.format(new Date(data.checkedAt))}</time>
+          Son kontrol <time dateTime={data.checkedAt}>{dateTime.format(checkedAt)}</time>
         </span>
       </div>
       {needsAttention && (

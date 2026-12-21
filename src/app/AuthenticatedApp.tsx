@@ -182,7 +182,7 @@ export function AuthenticatedApp({
               element={
                 <PageBoundary resetKey="renewals">
                   <Suspense fallback={<p role="status">Sayfa yükleniyor…</p>}>
-                    <RenewalListPage owner={session.isOwner} />
+                    <RenewalListPage />
                   </Suspense>
                 </PageBoundary>
               }

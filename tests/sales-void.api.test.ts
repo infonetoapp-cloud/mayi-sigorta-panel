@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import * as tasks from '../src/server/sales/new-business-task';
 import { localAuthFixture } from './support/local-auth-fixture';
 import { verifyOperationalRecovery } from '../scripts/recovery/operational-data-proof';
 
@@ -255,6 +256,29 @@ it('authorizes the exact task, closes the duplicate atomically, and preserves th
     ),
   ).rejects.toThrow('OPERATIONAL_RECOVERY_INVALID');
 });
+it('returns the same receipt when a duplicate closes between the receipt and task reads', async () => {
+  const s = await source();
+  const key = crypto.randomUUID();
+  const read = tasks.readNewBusinessTask;
+  let winner: unknown;
+  const pause = vi.spyOn(tasks, 'readNewBusinessTask').mockImplementationOnce(async (...args) => {
+    winner = await data(await post(voidPath(s), body(s), key));
+    return read(...args);
+  });
+  try {
+    const retry = await post(voidPath(s), body(s), key);
+    expect(winner).toBeDefined();
+    expect(await data(retry)).toEqual(winner);
+    expect(await taskState(s)).toEqual({ status: 'COMPLETED', version: s.taskVersion + 1 });
+    expect((await post(voidPath(s), body(s))).status).toBe(409);
+    expect((await post(voidPath(s), { ...body(s), notes: 'Farklı gerekçe.' }, key)).status).toBe(
+      409,
+    );
+  } finally {
+    pause.mockRestore();
+  }
+});
+
 it('rejects missing notes, stale revisions, unrelated tasks, and another employee or agency', async () => {
   const s = await source(),
     other = await source();

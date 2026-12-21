@@ -26,7 +26,6 @@ import { RenewalDeadlineIcon, RenewalDeadlineStatus } from './RenewalDeadlineSta
 import { renewalBrowsePageSchema } from './renewal-browse-schemas';
 import { interactionTime } from '../today-work/interaction-model';
 import { TrackingPanel } from '../sales/TrackingPanel';
-import { FollowupQueueButton } from '../today-work/FollowupQueueButton';
 import type { RenewalBrowseItem } from '../../../shared/renewal-browsing';
 import { istanbulToday } from '../../../shared/customer-profile';
 import { RENEWAL_ANALYSIS_PATH } from '../../../shared/renewal-analysis';
@@ -37,14 +36,14 @@ import {
   isEarlyForRenewal,
   shiftDeadlineDay,
 } from './renewal-deadline';
-export default function RenewalListPage({ owner = false }: { owner?: boolean }) {
+export default function RenewalListPage() {
   const [params] = useSearchParams();
   // Historic report and filtered links still need their original scope.
   if (!['view', 'vade', 'from', 'to', 'policyId', 'cursor'].some((key) => params.has(key)))
-    return <RenewalInbox owner={owner} />;
-  return <FilteredRenewals owner={owner} />;
+    return <RenewalInbox />;
+  return <FilteredRenewals />;
 }
-function FilteredRenewals({ owner }: { owner: boolean }) {
+function FilteredRenewals() {
   const canRenew = useCan('renewal.close_won');
   const [params, setParams] = useSearchParams();
   const dateErrorId = useId();
@@ -162,7 +161,7 @@ function FilteredRenewals({ owner }: { owner: boolean }) {
                 <span className="renewal-action-short">Analiz</span>
               </Link>
             </Button>
-            {upcoming ? (
+            {upcoming && (
               <Button
                 type="button"
                 variant="outline"
@@ -171,8 +170,6 @@ function FilteredRenewals({ owner }: { owner: boolean }) {
                 <CalendarClock size={16} aria-hidden="true" />
                 {personal ? 'Acente fırsatlarına dön' : 'Arama takvimim'}
               </Button>
-            ) : (
-              <FollowupQueueButton owner={owner} onOpen={rememberPosition} />
             )}
           </div>
         }
