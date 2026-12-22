@@ -11,6 +11,7 @@ import type { CustomerDto, PolicyDto, CustomerAssignmentOptionDto } from '../src
 let f: Awaited<ReturnType<typeof localAuthFixture>>,
   owner: string,
   ahmet: string,
+  legacy: string,
   ayse: string,
   foreign: string;
 let free: PolicyDto, blocked: PolicyDto;
@@ -55,7 +56,7 @@ beforeAll(async () => {
   f = await localAuthFixture();
   async function login(id: string, type: 'OWNER' | 'MEMBER' = 'MEMBER', agency?: string) {
     const a = await f.seed(id, type, false, agency);
-    if (['lc-ahmet', 'lc-ayse'].includes(id))
+    if (['lc-ahmet', 'lc-ayse', 'lc-legacy'].includes(id))
       await f.db.batch(
         createOnboardingTemplateGrants(id === 'lc-ahmet' ? 'yetkili_personel' : 'personel').map(
           (g) =>
@@ -66,6 +67,14 @@ beforeAll(async () => {
               .bind(crypto.randomUUID(), a.membershipId, g.permission_code, g.scope),
         ),
       );
+    // Only the internal pre-retirement service fixture carries this historical grant.
+    if (id === 'lc-legacy')
+      await f.db
+        .prepare(
+          "INSERT INTO membership_permissions(id,membership_id,permission_code,scope) VALUES('lc-old-grant',?,'policy.assign','AGENCY')",
+        )
+        .bind(a.membershipId)
+        .run();
     const r = await f.request('/api/auth/login', 'POST', undefined, {
       email: a.email,
       password: a.password,
@@ -77,6 +86,7 @@ beforeAll(async () => {
   await enableCompanyRegistration(f, 'membership-lc-owner');
   ahmet = await login('lc-ahmet');
   ayse = await login('lc-ayse');
+  legacy = await login('lc-legacy');
   foreign = await login('lc-foreign', 'OWNER', 'lc-foreign-agency');
   await f.seed('lc-inactive');
   await f.db
@@ -145,8 +155,36 @@ beforeAll(async () => {
 afterAll(async () => {
   await f?.mf.dispose();
 });
-it('returns only active same-agency assignment options to effective AGENCY actors', async () => {
-  for (const actor of [owner, ahmet]) {
+it('keeps policy assignment out of both current staff templates', async () => {
+  const before = await snapshot();
+  for (const actor of [ahmet, ayse]) {
+    const options = await f.request(
+      '/api/policies/' + free.id + '/assignment-options',
+      'GET',
+      actor,
+    );
+    expect(options.status).toBe(403);
+    expect(await options.json()).not.toHaveProperty('data');
+    expect(
+      (
+        await send(
+          free,
+          '/assign',
+          {
+            expectedVersion: free.version,
+            assigneeMembershipId: 'membership-lc-owner',
+          },
+          actor,
+        )
+      ).status,
+    ).toBe(403);
+  }
+  expect(await snapshot()).toBe(before);
+});
+// localAuthFixture exercises the internal app. The public Worker rejects even
+// legacy grants and owner requests before routing (tests/api.me.test.ts).
+it('limits historical assignment options to eligible same-agency accounts', async () => {
+  for (const actor of [owner, legacy]) {
     const rows = await data<CustomerAssignmentOptionDto[]>(
       await f.request('/api/policies/' + free.id + '/assignment-options', 'GET', actor),
     );
@@ -175,7 +213,7 @@ it('assigns explicitly with policy CAS, preserves task/renewal ownership and ret
       free,
       '/assign',
       { expectedVersion: assigned.version, assigneeMembershipId: 'membership-lc-ayse' },
-      ahmet,
+      legacy,
     ),
   );
   const before = await snapshot();
