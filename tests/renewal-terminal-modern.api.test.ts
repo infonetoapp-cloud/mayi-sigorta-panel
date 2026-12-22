@@ -86,20 +86,23 @@ async function post(url: string, body: unknown, actor = 'tf-owner', key = crypto
 }
 async function seed(actor = 'tf-ahmet') {
   const p = await data<{ id: string }>(
-    await post('/api/policies', {
-      customerId,
-      insurerId: 'tf-i',
-      productId: 'tf-p',
-      branchId: 'tf-b',
-      paymentMethodId: 'tf-m',
-      policyNumber: 'TF-' + ++serial,
-      startDate: '2026-01-01',
-      endDate: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10),
-      grossPremium: '10.00',
-      currency: 'TRY',
-      installmentCount: null,
-      assigneeMembershipId: 'membership-' + actor,
-    }),
+    await post(
+      '/api/policies',
+      {
+        customerId,
+        insurerId: 'tf-i',
+        productId: 'tf-p',
+        branchId: 'tf-b',
+        paymentMethodId: 'tf-m',
+        policyNumber: 'TF-' + ++serial,
+        startDate: '2026-01-01',
+        endDate: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10),
+        grossPremium: '10.00',
+        currency: 'TRY',
+        installmentCount: null,
+      },
+      actor,
+    ),
     201,
   );
   return (

@@ -3382,14 +3382,7 @@ export async function closeRenewalWon(
       null;
     if (!insurerId) throw new RenewalCommandError('DEFAULT_INSURER_REQUIRED', 409);
     assigneeId = policyCreateData.assigneeMembershipId ?? active.id;
-    if (assigneeId !== active.id) {
-      const assignScope = await authorize(db, context, 'policy.assign', {
-        agencyId: active.agencyId,
-        assigneeMembershipId: active.id,
-        customerAssigneeMembershipId: row.customer_assignee_membership_id,
-      });
-      if (assignScope !== 'AGENCY') throw new RenewalCommandError('FORBIDDEN', 403);
-    }
+    if (assigneeId !== active.id) throw new RenewalCommandError('FORBIDDEN', 403);
     const assignTarget = await db
       .prepare("SELECT id FROM agency_memberships WHERE agency_id=? AND id=? AND status='ACTIVE'")
       .bind(active.agencyId, assigneeId)

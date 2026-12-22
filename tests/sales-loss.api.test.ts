@@ -181,7 +181,7 @@ it('closes the real Task and creates exactly one linked empty next-cycle case at
   ).toBe(404);
   expect((await post(base(s.caseId) + '/close-lost', body)).status).toBe(409);
 });
-it('rejects invalid dates, reason and stale/private Task versions without partial writes', async () => {
+it('rejects invalid dates, reason and stale Task versions without partial writes', async () => {
   const s = await create(),
     body = command(s),
     before = await counts();
@@ -194,10 +194,20 @@ it('rejects invalid dates, reason and stale/private Task versions without partia
     { ...body, nextCycle: { mode: 'NO_FOLLOW_UP', exceptionCode: 'DUPLICATE' } },
   ])
     expect([400, 409]).toContain((await post(base(s.caseId) + '/close-lost', bad)).status);
-  expect(
-    (await post(base(s.caseId) + '/close-lost', body, crypto.randomUUID(), 'loss-staff')).status,
-  ).toBe(404);
   expect(await counts()).toEqual(before);
+});
+it('lets a colleague finish a shared case, keeping one successor and rejecting stale outcomes', async () => {
+  const s = await create(),
+    body = command(s);
+  const path = base(s.caseId);
+  expect((await get(path + '/loss-context', 'loss-staff')).status).toBe(200);
+  const r = await data<SalesLossResult>(
+    await post(path + '/close-lost', body, crypto.randomUUID(), 'loss-staff'),
+  );
+  expect(r.followup).not.toBeNull();
+  const after = await counts();
+  expect((await post(path + '/close-lost', body)).ok).toBe(false);
+  expect(await counts()).toEqual(after);
 });
 it('permits only an explicit documented no-followup exception; task.create is required only for successor creation', async () => {
   const s = await create('loss-staff'),

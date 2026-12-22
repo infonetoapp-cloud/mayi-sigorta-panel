@@ -324,6 +324,23 @@ function setup(
   );
   return fetcher;
 }
+it('includes closed cases in customer history without offering a new quote', async () => {
+  const read = vi.fn(async (url: string) => {
+    expect(new URL(url, 'https://example.invalid').searchParams.get('result')).toBe('ALL');
+    return response({ items: [{ ...record, result: 'LOST' }], hasMore: false, nextCursor: null });
+  });
+  vi.stubGlobal('fetch', read);
+  render(
+    <MemoryRouter initialEntries={['/customers/c1?section=sales&offer=new']}>
+      <SalesCasesSection customer={customer} />
+    </MemoryRouter>,
+  );
+  expect((await screen.findByRole('link', { name: /Kasko/ })).getAttribute('href')).toBe(
+    '/sales-cases/case1',
+  );
+  expect(screen.queryByRole('button', { name: /Yeni teklif/ })).toBeNull();
+  expect(read).toHaveBeenCalledTimes(1);
+});
 function ProfileTab() {
   const location = useLocation();
   return (
@@ -332,7 +349,7 @@ function ProfileTab() {
       {location.search.includes('section=general') ? (
         <p>Genel bilgiler</p>
       ) : (
-        <SalesCasesSection customer={customer} />
+        <SalesCasesSection customer={customer} historyOnly={false} />
       )}
     </>
   );
@@ -388,7 +405,7 @@ it('uses only GET after an accepted write when the exact readback is interrupted
 });
 it('shows shared case information without exposing or editing another employees Task', async () => {
   setup({ private: true }, true);
-  await screen.findByText('Bu çalışmanın kişisel takip işine erişiminiz yok veya takip kapanmış.');
+  await screen.findByText('Bu vade kapanmış veya işlem yetkiniz yok.');
   expect(screen.getByRole('heading', { name: customer.displayName })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Takip zamanını değiştir' })).toBeNull();
   expect(document.body.textContent).not.toContain('task1');

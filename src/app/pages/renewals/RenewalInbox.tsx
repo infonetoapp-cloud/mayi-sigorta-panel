@@ -11,7 +11,6 @@ import type { TrackingItem } from '../../../shared/sales';
 import { useCustomerResource } from '../customers/customer-resource';
 import { storedPolicyDate } from '../policies/policy-display';
 import { RenewalReturnNotice } from '../policies/PolicyNextSteps';
-import { FollowupQueueButton } from '../today-work/FollowupQueueButton';
 import { TrackingForm } from '../sales/TrackingPanel';
 import { SharedDateEditor } from './SharedDateEditor';
 import { RenewalContact } from './RenewalContact';
@@ -21,7 +20,7 @@ import { deadlinePresentation, istanbulDay, isEarlyForRenewal } from './renewal-
 import { useRenewalAccess } from './use-renewal-access';
 import { useRenewalResume } from './use-renewal-resume';
 
-export function RenewalInbox({ owner }: { owner: boolean }) {
+export function RenewalInbox() {
   const [params, setParams] = useSearchParams();
   const q = params.get('q')?.trim() ?? '',
     after = params.get('after'),
@@ -128,7 +127,6 @@ export function RenewalInbox({ owner }: { owner: boolean }) {
                 <BarChart3 size={16} aria-hidden="true" /> Analiz
               </Link>
             </Button>
-            <FollowupQueueButton owner={owner} onOpen={rememberPosition} />
           </div>
         }
       />

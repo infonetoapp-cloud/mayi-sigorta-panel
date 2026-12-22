@@ -105,6 +105,7 @@ function CatalogEditor({
 export const CatalogsPanel: React.FC = () => {
   const formId = useId();
   const isRouted = useInRouterContext();
+  const [moreCatalogs, setMoreCatalogs] = useState(false);
   const [activeCatalog, setActiveCatalog] = useState<CatalogType>('insurers');
   const [includeInactive, setIncludeInactive] = useState<boolean>(false);
   const [productCompany, setProductCompany] = useState('');
@@ -533,25 +534,40 @@ export const CatalogsPanel: React.FC = () => {
       <div className="catalog-list" hidden={selected !== null}>
         <PageHeader title="Kataloglar" />
         <div className="workspace-tabs" role="group" aria-label="Katalog bölümleri">
-          {(Object.keys(catalogLabels) as CatalogType[]).map((key) => (
-            <Button
-              variant="ghost"
-              aria-pressed={activeCatalog === key}
-              disabled={mutationLocked}
-              key={key}
-              type="button"
-              onClick={() => {
-                setTerm('');
-                setProductCompany('');
-                setShowLegacy(false);
-                setActiveCatalog(key);
-                setMutationError(null);
-                setRetryAttempt(null);
-              }}
-            >
-              {catalogLabels[key][0]}
-            </Button>
-          ))}
+          {(['insurers', 'branches', 'payment-methods', 'products', 'loss-reasons'] as const)
+            .filter(
+              (key) =>
+                moreCatalogs ||
+                key === activeCatalog ||
+                (key !== 'products' && key !== 'loss-reasons'),
+            )
+            .map((key) => (
+              <Button
+                variant="ghost"
+                aria-pressed={activeCatalog === key}
+                disabled={mutationLocked}
+                key={key}
+                type="button"
+                onClick={() => {
+                  setTerm('');
+                  setProductCompany('');
+                  setShowLegacy(false);
+                  setActiveCatalog(key);
+                  setMutationError(null);
+                  setRetryAttempt(null);
+                }}
+              >
+                {catalogLabels[key][0]}
+              </Button>
+            ))}
+          <Button
+            type="button"
+            variant="ghost"
+            aria-expanded={moreCatalogs}
+            onClick={() => setMoreCatalogs((value) => !value)}
+          >
+            {moreCatalogs ? 'Daha az' : 'Diğer kataloglar'}
+          </Button>
         </div>
 
         {/* Katalog Başlık & Eylemler */}

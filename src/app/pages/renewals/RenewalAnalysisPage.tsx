@@ -285,11 +285,9 @@ function AnalysisRecords({
 function Analysis({
   query,
   comparison,
-  owner,
 }: {
   query: RenewalAnalysisQuery;
   comparison?: CompareSelection;
-  owner: boolean;
 }) {
   const [, setSearch] = useSearchParams();
   const { period, from, to, branch, insurer, metric, reason, currency } = query;
@@ -504,7 +502,6 @@ function Analysis({
           count={data?.unrecoveredCustomers}
           pageLink={pendingLink}
           filters={cohort}
-          owner={owner}
         />
       )}
       {metric && metric !== 'recovered' && metric !== 'unrecovered' && !comparison && !loading && (
@@ -629,7 +626,7 @@ function Analysis({
   );
 }
 
-export default function RenewalAnalysisPage({ owner }: { owner: boolean }) {
+export default function RenewalAnalysisPage(_props: { owner?: boolean }) {
   const [params] = useSearchParams();
   const { comparison, comparisonBranch, ...filters } = Object.fromEntries(params);
   const query = renewalAnalysisQuery.safeParse({ period: 'due', ...calendarMonth(), ...filters });
@@ -654,7 +651,7 @@ export default function RenewalAnalysisPage({ owner }: { owner: boolean }) {
       />
       <RenewalReturnNotice />
       {valid ? (
-        <Analysis query={query.data} comparison={selected?.data} owner={owner} />
+        <Analysis query={query.data} comparison={selected?.data} />
       ) : (
         <div>
           <p role="alert">Bağlantıdaki analiz filtreleri geçersiz.</p>

@@ -920,7 +920,12 @@ export function isOwnerOnlyPermission(code: string): boolean {
 }
 
 export function isRetiredPermission(code: string): boolean {
-  return code === 'customer.archive' || code === 'policy.archive' || code === 'document.archive';
+  return (
+    code.endsWith('.assign') ||
+    code === 'customer.archive' ||
+    code === 'policy.archive' ||
+    code === 'document.archive'
+  );
 }
 
 export const dailyCollectionCodes = ['finance.read', 'finance.manage'] as const;
@@ -962,8 +967,7 @@ const RAW_ONBOARDING_TEMPLATES: Record<OnboardingTemplateId, OnboardingTemplateD
     id: 'personel',
     targetMembershipType: 'MEMBER',
     title: 'Standart Personel Başlangıç Şablonu',
-    description:
-      'Ortak acente kayıtlarında çalışan, yalnız kendi günlük görevlerini gören standart personel',
+    description: 'Ortak müşteri, poliçe ve vade kayıtlarıyla çalışan standart personel',
     grants: [
       { permission_code: 'customer.read', scope: 'AGENCY' },
       { permission_code: 'customer.create', scope: 'UNSCOPED' },
@@ -997,11 +1001,9 @@ const RAW_ONBOARDING_TEMPLATES: Record<OnboardingTemplateId, OnboardingTemplateD
       { permission_code: 'customer.read', scope: 'AGENCY' },
       { permission_code: 'customer.create', scope: 'UNSCOPED' },
       { permission_code: 'customer.update', scope: 'AGENCY' },
-      { permission_code: 'customer.assign', scope: 'AGENCY' },
       { permission_code: 'policy.read', scope: 'AGENCY' },
       { permission_code: 'policy.create', scope: 'UNSCOPED' },
       { permission_code: 'policy.update', scope: 'AGENCY' },
-      { permission_code: 'policy.assign', scope: 'AGENCY' },
       { permission_code: 'renewal.read', scope: 'AGENCY' },
       { permission_code: 'renewal.update', scope: 'AGENCY' },
       { permission_code: 'renewal.close_won', scope: 'AGENCY' },

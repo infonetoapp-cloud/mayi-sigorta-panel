@@ -1,3 +1,4 @@
+import { RenewalReturnNotice } from '../policies/PolicyNextSteps';
 import { FinanceSummary } from '../finance/FinanceSummary';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import { customerListReturnState } from './customer-list-context';
@@ -690,6 +691,7 @@ function ProfileWorkspace({ customer: initialCustomer }: { customer: CustomerDet
             </div>
           )}
         </header>
+        <RenewalReturnNotice />
         {!customer.archivedAt && <CustomerActivity customerId={customer.id} />}
         {!customer.archivedAt && (section === 'general' || section === 'policies') && (
           <TrackingPanel customer={customer} />

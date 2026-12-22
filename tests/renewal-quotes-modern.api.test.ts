@@ -39,20 +39,23 @@ async function history(task: TodayTaskDto, actor = 'qq-owner') {
 }
 async function seed(actor = 'qq-ahmet') {
   const p = await data<{ id: string }>(
-    await post('/api/policies', {
-      customerId: customer,
-      insurerId: 'qq-i',
-      branchId: 'qq-b',
-      productId: 'qq-p',
-      paymentMethodId: 'qq-m',
-      policyNumber: 'QQ-' + ++serial,
-      startDate: '2026-01-01',
-      endDate: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10),
-      grossPremium: '10.00',
-      currency: 'TRY',
-      installmentCount: null,
-      assigneeMembershipId: 'membership-' + actor,
-    }),
+    await post(
+      '/api/policies',
+      {
+        customerId: customer,
+        insurerId: 'qq-i',
+        branchId: 'qq-b',
+        productId: 'qq-p',
+        paymentMethodId: 'qq-m',
+        policyNumber: 'QQ-' + ++serial,
+        startDate: '2026-01-01',
+        endDate: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10),
+        grossPremium: '10.00',
+        currency: 'TRY',
+        installmentCount: null,
+      },
+      actor,
+    ),
     201,
   );
   const q = await data<TodayTasksResponseData>(

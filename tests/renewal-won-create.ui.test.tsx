@@ -310,7 +310,6 @@ it('creates policy and WON only through one frozen atomic command with decimal s
         branchId: 'b',
         productId: 'p',
         paymentMethodId: 'm',
-        assigneeMembershipId: 'self',
         policyNumber: 'NEW-1',
         startDate: '2027-01-01',
         endDate: '2027-12-31',
@@ -360,28 +359,24 @@ it('keeps confirmed creation GET-only when policy readback is temporarily unavai
   await waitFor(() => expect(f.applied).toHaveBeenCalled());
   expect(writes(f)).toHaveLength(1);
 });
-it.each([
-  'customerId',
-  'insurerId',
-  'assigneeMembershipId',
-  'grossPremiumMinor',
-  'version',
-  'status',
-])('does not claim success for contradictory new policy detail %s', async (field) => {
-  const f = fixture((u) =>
-    u === '/api/policies/created'
-      ? response({
-          ...policy,
-          [field]: field === 'grossPremiumMinor' ? 1 : field === 'version' ? 2 : 'wrong',
-        })
-      : undefined,
-  );
-  await fill();
-  submit();
-  await screen.findByText(/Başarı henüz doğrulanmadı/);
-  expect(f.applied).not.toHaveBeenCalled();
-  expect(writes(f)).toHaveLength(1);
-});
+it.each(['customerId', 'insurerId', 'grossPremiumMinor', 'version', 'status'])(
+  'does not claim success for contradictory new policy detail %s',
+  async (field) => {
+    const f = fixture((u) =>
+      u === '/api/policies/created'
+        ? response({
+            ...policy,
+            [field]: field === 'grossPremiumMinor' ? 1 : field === 'version' ? 2 : 'wrong',
+          })
+        : undefined,
+    );
+    await fill();
+    submit();
+    await screen.findByText(/Başarı henüz doğrulanmadı/);
+    expect(f.applied).not.toHaveBeenCalled();
+    expect(writes(f)).toHaveLength(1);
+  },
+);
 it.each(['createdPolicyId', 'primaryTaskId', 'allocatedNewPremiumMinor'])(
   'does not trust malformed CREATE response %s despite HTTP201',
   async (field) => {

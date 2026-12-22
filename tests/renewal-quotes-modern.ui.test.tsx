@@ -464,6 +464,18 @@ function submit(mode = 'create') {
   );
 }
 const success = () => screen.findByText('Teklif kaydedildi ve geçmiş güncellendi.');
+it('keeps old documents visible without authoring instructions or actions', async () => {
+  const f = fixture('version');
+  f.rerender(<RenewalQuotesSection {...f.props} renewalOpen={false} active />);
+  await screen.findByRole('row', { name: 'Teklif 1 güncel özet' });
+  expect(screen.queryByText(/yeni bir teklif ekleyin/i)).toBeNull();
+  expect(
+    screen.queryByRole('button', { name: /Yeni teklif|revizyon|gönderildi olarak kaydet/i }),
+  ).toBeNull();
+  expect(f.fetcher.mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(
+    true,
+  );
+});
 it('loads the quote operation once on first activation, not on every visual switch', async () => {
   const f = fixture('version');
   expect(f.fetcher.mock.calls).toHaveLength(0);

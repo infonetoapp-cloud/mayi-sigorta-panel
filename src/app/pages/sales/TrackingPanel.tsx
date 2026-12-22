@@ -48,6 +48,7 @@ function TrackingList({
   canCreate,
   canEdit,
 }: Props & { canCreate: boolean; canEdit: boolean }) {
+  const canIssue = useCan('policy.create');
   const [params, setParams] = useSearchParams();
   const [open, setOpen] = useState(!!customer && canCreate && params.get('tracking') === 'new');
   const [editing, setEditing] = useState<TrackingItem>();
@@ -161,7 +162,7 @@ function TrackingList({
       ) : list.loading ? (
         <p role="status">Takipler yükleniyor…</p>
       ) : customer && !open && !legacy && !items.length && !after ? (
-        <p>Başka acentedeki poliçeyi yalnızca branş ve tarihle takip edin.</p>
+        <p>Branş ve tarih ile vade ekleyebilirsiniz.</p>
       ) : null}
       {!open &&
         !legacy &&
@@ -181,11 +182,11 @@ function TrackingList({
                 <small>
                   {[
                     {
-                      EXTERNAL: 'Başka acentede',
+                      EXTERNAL: 'Vade takibi',
                       RENEWAL: 'Bizden yenilemedi',
                       LEGACY: 'Eski kayıt · Vadesini doğrulayın',
                       REVIEW: 'Kapalı poliçe · Kontrol edin',
-                      CASE: 'Açık çalışma',
+                      CASE: 'Vade takibi',
                     }[r.origin],
                     r.insurerName,
                     r.policyNumber,
@@ -243,6 +244,47 @@ function TrackingList({
                     Kaydı incele
                   </Link>
                 </Button>
+              ) : canEdit && r.canResolve === 1 && (customer || back) ? (
+                <div className="tracking-actions">
+                  {canIssue && (
+                    <Button asChild>
+                      <Link
+                        to={'/sales-cases/' + encodeURIComponent(r.id)}
+                        state={{
+                          ...back,
+                          inbox: true,
+                          trackingCustomer: customer?.id,
+                          salesReturnSection: 'policy',
+                        }}
+                      >
+                        Poliçe ekle
+                      </Link>
+                    </Button>
+                  )}
+                  {canCreate && (
+                    <Button asChild variant="outline">
+                      <Link
+                        to={'/sales-cases/' + encodeURIComponent(r.id)}
+                        state={{
+                          ...back,
+                          inbox: true,
+                          trackingCustomer: customer?.id,
+                          salesReturnSection: 'operations',
+                        }}
+                      >
+                        Yenilenmedi
+                      </Link>
+                    </Button>
+                  )}
+                  {!canIssue && !canCreate && (
+                    <Link
+                      to={'/sales-cases/' + encodeURIComponent(r.id)}
+                      state={{ ...back, trackingCustomer: customer?.id }}
+                    >
+                      Vade bilgileri
+                    </Link>
+                  )}
+                </div>
               ) : (
                 <Button variant="outline" asChild>
                   <Link
@@ -253,7 +295,7 @@ function TrackingList({
                       trackingCustomer: customer?.id,
                     }}
                   >
-                    Takibi aç
+                    Vade bilgileri
                   </Link>
                 </Button>
               )}

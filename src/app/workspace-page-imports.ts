@@ -1,7 +1,7 @@
 const loadCompatibilityPage = () => import('./pages/CompatibilityPage');
 
 export const workspacePageImports = {
-  '/today-work': () => import('./pages/today-work/TodayWorkPage'),
+  '/today-work': () => import('./pages/today-work/LegacyTaskLink'),
   '/customers': () => import('./pages/customers/CustomerListPage'),
   '/renewals': () => import('./pages/renewals/RenewalListPage'),
   '/policies': () => import('./pages/policies/PolicyListPage'),

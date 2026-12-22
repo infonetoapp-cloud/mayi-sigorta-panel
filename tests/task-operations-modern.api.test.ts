@@ -27,24 +27,24 @@ async function queue(actor = 'tc-owner') {
     await f.request('/api/tasks/today?limit=50', 'GET', cookies[actor]),
   );
 }
+function policyInput() {
+  return {
+    customerId: customer,
+    insurerId: 'tc-i',
+    branchId: 'tc-b',
+    productId: 'tc-p',
+    paymentMethodId: 'tc-m',
+    policyNumber: 'TC-' + ++serial,
+    startDate: '2026-01-01',
+    endDate: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10),
+    grossPremium: '10.00',
+    currency: 'TRY',
+    installmentCount: null,
+  };
+}
+// Preserve historical task fixtures without relying on the retired assignment command.
 async function seed(actor = 'tc-ahmet') {
-  const policy = await data<{ id: string }>(
-    await post('/api/policies', {
-      customerId: customer,
-      insurerId: 'tc-i',
-      branchId: 'tc-b',
-      productId: 'tc-p',
-      paymentMethodId: 'tc-m',
-      policyNumber: 'TC-' + ++serial,
-      startDate: '2026-01-01',
-      endDate: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10),
-      grossPremium: '10.00',
-      currency: 'TRY',
-      installmentCount: null,
-      assigneeMembershipId: 'membership-' + actor,
-    }),
-    201,
-  );
+  const policy = await data<{ id: string }>(await post('/api/policies', policyInput(), actor), 201);
   const row = (await queue()).items.find((t) => t.policyId === policy.id);
   expect(row).toBeTruthy();
   return row!;
@@ -118,6 +118,18 @@ beforeAll(async () => {
 }, 90000);
 afterAll(async () => {
   await f?.mf.dispose();
+});
+it('rejects even the owner creating a policy on behalf of another employee without side effects', async () => {
+  const before = await snapshot();
+  const input = { ...policyInput(), assigneeMembershipId: 'membership-tc-ahmet' };
+  expect((await post('/api/policies', input)).status).toBe(403);
+  expect(await snapshot()).toBe(before);
+  expect(
+    await f.db
+      .prepare('SELECT id FROM policies WHERE policy_number=?')
+      .bind(input.policyNumber)
+      .first(),
+  ).toBeNull();
 });
 it.each(['tc-owner', 'tc-ahmet', 'tc-ayse'])(
   'completes %s follow-up atomically with exactly one inherited replacement and exact replay',
@@ -216,8 +228,11 @@ it('supports server-null assignment and rejects suspended/inactive targets until
   );
   expect(unassigned.assigneeMembershipId).toBeNull();
   expect((await queue()).unassignedItems.some((r) => r.taskId === t.taskId)).toBe(true);
-  for (const status of ['SUSPENDED', 'INACTIVE']) {
-    const inactive = await seed('tc-inactive');
+  // Both historical rows predate the suspension, which invalidates this user's login.
+  for (const [status, inactive] of [
+    ['SUSPENDED', await seed('tc-inactive')],
+    ['INACTIVE', await seed('tc-inactive')],
+  ] as const) {
     await f.db
       .prepare(
         'UPDATE agency_memberships SET status=?,suspended_at=?,inactivated_at=?,version=version+1,permission_version=permission_version+1 WHERE id=?',
@@ -316,6 +331,7 @@ it('denies HEALTH without explicit grant and revoked permissions/session under l
     .bind(Date.now(), 'tc-ayse')
     .run();
   expect((await f.request('/api/tasks/today', 'GET', session.cookie)).status).toBe(401);
+  cookies['tc-ayse'] = (await f.session('tc-ayse')).cookie;
 });
 async function race(t: TodayTaskDto, kinds: ('complete' | 'assign')[]) {
   let arrivals = 0,

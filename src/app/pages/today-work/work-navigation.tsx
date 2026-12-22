@@ -123,7 +123,7 @@ export function useFollowupQueueReturn() {
 }
 export function ReturnToWork({ fallback = false }: { fallback?: boolean } = {}) {
   const target = useWorkReturnTarget();
-  if (!target) return fallback ? <BackLink to="/today-work">Takip listesine dön</BackLink> : null;
+  if (!target) return fallback ? <BackLink to="/renewals">Yenilemelere dön</BackLink> : null;
   return (
     <BackLink to={target.to} state={target.state}>
       {target.label}

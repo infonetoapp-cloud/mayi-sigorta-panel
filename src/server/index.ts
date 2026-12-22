@@ -443,7 +443,15 @@ export function createWorker(
           ? url.pathname.startsWith('/secure')
           : isNamespacePath(canonicalPath, '/secure');
       if (isApiRequest || isSecureRequest) {
-        if (canonicalPath !== url.pathname)
+        // No public assignment commands or picker data, including bookmarked legacy calls.
+        // Historical service operations/receipts remain available to data integrity checks.
+        if (
+          canonicalPath !== url.pathname ||
+          (isApiRequest &&
+            /^\/api\/(?:tasks\/bulk-assign|(?:customers|policies|tasks|renewals\/[^/]+\/tasks)\/[^/]+\/(?:assign|assignment-options))\/?$/.test(
+              canonicalPath,
+            ))
+        )
           return applySecurityHeaders(apiNotFoundResponse(), { appEnv, isHttps, isApi: true });
         return appInstance.fetch(request, env, ctx);
       }

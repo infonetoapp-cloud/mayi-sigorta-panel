@@ -356,9 +356,6 @@ export function WonCreatePolicyForm({
         branchId: draft.branchId,
         productId: draft.productId,
         paymentMethodId: draft.paymentMethodId,
-        ...((!sourcePolicyId || !useSourceDefaults) && task.assigneeMembershipId
-          ? { assigneeMembershipId: task.assigneeMembershipId }
-          : {}),
         policyNumber: draft.policyNumber.trim(),
         startDate: draft.startDate,
         endDate: draft.endDate,

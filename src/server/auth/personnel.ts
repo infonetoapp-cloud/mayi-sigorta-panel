@@ -89,7 +89,10 @@ export const personnelCommandSchema = z.discriminatedUnion('kind', [
 ]);
 type Command = z.infer<typeof personnelCommandSchema>;
 function sharedCustomerGrants(grants: z.infer<typeof grantsSchema>) {
-  grants = withDailyCollections(grants);
+  // A legacy permission form must not restore a retired assignment grant.
+  grants = withDailyCollections(
+    grants.filter((grant) => !grant.permission_code.endsWith('.assign')),
+  );
   if (grants.some(({ permission_code }) => permission_code === 'customer.read'))
     return grants.map((grant) =>
       grant.permission_code === 'customer.read' ? { ...grant, scope: 'AGENCY' as const } : grant,

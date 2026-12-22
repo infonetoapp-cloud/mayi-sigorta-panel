@@ -354,9 +354,7 @@ export function RenewalInteractionsSection({
           ).catch(() => undefined);
           if (view !== epoch.current || request !== readGeneration.current) return;
           const matching =
-            current && current.taskId === followupSnapshot?.taskId && !current.needsReassignment
-              ? current
-              : undefined;
+            current && current.taskId === followupSnapshot?.taskId ? current : undefined;
           setFollowupSnapshot(matching);
           setFollowupUnavailable(!matching);
         }
@@ -512,7 +510,6 @@ export function RenewalInteractionsSection({
     const expected = shown?.taskId === snapshot.taskId ? shown : snapshot;
     if (
       !fresh ||
-      fresh.needsReassignment ||
       fresh.taskId !== expected.taskId ||
       (expected.dueAt !== undefined && fresh.dueAt !== expected.dueAt)
     )

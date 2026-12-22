@@ -42,6 +42,7 @@ const outcomeSchema = z.strictObject({
 export function SalesLossSection({
   directLoss,
   returnToList,
+  returnLabel = 'Yenilemelere dön',
   caseId,
   recordName,
   tracking = false,
@@ -56,6 +57,7 @@ export function SalesLossSection({
   result: string;
   directLoss?: boolean;
   returnToList?: () => void;
+  returnLabel?: string;
   canOperate: () => boolean;
   onRisk: (risk: Risk) => void;
   onChanged: (nextDate?: string | null) => void;
@@ -386,7 +388,7 @@ export function SalesLossSection({
                 titleRef={heading}
                 back={
                   directLoss && returnToList
-                    ? 'Yenilemelere dön'
+                    ? returnLabel
                     : tracking
                       ? 'Takibe dön'
                       : 'Teklif çalışmasına dön'
@@ -560,7 +562,7 @@ export function SalesLossSection({
                               {latest && (
                                 <>En geç {latest.split('-').reverse().join('.')} günü arayın. </>
                               )}
-                              Yeni takip size atanır. Eski fiyatlar geçmişte kalır.
+                              Yeni vade Yenilemeler’de görünür.
                             </p>
                           </>
                         ) : (

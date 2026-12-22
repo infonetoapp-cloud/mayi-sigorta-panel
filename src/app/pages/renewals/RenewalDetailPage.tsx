@@ -690,9 +690,7 @@ function Detail({ id }: { id: string }) {
                         if (message) setOperationMessage(message);
                         setSection('communication');
                       }}
-                      followupTask={
-                        followupTask && !followupTask.needsReassignment ? followupTask : undefined
-                      }
+                      followupTask={followupTask ?? undefined}
                       onFollowupSaved={conversation.revalidate}
                       onRiskChange={onInteraction}
                     />

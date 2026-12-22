@@ -77,6 +77,24 @@ describe('GET /api/me with native local opaque sessions', () => {
       ).status,
     ).toBe(401);
   });
+  it('retires all picker, single and bulk assignment endpoints at the public entry point', async () => {
+    const worker = createWorker(f.app);
+    for (const target of ['customers/c', 'policies/p', 'tasks/t', 'renewals/r/tasks/t', 'tasks']) {
+      for (const action of target === 'tasks'
+        ? ['bulk-assign']
+        : ['assign', 'assignment-options']) {
+        const path = '/api/' + target + '/' + action;
+        const response = await worker.fetch(
+          new Request('https://panel.mayisigorta.com' + path, {
+            method: action === 'assignment-options' ? 'GET' : 'POST',
+          }),
+          f.env,
+          {} as ExecutionContext,
+        );
+        expect(response.status, path).toBe(404);
+      }
+    }
+  });
   it('API and secure aliases never fall through to static assets', async () => {
     let assetsCalled = false;
     const worker = createWorker(f.app);

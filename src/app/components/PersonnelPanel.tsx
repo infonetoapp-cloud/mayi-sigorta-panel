@@ -226,7 +226,10 @@ function PermissionEditor({
                         ...grants,
                         {
                           permission_code: p.code,
-                          scope: p.scopeKind === 'UNSCOPED' ? 'UNSCOPED' : 'ASSIGNED',
+                          scope:
+                            createFullPersonnelGrants().find(
+                              (grant) => grant.permission_code === p.code,
+                            )?.scope ?? (p.scopeKind === 'UNSCOPED' ? 'UNSCOPED' : 'AGENCY'),
                         },
                       ]
                     : grants.filter(
@@ -245,24 +248,10 @@ function PermissionEditor({
               {requiredTitles.length > 0 && ` Gerekli izin: ${requiredTitles.join(', ')}.`}
             </small>
           </label>
-          {p.scopeKind === 'RECORD_SCOPED' && g && !sharedCustomerRead && (
-            <select
-              aria-label={`${p.title} kapsamı`}
-              value={g.scope}
-              onChange={(e) =>
-                onChange(
-                  grants.map((x) =>
-                    x.permission_code === p.code
-                      ? { ...x, scope: e.target.value as Grant['scope'] }
-                      : x,
-                  ),
-                )
-              }
-            >
-              <option value="ASSIGNED">Atanan kayıtlar</option>
-              <option value="AGENCY">Acente geneli</option>
-            </select>
-          )}
+          {g?.scope === 'ASSIGNED' &&
+            !['task.read', 'task.update', 'report.operations'].includes(p.code) && (
+              <small>Mevcut kısıtlı erişim korunur.</small>
+            )}
         </div>
       );
     }

@@ -46,7 +46,7 @@ async function source(
   coverageDate?: string,
 ) {
   const m = member(ctx),
-    g = salesGate(ctx, write, write ? 'update' : 'read');
+    g = salesGate(ctx, write, write ? 'shared-update' : 'shared-read');
   const rows = (
     await db.batch<Source>([
       db
@@ -138,7 +138,12 @@ export async function readSalesLossOperation(
       actor_user_id: string;
       actor_membership_id: string;
     }>();
-  if (!receipt) throw new SalesError('NOT_FOUND', 404);
+  if (
+    !receipt ||
+    (m.type !== 'OWNER' &&
+      (receipt.actor_user_id !== ctx.userId || receipt.actor_membership_id !== m.id))
+  )
+    throw new SalesError('NOT_FOUND', 404);
   const saved = salesLossReceiptSchema.parse(JSON.parse(receipt.response_body)),
     r = saved.result,
     c = saved.command;

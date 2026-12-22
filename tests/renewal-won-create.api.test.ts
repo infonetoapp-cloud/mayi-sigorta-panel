@@ -456,14 +456,13 @@ it.each(['same-key', 'different-key', 'VOIDED', 'TASK_COMPLETE'])(
   },
   90000,
 );
-it.each(['foreign', 'archived', 'new-HEALTH', 'assigned-customer', 'assignee-revoked'])(
+it.each(['foreign', 'archived', 'new-HEALTH', 'assigned-customer', 'other-employee'])(
   'fails closed for CREATE target boundary %s with no orphan rows',
   async (kind) => {
     const s = await setup(),
       b = creation(s),
       owner = cookie,
       db = f.env.DB;
-    let held = false;
     if (kind === 'foreign') {
       await f.seed('create-foreign-' + serial, 'OWNER', false, 'create-other-' + serial);
       cookie = (await f.session('create-foreign-' + serial)).cookie;
@@ -524,36 +523,16 @@ it.each(['foreign', 'archived', 'new-HEALTH', 'assigned-customer', 'assignee-rev
       }
       cookie = (await f.session(actor)).cookie;
     }
-    if (kind === 'assignee-revoked') {
+    if (kind === 'other-employee') {
       await f.seed('create-assignee-' + serial, 'MEMBER');
       b.result.policy.assigneeMembershipId = 'membership-create-assignee-' + serial;
-      f.env.DB = new Proxy(db, {
-        get(t, k) {
-          if (k === 'batch')
-            return async (st: D1PreparedStatement[]) => {
-              if (st.length >= 12 && !held) {
-                held = true;
-                await f.db
-                  .prepare(
-                    "UPDATE agency_memberships SET status='SUSPENDED',suspended_at=?,version=version+1,permission_version=permission_version+1 WHERE id=?",
-                  )
-                  .bind(new Date().toISOString(), b.result.policy.assigneeMembershipId)
-                  .run();
-                before = await snapshot();
-              }
-              return t.batch(st);
-            };
-          const v = Reflect.get(t, k, t);
-          return typeof v === 'function' ? v.bind(t) : v;
-        },
-      });
     }
-    let before = await snapshot();
+    const before = await snapshot();
     try {
       const r = await post(`/api/renewals/${s.task.renewalId}/close-won`, b);
       expect([403, 404, 409]).toContain(r.status);
       expect(await snapshot()).toBe(before);
-      if (kind === 'assignee-revoked') expect(held).toBe(true);
+      if (kind === 'other-employee') expect(r.status).toBe(403);
     } finally {
       cookie = owner;
       f.env.DB = db;

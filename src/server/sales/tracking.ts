@@ -39,8 +39,9 @@ export async function prepareTracking(
   const q = query.parse(raw),
     m = member(ctx),
     gate = salesGate(ctx),
-    resolve = salesGate(ctx, true, 'update'),
-    correct = salesGate(ctx, true, 'shared-update');
+    // Date changes and outcomes use the same shared, case-bound authority.
+    resolve = salesGate(ctx, true, 'shared-update'),
+    correct = resolve;
   const windowDays = inbox
     ? 15
     : ((await db

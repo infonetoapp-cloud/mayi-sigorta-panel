@@ -130,6 +130,13 @@ export async function voidSalesCase(
       throw new SalesError('IDEMPOTENCY_CONFLICT');
     return { data: await verifyVoid(db, ctx, caseId, key, found), replayed: true };
   };
+  // A concurrent copy can finish after the initial receipt lookup, either
+  // before we read the task or while the conditional batch is executing.
+  const replayOrConflict = async () => {
+    const raced = await receiptFor(db, ctx, key);
+    if (raced) return replay(raced);
+    throw new SalesError('CONFLICT');
+  };
   const prior = await receiptFor(db, ctx, key);
   if (prior) return replay(prior);
   const row = await readNewBusinessTask(db, q);
@@ -138,7 +145,7 @@ export async function voidSalesCase(
     row.caseVersion !== input.expectedCaseVersion ||
     row.taskVersion !== input.expectedTaskVersion
   )
-    throw new SalesError('CONFLICT');
+    return replayOrConflict();
   const data: SalesVoidResult = {
     operationId: crypto.randomUUID(),
     caseId,
@@ -241,9 +248,7 @@ export async function voidSalesCase(
       )
     )
       throw error;
-    const raced = await receiptFor(db, ctx, key);
-    if (raced) return replay(raced);
-    throw new SalesError('CONFLICT');
+    return replayOrConflict();
   }
   return { data, replayed: false };
 }

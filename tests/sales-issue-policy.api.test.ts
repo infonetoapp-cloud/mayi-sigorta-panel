@@ -361,14 +361,16 @@ it('links an existing policy and requires a reason for a changed premium', async
   );
   expect(result).toMatchObject({ policyId: p.id, policyVersion: p.version, createdPolicy: false });
 });
-it('rejects a revoked acceptance and another employee’s private task, and permits an explicit no-quote source', async () => {
+it('shares the case context but enforces policy creation rights, acceptance and agency boundaries', async () => {
   const { s, acceptance } = await accepted();
   await event(s, 'ACCEPTANCE_REVOKED');
   expect(await data(await get(base(s.caseId) + '/issue-price-options'))).toEqual({
     options: [],
     nextAfter: null,
   });
-  expect((await get(base(s.caseId) + '/issue-context', 'price-events-staff')).status).toBe(404);
+  expect(
+    await data(await get(base(s.caseId) + '/issue-context', 'price-events-staff')),
+  ).toMatchObject({ canCreate: false });
   const body = issueBody(s, acceptance, 'revoked');
   const revoked = await post(issue(s), body);
   expect(revoked.status).toBe(409);
@@ -378,7 +380,7 @@ it('rejects a revoked acceptance and another employee’s private task, and perm
     source: { kind: 'NO_QUOTE', reason: 'Müşteri poliçeyi doğrudan onayladı' },
   };
   expect((await post(issue(s), direct, crypto.randomUUID(), 'price-events-staff')).status).toBe(
-    404,
+    403,
   );
   expect((await post(issue(s), direct, crypto.randomUUID(), 'price-events-foreign')).status).toBe(
     404,
@@ -554,3 +556,42 @@ it('corrects a wrong issuance once after own-password reauth, keeps evidence, an
     }),
   ).rejects.toThrow('OPERATIONAL_RECOVERY_INVALID');
 }, 60000);
+
+it('lets a second authorized employee issue a shared policy once, without inheriting its creator', async () => {
+  const { s, acceptance } = await accepted();
+  const body = {
+    ...issueBody(s, acceptance, 'shared'),
+    source: { kind: 'NO_QUOTE', reason: 'Müşteri doğrudan onayladı' },
+  };
+  const actor = 'price-events-staff';
+  for (const [code, scope] of [
+    ['policy.create', 'UNSCOPED'],
+    ['policy.read', 'AGENCY'],
+  ]) {
+    await f.db
+      .prepare(
+        'INSERT INTO membership_permissions(id,membership_id,permission_code,scope) VALUES(?,?,?,?)',
+      )
+      .bind(crypto.randomUUID(), 'membership-' + actor, code, scope)
+      .run();
+  }
+  try {
+    const key = crypto.randomUUID();
+    const first = await post(issue(s), body, key, actor);
+    expect(first.status, await first.clone().text()).toBe(201);
+    expect((await post(issue(s), body, key, actor)).ok).toBe(true);
+    expect((await post(issue(s), body)).ok).toBe(false);
+    const policies = await f.db
+      .prepare('SELECT assignee_membership_id FROM policies WHERE policy_number=?')
+      .bind(body.result.policy.policyNumber)
+      .all();
+    expect(policies.results).toEqual([{ assignee_membership_id: 'membership-' + actor }]);
+  } finally {
+    await f.db
+      .prepare(
+        "DELETE FROM membership_permissions WHERE membership_id=? AND permission_code IN ('policy.create','policy.read')",
+      )
+      .bind('membership-' + actor)
+      .run();
+  }
+});

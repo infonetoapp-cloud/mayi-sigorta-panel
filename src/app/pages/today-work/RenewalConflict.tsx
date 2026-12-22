@@ -15,7 +15,6 @@ export function FollowupChanges({ before, after }: { before: TodayTaskDto; after
         : current && previous
           ? `Takip zamanı değişmedi. ${current}`
           : 'Takip bilgileri güncellendi.'}
-      {before.assigneeMembershipId !== after.assigneeMembershipId && ' Takibin sorumlusu değişti.'}
     </p>
   );
 }

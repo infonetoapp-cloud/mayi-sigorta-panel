@@ -433,6 +433,7 @@ describe('M2-T03 UI Kabul Testleri (Catalogs & Agency Settings)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Kataloglar' }));
 
     // Ürünler alt sekmesine geç
+    fireEvent.click(screen.getByRole('button', { name: 'Diğer kataloglar' }));
     fireEvent.click(screen.getByRole('button', { name: /Ürünler/i }));
     await screen.findByText('Genişletilmiş Kasko');
 

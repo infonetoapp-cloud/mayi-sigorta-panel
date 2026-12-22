@@ -1,8 +1,7 @@
 import { Component, lazy, Suspense, type ReactNode } from 'react';
 import { Activity, ArrowRight, CircleAlert, FileQuestion, ShieldAlert } from 'lucide-react';
-import { Link, Navigate, Route, Routes, useNavigate } from 'react-router';
+import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 import type { AuthSessionDto } from './AuthShell';
-import type { TabType } from './App';
 import { AppShell } from './components/layout/AppShell';
 import { PageHeader, WorkspaceFeedback } from './components/layout/PageContainer';
 import { AGENCY_OPERATIONS_PATH, navigation, RENEWALS_HOME } from './components/layout/navigation';
@@ -18,9 +17,8 @@ const CustomerProfilePage = lazy(() => import('./pages/customers/CustomerProfile
 const CustomerCreatePage = lazy(() => import('./pages/customers/CustomerCreatePage'));
 const PolicyListPage = lazy(workspacePageImports['/policies']);
 const PolicyDetailPage = lazy(() => import('./pages/policies/PolicyDetailPage'));
-const PolicyLegacyPage = lazy(() => import('./pages/policies/PolicyLegacyPage'));
 const PolicyFormPage = lazy(() => import('./pages/policies/PolicyFormPage'));
-const TodayWorkPage = lazy(workspacePageImports['/today-work']);
+const LegacyTaskLink = lazy(workspacePageImports['/today-work']);
 const RenewalListPage = lazy(workspacePageImports['/renewals']);
 const RenewalDetailPage = lazy(() => import('./pages/renewals/RenewalDetailPage'));
 const RenewalAnalysisPage = lazy(() => import('./pages/renewals/RenewalAnalysisPage'));
@@ -105,6 +103,10 @@ export function AuthenticatedApp({
   error: string;
   reauth: ReactNode;
 }) {
+  const { search } = useLocation();
+  const oldLink = new URLSearchParams(search);
+  const customerId = oldLink.get('customerId');
+  const policyId = oldLink.get('policyId');
   return (
     <WorkNavigationProvider key={`${session.email}:${session.isOwner}`}>
       <CustomerListContextProvider>
@@ -166,23 +168,32 @@ export function AuthenticatedApp({
             <Route
               path="/today-work"
               element={
-                <PageBoundary resetKey="today-work">
-                  <Suspense fallback={<p role="status">Sayfa yükleniyor…</p>}>
-                    <TodayWorkPage
-                      key={`${session.email}:${session.isOwner}`}
-                      owner={session.isOwner}
-                    />
-                  </Suspense>
-                </PageBoundary>
+                !/^[a-zA-Z0-9_-]{1,128}$/.test(oldLink.get('task') ?? '') ? (
+                  <Navigate to="/renewals" replace />
+                ) : (
+                  <PageBoundary resetKey="today-work">
+                    <Suspense fallback={<p role="status">Sayfa yükleniyor…</p>}>
+                      <LegacyTaskLink
+                        key={search}
+                        taskId={oldLink.get('task')!}
+                        queue={oldLink.get('queue')}
+                        section={oldLink.get('work')}
+                      />
+                    </Suspense>
+                  </PageBoundary>
+                )
               }
             />
-            <Route path="/today-work/legacy" element={<Navigate to="/today-work" replace />} />
+            <Route
+              path="/today-work/legacy"
+              element={<Navigate to={'/today-work' + search} replace />}
+            />
             <Route
               path={RENEWALS_HOME}
               element={
                 <PageBoundary resetKey="renewals">
                   <Suspense fallback={<p role="status">Sayfa yükleniyor…</p>}>
-                    <RenewalListPage owner={session.isOwner} />
+                    <RenewalListPage />
                   </Suspense>
                 </PageBoundary>
               }
@@ -237,35 +248,46 @@ export function AuthenticatedApp({
                 </PageBoundary>
               }
             />
-            {(['legacy', 'advanced'] as const).map((mode) => (
-              <Route
-                key={mode}
-                path={
-                  mode === 'advanced' ? '/customers/:customerId/advanced' : `/customers/${mode}`
-                }
-                element={
-                  mode === 'advanced' ? (
-                    <PageBoundary resetKey="customer-management">
-                      <Suspense fallback={<p role="status">Müşteri yükleniyor…</p>}>
-                        <CustomerProfilePage />
-                      </Suspense>
-                    </PageBoundary>
-                  ) : (
-                    <>
-                      <PageHeader title="Müşteri işlemleri" />
-                      <PageBoundary resetKey={`customer-${mode}`}>
-                        <Suspense fallback={<p role="status">Sayfa yükleniyor…</p>}>
-                          <CompatibilityPage page="customers" customerMode={mode} />
-                        </Suspense>
-                      </PageBoundary>
-                    </>
-                  )
-                }
-              />
-            ))}
+            <Route
+              path="/customers/legacy"
+              element={
+                <Navigate
+                  replace
+                  to={
+                    customerId
+                      ? '/customers/' + encodeURIComponent(customerId)
+                      : '/customers' + search
+                  }
+                />
+              }
+            />
+            <Route
+              path="/customers/:customerId/advanced"
+              element={
+                <PageBoundary resetKey="customer-management">
+                  <Suspense fallback={<p role="status">Müşteri yükleniyor…</p>}>
+                    <CustomerProfilePage />
+                  </Suspense>
+                </PageBoundary>
+              }
+            />
             {[
               { path: '/policies', page: <PolicyListPage /> },
-              { path: '/policies/legacy', page: <PolicyLegacyPage /> },
+              {
+                path: '/policies/legacy',
+                page: (
+                  <Navigate
+                    replace
+                    to={
+                      policyId
+                        ? '/policies/' + encodeURIComponent(policyId)
+                        : customerId
+                          ? '/policies/new?customerId=' + encodeURIComponent(customerId)
+                          : '/policies' + search
+                    }
+                  />
+                ),
+              },
               { path: '/policies/new', page: <PolicyFormPage /> },
               { path: '/policies/:policyId/edit', page: <PolicyFormPage /> },
               { path: '/policies/:policyId', page: <PolicyDetailPage /> },
@@ -316,7 +338,9 @@ export function AuthenticatedApp({
                             {item.path === '/personnel' ? (
                               <PersonnelPage />
                             ) : (
-                              <CompatibilityPage page={item.path.slice(1) as TabType} />
+                              <CompatibilityPage
+                                page={item.path === '/catalogs' ? 'catalogs' : 'agency-settings'}
+                              />
                             )}
                           </Suspense>
                         </PageBoundary>

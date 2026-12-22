@@ -37,6 +37,7 @@ const endSession = () => {
 export function SalesIssueSection({
   directCreate,
   returnToList,
+  returnLabel = 'Yenilemelere dön',
   tracking,
   caseId,
   expectedTaskId,
@@ -48,6 +49,7 @@ export function SalesIssueSection({
 }: {
   directCreate?: boolean;
   returnToList?: () => void;
+  returnLabel?: string;
   tracking?: { label: string; startDate?: string };
   caseId: string;
   expectedTaskId: string;
@@ -358,7 +360,7 @@ export function SalesIssueSection({
           titleRef={heading}
           back={
             direct && returnToList
-              ? 'Yenilemelere dön'
+              ? returnLabel
               : issueRequest
                 ? 'Tekliflere dön'
                 : 'Poliçelendirmeye dön'

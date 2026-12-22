@@ -179,7 +179,7 @@ export function RenewalPriceWorkspace({
           </Button>
         </div>
       )}
-      {cases.data && !listError && (
+      {cases.data && !listError && (!readOnly || caseId) && (
         <RenewalOfferTable
           caseId={caseId}
           refreshKey={historyVersion}
@@ -207,7 +207,7 @@ export function RenewalPriceWorkspace({
           className="renewal-offer-details"
           onToggle={(event) => setDetailsOpen(event.currentTarget.open)}
         >
-          <summary>Fiyat geçmişi ve ayrıntılı kayıt</summary>
+          <summary>{readOnly ? 'Fiyat geçmişi' : 'Fiyat geçmişi ve ayrıntılı kayıt'}</summary>
           {/* Terms, offered period, revision history and the full share/accept record. */}
           {detailsOpen && (historyVersion === 0 || detail.data) && (
             <SalesPricesSection

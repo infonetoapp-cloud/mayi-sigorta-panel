@@ -189,28 +189,9 @@ it('moves keyboard focus across general and renewal rows in their visible order'
   fireEvent.keyDown(last, { key: 'Home' });
   expect(document.activeElement).toBe(first);
 });
-it('mounts the real today route and replaces private selection when the authenticated employee changes', async () => {
-  let calls = 0;
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (url: string) =>
-      url.startsWith('/api/tasks/a/context')
-        ? response(null, 404)
-        : response(
-            ++calls === 1
-              ? base
-              : {
-                  ...base,
-                  items: [task('employee-b')],
-                  unassignedItems: [],
-                  unassignedHasMore: false,
-                  unassignedNextCursor: null,
-                  canSeeUnassigned: false,
-                  canSeeReassignment: false,
-                },
-          ),
-    ),
-  );
+it('never requests the previous personal list on a session change', async () => {
+  const fetcher = vi.fn(async () => response({ items: [], tracking: [], nextCursor: null }));
+  vi.stubGlobal('fetch', fetcher);
   const page = (email: string) => (
     <MemoryRouter initialEntries={['/today-work']}>
       <AuthenticatedApp
@@ -225,14 +206,11 @@ it('mounts the real today route and replaces private selection when the authenti
     </MemoryRouter>
   );
   const view = render(page('employee-a@example.test'));
-  fireEvent.click(await screen.findByRole('button', { name: /Müşteri a/ }));
+  await screen.findByRole('heading', { name: 'Yenilemeler' });
   view.rerender(page('employee-b@example.test'));
-  expect(screen.queryByText('a@example.test')).toBeNull();
-  await screen.findByRole('button', { name: /Müşteri employee-b/ });
-  expect(screen.queryByText('a@example.test')).toBeNull();
-  expect(screen.getByRole('link', { name: 'Yenilemeler' }).getAttribute('aria-current')).toBe(
-    'page',
-  );
+  await screen.findByRole('heading', { name: 'Yenilemeler' });
+  expect(screen.queryByText('employee-a@example.test')).toBeNull();
+  expect(fetcher.mock.calls.flat().join(' ')).not.toContain('/api/tasks/');
 });
 it('highlights renewals for the legacy follow-up address', () => {
   render(
@@ -269,10 +247,8 @@ it('redirects old daily-work addresses into the single current workspace', async
       />
     </MemoryRouter>,
   );
-  await screen.findByRole('heading', { name: 'Takip listesi' });
-  expect(screen.queryByText(/klasik çalışma alanı/i)).toBeNull();
-  expect(screen.queryByText(/Modern iş kuyruğuna dön/)).toBeNull();
-  await screen.findByRole('button', { name: /Müşteri a/ });
+  await screen.findByRole('heading', { name: 'Yenilemeler' });
+  expect(screen.queryByText('Takip listesi')).toBeNull();
 });
 it('shows compact buckets and reads only the loaded task and its customer coverage', async () => {
   const f = vi.fn(async (url: string) =>
@@ -529,7 +505,7 @@ it('does not offer privileged queues to a MEMBER even if unrelated capabilities 
   );
   mount(false);
   await screen.findByRole('button', { name: /Müşteri a/ });
-  expect(screen.getByRole('heading', { name: 'Kendi işlerim' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Açık kayıtlar' })).toBeTruthy();
   expect(screen.queryByText('Ekip işlemleri')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Atanmamış işler' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Yeniden atama gerekenler' })).toBeNull();

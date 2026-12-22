@@ -22,27 +22,6 @@ const workPage = {
   todayLocalDate: '2026-11-21',
   now: '2026-11-21T09:00:00Z',
 };
-const testFollowUp = {
-  kind: 'RENEWAL_FOLLOWUP',
-  taskId: 'old',
-  customerId: 'customer-old',
-  customerDisplayName: 'Deniz Yılmaz',
-  title: 'Vade görüşmesi',
-  dueAt: '2026-11-20T09:00:00Z',
-  taskVersion: 1,
-  assigneeMembershipId: null,
-  bucket: 'OVERDUE',
-  isUnassigned: true,
-  renewalId: 'renewal-old',
-  customerEmail: null,
-  customerPhone: null,
-  policyId: null,
-  policyNumber: null,
-  policyEndDate: null,
-  renewalAssigneeMembershipId: null,
-  renewalState: 'CONTACT_PENDING',
-  renewalVersion: 1,
-};
 let memberPermissions = ['customer.read', 'policy.read', 'renewal.read', 'task.read'];
 const fetcher = vi.fn(async (path: string) => {
   if (path === '/api/auth/session')
@@ -62,6 +41,8 @@ const fetcher = vi.fn(async (path: string) => {
   return reply({});
 });
 beforeEach(() => {
+  // The recovery report scrolls to its drill-down heading in a browser.
+  Element.prototype.scrollIntoView = vi.fn();
   memberPermissions = ['customer.read', 'policy.read', 'renewal.read', 'task.read'];
   owner = false;
   state = 'NORMAL';
@@ -71,6 +52,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
   vi.unstubAllGlobals();
 });
 it('opens Renewals and loads the queue only when requested', async () => {
@@ -79,9 +61,7 @@ it('opens Renewals and loads the queue only when requested', async () => {
   expect((await screen.findByRole('link', { name: 'Müşteriler' })).getAttribute('href')).toBe(
     '/customers',
   );
-  expect(
-    (await screen.findByRole('button', { name: 'Takip listesi' })).getAttribute('aria-haspopup'),
-  ).toBe('dialog');
+  expect(screen.queryByRole('button', { name: 'Takip listesi' })).toBeNull();
   expect(screen.queryByText(/M1-T01|FAIL-CLOSED|INDIVIDUAL|Sistem Temeli/)).toBeNull();
   expect(screen.queryByRole('link', { name: 'Genel Bakış' })).toBeNull();
   expect(fetcher.mock.calls.map((call) => call[0])).toEqual([
@@ -93,10 +73,9 @@ it('opens Renewals and loads the queue only when requested', async () => {
   expect(screen.getByText('staff@demo.invalid')).toBeTruthy();
 });
 it('uses the shared breadcrumb to return home', async () => {
-  window.history.replaceState(null, '', '/today-work');
+  window.history.replaceState(null, '', '/renewals/analysis');
   render(<AuthShell />);
-  // First visit loads the follow-up page lazily; allow the same time as the other lazy page below.
-  await screen.findByRole('heading', { name: 'Takip listesi' }, { timeout: 4000 });
+  await screen.findByRole('heading', { name: 'Yenileme Analizi' }, { timeout: 4000 });
   const breadcrumb = screen.getByRole('navigation', { name: 'Bulunduğunuz bölüm' });
   expect(
     within(breadcrumb).getByRole('link', { name: 'Yenilemeler bölümüne dön' }).getAttribute('href'),
@@ -113,199 +92,81 @@ it('returns an older workload URL to Renewals without requesting statistics', as
   expect(screen.queryByText('İş yükü özeti')).toBeNull();
   expect(fetcher.mock.calls.every(([url]) => !url.includes('/statistics'))).toBe(true);
 });
-it('shows a recoverable failure in the owner queue panel', async () => {
-  owner = true;
-  let attempts = 0;
-  vi.stubGlobal('fetch', (path: string) =>
-    path.startsWith('/api/tasks/today') && ++attempts === 1 ? reply({}, 503) : fetcher(path),
-  );
-  render(<AuthShell />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Takip listesi' }));
-  const drawer = within(await screen.findByRole('dialog', { name: 'Takip listesi' }));
-  fireEvent.click(await drawer.findByRole('button', { name: 'Yeniden dene' }));
-  await drawer.findByText('Açık takip bulunamadı.');
-  expect(attempts).toBe(2);
-});
-it('puts the earliest urgent task first and opens its authorized assignment section', async () => {
-  owner = true;
-  vi.stubGlobal('fetch', (path: string) =>
-    path === '/api/tasks/today?limit=20&unified=true'
-      ? reply({
-          ...workPage,
-          canSeeUnassigned: true,
-          canAssign: true,
-          hasMore: true,
-          nextCursor: 'more',
-          items: [
-            testFollowUp,
-            {
-              ...testFollowUp,
-              taskId: 'today',
-              customerDisplayName: 'Ece Kaya',
-              assigneeMembershipId: 'staff-1',
-              isUnassigned: false,
-              bucket: 'TODAY',
-              dueAt: '2026-11-21T10:00:00Z',
-            },
-            {
-              ...testFollowUp,
-              taskId: 'upcoming',
-              customerDisplayName: 'Mert Demir',
-              assigneeMembershipId: 'staff-1',
-              isUnassigned: false,
-              bucket: 'UPCOMING',
-              dueAt: '2026-11-23T09:00:00Z',
-            },
-          ],
-        })
-      : fetcher(path),
-  );
-  render(<AuthShell />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Takip listesi' }));
-  const renewals = within(await screen.findByRole('dialog', { name: 'Takip listesi' }));
-  await renewals.findByText('Deniz Yılmaz');
-  const [overdue, today, upcoming] = renewals.getAllByRole('listitem');
-  if (!overdue || !today || !upcoming) throw new Error('Expected all three renewal rows');
-  const lead = within(overdue);
-  expect(lead.getByText('Deniz Yılmaz')).toBeTruthy();
-  expect(lead.getByText('Görev gecikti')).toBeTruthy();
-  expect(lead.getByRole('link', { name: /Sorumlu ata/ }).getAttribute('href')).toBe(
-    '/today-work?task=old&queue=WORK&work=task',
-  );
-  expect(within(today).getByText('Ece Kaya')).toBeTruthy();
-  expect(within(today).getByText(/13:00/)).toBeTruthy();
-  expect(within(upcoming).getByText('Mert Demir')).toBeTruthy();
-  expect(renewals.getByRole('button', { name: 'Daha fazla takip yükle' })).toBeTruthy();
-});
-it('surfaces the next authorized upcoming task when there is nothing due today', async () => {
-  vi.stubGlobal('fetch', (path: string) =>
-    path === '/api/tasks/today?limit=20'
-      ? reply({
-          ...workPage,
-          items: [
-            {
-              ...testFollowUp,
-              taskId: 'later',
-              assigneeMembershipId: 'staff-1',
-              isUnassigned: false,
-              bucket: 'UPCOMING',
-              dueAt: '2026-11-23T09:00:00Z',
-            },
-          ],
-        })
-      : fetcher(path),
-  );
-  render(<AuthShell />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Takip listesi' }));
-  const lead = within(await screen.findByRole('dialog', { name: 'Takip listesi' }));
-  expect(await lead.findByText('Yaklaşan')).toBeTruthy();
-  expect(lead.getByRole('link', { name: /Görüşmeyi aç/ }).getAttribute('href')).toBe(
-    '/today-work?task=later&queue=WORK&work=communication',
-  );
-  expect(lead.getAllByRole('listitem')).toHaveLength(1);
-  expect(screen.queryByRole('link', { name: 'İşletim durumu' })).toBeNull();
-});
-it('returns a focused conversation to the same filtered queue row', async () => {
+it('keeps filtered renewals free of the separate task panel', async () => {
   window.history.replaceState(null, '', '/renewals?vade=near');
-  const task = {
-    ...testFollowUp,
-    assigneeMembershipId: 'staff-1',
-    isUnassigned: false,
-    customerPhone: '000 000 00 01',
-    policyId: 'sample-policy',
-    policyNumber: 'DEMO-1',
-    policyEndDate: '2026-11-29',
-    policyBranchName: 'Kasko',
-  };
-  vi.stubGlobal('fetch', async (path: string) => {
-    if (path === '/api/tasks/today?limit=20&q=Deniz')
-      return reply({
-        ...workPage,
-        items: [{ ...task, taskId: 'another', customerDisplayName: 'Deniz Kaya' }],
-        hasMore: true,
-        nextCursor: 'next-page',
-      });
-    if (path.startsWith('/api/tasks/')) return reply({ ...workPage, items: [task] });
-    if (path === '/api/customers/customer-old/coverage?types=all')
-      return reply({
-        asOfDate: '2026-11-21',
-        timezone: workPage.timezone,
-        available: true,
-        activePolicyCount: 5,
-        expiredPolicyCount: 0,
-        scheduledPolicyCount: 0,
-        cancelledPolicyCount: 0,
-        voidedPolicyCount: 0,
-        archivedPolicyCount: 0,
-        invalidPeriodPolicyCount: 0,
-        types: [
-          { label: 'Kasko', count: 1 },
-          { label: 'Konut', count: 1 },
-          { label: 'Zorunlu Deprem Sigortası', count: 1 },
-          { label: 'İşyeri Paket Sigortası', count: 1 },
-          { label: 'Karayolları Motorlu Araçlar Zorunlu Mali Sorumluluk', count: 1 },
-        ],
-        additionalTypeCount: 0,
-        nearestExpiry: null,
-        policies: [],
-      });
-    if (path === '/api/renewals/renewal-old/interactions')
-      return reply({
-        interactions: [],
-        lastContactAt: null,
-        lastAttemptAt: null,
-        customerType: 'INDIVIDUAL',
-        companyContacts: [],
-      });
-    return fetcher(path);
-  });
   render(<AuthShell />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Takip listesi' }));
-  const firstPanel = within(await screen.findByRole('dialog', { name: 'Takip listesi' }));
-  fireEvent.change(firstPanel.getByRole('searchbox'), { target: { value: 'Deniz' } });
-  fireEvent.click(firstPanel.getByRole('button', { name: 'Ara' }));
-  fireEvent.click(await firstPanel.findByRole('button', { name: 'Daha fazla takip yükle' }));
-  const conversation = await firstPanel.findByRole('link', {
-    name: /^Görüşmeyi aç: Deniz Yılmaz, /,
-  });
-  await act(async () => fireEvent.click(conversation));
-  await screen.findByRole('heading', { name: 'Deniz Yılmaz', level: 1 }, { timeout: 4000 });
-  expect(screen.getByText(task.customerPhone)).toBeTruthy();
-  expect(screen.getByText('Poliçe vadesi')).toBeTruthy();
-  const branches = await screen.findByRole('list', { name: 'Yürürlükteki branşlar' });
-  expect(
-    within(branches)
-      .getAllByRole('listitem')
-      .map((item) => item.textContent),
-  ).toEqual([
-    'Kasko',
-    'Konut',
-    'Zorunlu Deprem Sigortası',
-    'İşyeri Paket Sigortası',
-    'Karayolları Motorlu Araçlar Zorunlu Mali Sorumluluk',
-  ]);
-  const details = screen.getByText('Müşteri ve poliçe ayrıntıları').closest('details');
-  expect(details?.open).toBe(false);
-  expect(screen.queryByRole('button', { name: 'Listeyi yenile' })).toBeNull();
-  const toolbar = screen.getByRole('toolbar', { name: 'İşlem seçimi' });
-  const communication = screen.getByRole('region', { name: 'Görüşme sonrası' });
-  expect(
-    within(toolbar).getByRole('button', { name: 'Görüşme sonrası', pressed: true }),
-  ).toBeTruthy();
-  expect(
-    await within(communication).findByRole('radiogroup', { name: 'Görüşme sonucu' }),
-  ).toBeTruthy();
-  expect(branches.compareDocumentPosition(toolbar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(
-    toolbar.compareDocumentPosition(communication) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Takip listesine dön' }));
-  const returnedPanel = within(await screen.findByRole('dialog', { name: 'Takip listesi' }));
-  const returnedRow = await returnedPanel.findByRole('link', { name: /Deniz Yılmaz/ });
-  expect(returnedPanel.getByRole('searchbox')).toHaveProperty('value', 'Deniz');
-  await waitFor(() => expect(document.activeElement).toBe(returnedRow));
-  expect(window.location.pathname + window.location.search).toBe('/renewals?vade=near');
+  await screen.findByRole('heading', { name: 'Yenilemeler' });
+  expect(screen.queryByRole('button', { name: 'Takip listesi' })).toBeNull();
+  expect(fetcher.mock.calls.some(([url]) => url.startsWith('/api/tasks/'))).toBe(false);
 });
+
+it.each([true, false])(
+  'keeps the recovery report free from private queues for owner=%s',
+  async (isOwner) => {
+    owner = isOwner;
+    window.history.replaceState(null, '', '/renewals/analysis?metric=unrecovered');
+    render(<AuthShell />);
+    await screen.findByRole('heading', { name: /Geri kazanılamayan müşteriler/ });
+    expect(screen.queryByRole('button', { name: 'Takip listesi' })).toBeNull();
+    expect(screen.queryByText(/Atanmamış|Sorumlu değişmeli|Takip planla/)).toBeNull();
+    expect(fetcher.mock.calls.some(([url]) => url.startsWith('/api/tasks/'))).toBe(false);
+  },
+);
+it.each([
+  '/today-work',
+  '/today-work?queue=UNASSIGNED',
+  '/today-work/legacy',
+  '/today-work?queue=REASSIGNMENT',
+])('opens the common renewal inbox from %s', async (path) => {
+  window.history.replaceState(null, '', path);
+  render(<AuthShell />);
+  await screen.findByRole('heading', { name: 'Yenilemeler' });
+  expect(window.location.pathname).toBe('/renewals');
+  expect(fetcher.mock.calls.some(([url]) => url.startsWith('/api/tasks/'))).toBe(false);
+});
+it.each(['WORK', 'UNASSIGNED', 'REASSIGNMENT'])(
+  'opens a permitted old link to the original renewal without a work list (%s)',
+  async (queue) => {
+    owner = true;
+    const row = {
+      kind: 'RENEWAL_FOLLOWUP',
+      taskId: 'old',
+      customerId: 'c',
+      customerDisplayName: 'Deniz',
+      title: 'Vade',
+      dueAt: '2026-11-20T09:00:00Z',
+      taskVersion: 1,
+      assigneeMembershipId: null,
+      bucket: 'OVERDUE',
+      isUnassigned: queue === 'UNASSIGNED',
+      renewalId: 'renewal-old',
+      customerEmail: null,
+      customerPhone: null,
+      policyId: null,
+      policyNumber: null,
+      policyEndDate: null,
+      renewalAssigneeMembershipId: null,
+      renewalState: 'CONTACT_PENDING',
+      renewalVersion: 1,
+    };
+    const context = '/api/tasks/old/context?queue=' + queue;
+    vi.stubGlobal('fetch', (path: string) =>
+      path === context
+        ? reply({
+            ...workPage,
+            canSeeUnassigned: true,
+            [row.isUnassigned ? 'unassignedItems' : 'items']: [row],
+          })
+        : fetcher(path),
+    );
+    window.history.replaceState(null, '', '/today-work?task=old&queue=' + queue);
+    render(<AuthShell />);
+    await waitFor(() => expect(window.location.pathname).toBe('/renewals/renewal-old'), {
+      timeout: 4000,
+    });
+    expect(fetcher.mock.calls.some(([url]) => url.startsWith('/api/tasks/today'))).toBe(false);
+  },
+);
 it('lets a read-only employee browse customers without offering creation', async () => {
   window.history.replaceState(null, '', '/customers');
   render(<AuthShell />);

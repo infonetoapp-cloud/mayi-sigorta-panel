@@ -548,14 +548,7 @@ export async function createPolicy(
     )?.default_insurer_id;
   if (!insurerId) throw new PolicyConstraintError('DEFAULT_INSURER_REQUIRED');
   const assignee = data.assigneeMembershipId ?? active.id;
-  if (assignee !== active.id) {
-    const assignment = await authorize(db, context, 'policy.assign', {
-      agencyId,
-      assigneeMembershipId: active.id,
-      customerAssigneeMembershipId: customer.assignee_membership_id,
-    });
-    if (assignment.effectiveScope !== 'AGENCY') throw new PolicyForbiddenError();
-  }
+  if (assignee !== active.id) throw new PolicyForbiddenError();
   const target = await db
     .prepare(`SELECT id FROM agency_memberships WHERE agency_id=? AND id=? AND status='ACTIVE'`)
     .bind(agencyId, assignee)
