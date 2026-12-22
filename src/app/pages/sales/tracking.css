@@ -52,6 +52,11 @@
   gap: 3px;
   min-width: 0;
 }
+.tracking-row > .tracking-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .tracking-row > div:first-child {
   flex: 1 1 12rem;
 }

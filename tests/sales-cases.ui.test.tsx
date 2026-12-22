@@ -405,7 +405,7 @@ it('uses only GET after an accepted write when the exact readback is interrupted
 });
 it('shows shared case information without exposing or editing another employees Task', async () => {
   setup({ private: true }, true);
-  await screen.findByText('Bu çalışmanın kişisel takip işine erişiminiz yok veya takip kapanmış.');
+  await screen.findByText('Bu vade kapanmış veya işlem yetkiniz yok.');
   expect(screen.getByRole('heading', { name: customer.displayName })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Takip zamanını değiştir' })).toBeNull();
   expect(document.body.textContent).not.toContain('task1');

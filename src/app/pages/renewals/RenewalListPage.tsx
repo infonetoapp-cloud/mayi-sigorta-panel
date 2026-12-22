@@ -1,11 +1,10 @@
 import { RenewalInbox } from './RenewalInbox';
-import { Link, useSearchParams } from 'react-router';
+import { Link, Navigate, useSearchParams } from 'react-router';
 import { useCan } from '../../access';
 import { RenewalReturnNotice } from '../policies/PolicyNextSteps';
 import {
   ArrowRight,
   BarChart3,
-  CalendarClock,
   ChevronFirst,
   ChevronRight,
   FilterX,
@@ -18,16 +17,12 @@ import { useListReturn } from '../../components/layout/use-list-return';
 import { Button } from '../../components/ui/button';
 import { useCustomerResource } from '../customers/customer-resource';
 import { storedPolicyDate } from '../policies/policy-display';
-import { RenewalRowActions } from './RenewalRowActions';
 import { useRenewalResume } from './use-renewal-resume';
 import { RenewalContact } from './RenewalContact';
 import { RenewalStatus } from './RenewalStatus';
 import { RenewalDeadlineIcon, RenewalDeadlineStatus } from './RenewalDeadlineStatus';
 import { renewalBrowsePageSchema } from './renewal-browse-schemas';
-import { interactionTime } from '../today-work/interaction-model';
 import { TrackingPanel } from '../sales/TrackingPanel';
-import type { RenewalBrowseItem } from '../../../shared/renewal-browsing';
-import { istanbulToday } from '../../../shared/customer-profile';
 import { RENEWAL_ANALYSIS_PATH } from '../../../shared/renewal-analysis';
 import {
   deadlinePresentation,
@@ -38,12 +33,19 @@ import {
 } from './renewal-deadline';
 export default function RenewalListPage() {
   const [params] = useSearchParams();
+  if (params.get('view') === 'NEXT') {
+    const shared = new URLSearchParams(params);
+    shared.set('view', 'PORTFOLIO');
+    shared.delete('cursor');
+    return <Navigate replace to={'/renewals?' + shared} />;
+  }
   // Historic report and filtered links still need their original scope.
   if (!['view', 'vade', 'from', 'to', 'policyId', 'cursor'].some((key) => params.has(key)))
     return <RenewalInbox />;
   return <FilteredRenewals />;
 }
 function FilteredRenewals() {
+  const canLose = useCan('renewal.close_lost');
   const canRenew = useCan('renewal.close_won');
   const [params, setParams] = useSearchParams();
   const dateErrorId = useId();
@@ -55,9 +57,8 @@ function FilteredRenewals() {
   const dateError = invalidDraft || invalidUrlRange;
   const viewMode = params.get('view');
   const portfolio = viewMode === 'PORTFOLIO';
-  const personal = viewMode === 'NEXT';
-  const upcoming = portfolio || personal;
-  const dateLabel = personal ? 'Takip zamanı' : portfolio ? 'Sonraki vade' : 'Poliçe bitişi';
+  const upcoming = portfolio;
+  const dateLabel = portfolio ? 'Sonraki vade' : 'Poliçe bitişi';
   const deadlineFilter = !viewMode || viewMode === 'OPEN' || viewMode === 'ALL' || portfolio;
   const currentView =
     (deadlineFilter && deadlineViews.find((view) => view.id === params.get('vade'))) ||
@@ -131,7 +132,6 @@ function FilteredRenewals() {
     else next.delete('cursor');
     setParams(next);
   }
-  // Switching between Açık / Yenilenmeyenler / Sonraki dönem is not a filter.
   const dateFiltered = !!(from || to || params.get('vade'));
   const filtered = !!params.get('q') || dateFiltered;
   const broadenSearch =
@@ -139,8 +139,7 @@ function FilteredRenewals() {
   const viewDescription: Record<string, string> = {
     ALL: 'Açık ve kapanmış yenilemeler birlikte gösteriliyor.',
     CLOSED: 'Sonuçlandırılmış yenilemeler.',
-    LOST: 'Geçmişte yenilenmeyen poliçeler. Tekrar aramak için Sonraki dönem’e geçin.',
-    NEXT: 'Size atanan sonraki dönem takipleri, arama saatine göre sıralanır.',
+    LOST: 'Geçmişte yenilenmeyen poliçeler.',
     PORTFOLIO: 'Yeniden arayabileceğiniz müşteriler, yaklaşan vadelerine göre sıralanır.',
   };
   return (
@@ -161,68 +160,23 @@ function FilteredRenewals() {
                 <span className="renewal-action-short">Analiz</span>
               </Link>
             </Button>
-            {upcoming && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => switchView(personal ? 'PORTFOLIO' : 'NEXT')}
-              >
-                <CalendarClock size={16} aria-hidden="true" />
-                {personal ? 'Acente fırsatlarına dön' : 'Arama takvimim'}
-              </Button>
-            )}
           </div>
         }
       />
       <RenewalReturnNotice />
-      <div role="group" aria-label="Yenileme listesi" className="renewal-section-switch">
-        {(
-          [
-            ['OPEN', 'Açık yenilemeler'],
-            ['PORTFOLIO', 'Sonraki dönem'],
-            ['LOST', 'Yenilenmeyenler'],
-          ] as const
-        ).map(([mode, label]) => (
-          <Button
-            variant="ghost"
-            key={mode}
-            aria-pressed={mode === 'PORTFOLIO' ? upcoming : (viewMode ?? 'OPEN') === mode}
-            onClick={() => switchView(mode)}
-          >
-            {label}
-          </Button>
-        ))}
-      </div>
-      <div className="renewal-time-tools">
-        {deadlineFilter && (
-          <div
-            className="renewal-deadline-filter"
-            role="group"
-            aria-label={
-              portfolio ? 'Sonraki vadeye göre filtrele' : 'Poliçe vadesine göre filtrele'
-            }
-          >
-            {deadlineViews.map(({ id, label, tone }) => (
-              <Button
-                key={id}
-                variant="ghost"
-                data-view={id}
-                aria-pressed={currentView.id === id}
-                onClick={() => {
-                  const next = new URLSearchParams(params);
-                  next.delete('cursor');
-                  setInvalidDraft(false);
-                  if (id === 'all') next.delete('vade');
-                  else next.set('vade', id);
-                  setParams(next);
-                }}
-              >
-                <RenewalDeadlineIcon tone={tone} />
-                {label}
-              </Button>
-            ))}
-          </div>
-        )}
+      <div className="renewal-filter-context">
+        <span>
+          {(
+            {
+              ALL: 'Tüm yenilemeler',
+              LOST: 'Yenilenmeyenler',
+              PORTFOLIO: 'Sonraki dönem',
+              CLOSED: 'Tamamlanan yenilemeler',
+            } as Record<string, string>
+          )[viewMode ?? ''] ?? 'Açık yenilemeler'}
+          {currentView.id !== 'all' && ' · ' + currentView.label}
+        </span>
+        <Link to="/renewals">Yenilemelere dön</Link>
       </div>
       <form
         className="renewal-filters"
@@ -267,21 +221,49 @@ function FilteredRenewals() {
               </small>
             )}
           </summary>
-          <div className="directory-filter-fields">
-            {upcoming ? (
-              <input type="hidden" name="view" value={viewMode} />
-            ) : (
-              <label>
-                Yenileme durumu
-                <select name="view" defaultValue={params.get('view') ?? 'OPEN'}>
-                  <option value="OPEN">Açık yenilemeler</option>
-                  <option value="CLOSED">Tamamlanan yenilemeler</option>
-                  <option value="LOST">Yenilenmeyenler</option>
-                  <option value="PORTFOLIO">Sonraki dönem</option>
-                  <option value="ALL">Tüm yenilemeler</option>
-                </select>
-              </label>
+          <div className="renewal-time-tools">
+            {deadlineFilter && (
+              <div
+                className="renewal-deadline-filter"
+                role="group"
+                aria-label={
+                  portfolio ? 'Sonraki vadeye göre filtrele' : 'Poliçe vadesine göre filtrele'
+                }
+              >
+                {deadlineViews.map(({ id, label, tone }) => (
+                  <Button
+                    type="button"
+                    key={id}
+                    variant="ghost"
+                    data-view={id}
+                    aria-pressed={currentView.id === id}
+                    onClick={() => {
+                      const next = new URLSearchParams(params);
+                      next.delete('cursor');
+                      setInvalidDraft(false);
+                      if (id === 'all') next.delete('vade');
+                      else next.set('vade', id);
+                      setParams(next);
+                    }}
+                  >
+                    <RenewalDeadlineIcon tone={tone} />
+                    {label}
+                  </Button>
+                ))}
+              </div>
             )}
+          </div>
+          <div className="directory-filter-fields">
+            <label>
+              Yenileme durumu
+              <select name="view" defaultValue={params.get('view') ?? 'OPEN'}>
+                <option value="OPEN">Açık yenilemeler</option>
+                <option value="CLOSED">Tamamlanan yenilemeler</option>
+                <option value="LOST">Yenilenmeyenler</option>
+                <option value="PORTFOLIO">Sonraki dönem</option>
+                <option value="ALL">Tüm yenilemeler</option>
+              </select>
+            </label>
             <label>
               {dateLabel} — başlangıç
               <input
@@ -399,34 +381,17 @@ function FilteredRenewals() {
                   <th scope="col">Müşteri</th>
                   <th scope="col">Branş</th>
                   <th scope="col">{upcoming ? dateLabel : 'Poliçe vadesi'}</th>
-                  <th scope="col">{viewMode === 'NEXT' ? 'Takibe kalan' : 'Kalan süre'}</th>
-                  <th scope="col">
-                    {portfolio
-                      ? 'İletişim'
-                      : viewMode === 'NEXT'
-                        ? 'Sonraki vade'
-                        : viewMode === 'LOST' || viewMode === 'CLOSED'
-                          ? 'Durum'
-                          : viewMode === 'ALL'
-                            ? 'Takip / durum'
-                            : 'Sıradaki takip'}
-                  </th>
+                  <th scope="col">Kalan süre</th>
+                  <th scope="col">{portfolio ? 'İletişim' : 'Durum'}</th>
                   <th scope="col">İşlem</th>
                 </tr>
               </thead>
               <tbody role="rowgroup">
                 {data.items.map((item) => {
-                  const next = item.nextFollowup;
                   const opportunity = item.opportunity;
                   const date = portfolio ? opportunity?.cycleDate : item.policy.endDate;
-                  const currentCase = opportunity?.caseId ?? next?.caseId;
-                  const reminderDay = next && istanbulToday(new Date(next.dueAt));
-                  const deadline =
-                    reminderDay === today && next
-                      ? Date.parse(next.dueAt) < Date.now()
-                        ? { text: 'Saati geçti', tone: 'danger' as const }
-                        : { text: 'Bugün', tone: 'waiting' as const }
-                      : deadlinePresentation(reminderDay ?? date ?? '', today);
+                  const currentCase = opportunity?.caseId;
+                  const deadline = deadlinePresentation(date ?? '', today);
                   const detailUrl =
                     '/renewals/' +
                     encodeURIComponent(item.id) +
@@ -458,9 +423,7 @@ function FilteredRenewals() {
                         data-label={upcoming ? dateLabel : 'Poliçe vadesi'}
                         className="renewal-table-date"
                       >
-                        {next ? (
-                          <time dateTime={next.dueAt}>{interactionTime(next.dueAt)}</time>
-                        ) : date ? (
+                        {date ? (
                           <>
                             <time dateTime={date}>{storedPolicyDate(date)}</time>
                             {opportunity?.dateBasis === 'MANUAL' && <small>Tahmini</small>}
@@ -469,12 +432,8 @@ function FilteredRenewals() {
                           'Bilinmiyor'
                         )}
                       </td>
-                      <td
-                        role="cell"
-                        data-label={next ? 'Takibe kalan' : 'Kalan süre'}
-                        className="renewal-table-deadline"
-                      >
-                        {item.isOpen || next || (opportunity && date) ? (
+                      <td role="cell" data-label="Kalan süre" className="renewal-table-deadline">
+                        {item.isOpen || (opportunity && date) ? (
                           <RenewalDeadlineStatus {...deadline} />
                         ) : (
                           '—'
@@ -482,32 +441,17 @@ function FilteredRenewals() {
                       </td>
                       <td
                         role="cell"
-                        data-label={
-                          portfolio
-                            ? 'İletişim'
-                            : next
-                              ? 'Sonraki vade'
-                              : item.isOpen
-                                ? 'Sıradaki takip'
-                                : 'Durum'
-                        }
+                        data-label={portfolio ? 'İletişim' : 'Durum'}
                         className="renewal-table-status"
                       >
                         {portfolio ? (
                           <RenewalContact key={item.customer.id} customer={item.customer} />
-                        ) : next ? (
-                          next.cycleDate ? (
-                            <span className="renewal-followup-cell">
-                              <time dateTime={next.cycleDate}>
-                                {storedPolicyDate(next.cycleDate)}
-                              </time>
-                              {next.dateBasis === 'MANUAL' && <small>Tahmini</small>}
-                            </span>
-                          ) : (
-                            'Bilinmiyor'
-                          )
                         ) : item.isOpen ? (
-                          <RenewalFollowupCell item={item} />
+                          <span>
+                            {isEarlyForRenewal(item.renewalAvailableOn, today)
+                              ? 'Açılış ' + storedPolicyDate(item.renewalAvailableOn!)
+                              : 'Açık'}
+                          </span>
                         ) : (
                           <RenewalStatus state={item.state} />
                         )}
@@ -523,7 +467,7 @@ function FilteredRenewals() {
                                 onClick={rememberPosition}
                                 data-list-return-target={item.id + ':talk'}
                               >
-                                Görüşmeyi aç
+                                Geçmişi gör
                               </Link>
                             </Button>
                             {canRenew &&
@@ -534,7 +478,7 @@ function FilteredRenewals() {
                                     to={
                                       '/renewals/' + encodeURIComponent(item.id) + '?section=renew'
                                     }
-                                    state={detailState}
+                                    state={{ ...detailState, inbox: true }}
                                     onClick={rememberPosition}
                                     data-list-return-target={item.id + ':renew'}
                                   >
@@ -542,16 +486,22 @@ function FilteredRenewals() {
                                   </Link>
                                 </Button>
                               )}
-                            <RenewalRowActions
-                              renewalId={item.id}
-                              renewalStartsLabel={
-                                isEarlyForRenewal(item.renewalAvailableOn, today)
-                                  ? storedPolicyDate(item.renewalAvailableOn!)
-                                  : undefined
-                              }
-                              detailState={detailState}
-                              rememberPosition={rememberPosition}
-                            />
+                            {canLose &&
+                              !item.parentArchived &&
+                              !isEarlyForRenewal(item.renewalAvailableOn, today) && (
+                                <Button asChild variant="outline">
+                                  <Link
+                                    to={
+                                      '/renewals/' + encodeURIComponent(item.id) + '?section=lost'
+                                    }
+                                    state={{ ...detailState, inbox: true }}
+                                    onClick={rememberPosition}
+                                    data-list-return-target={item.id + ':lost'}
+                                  >
+                                    Yenilenmedi
+                                  </Link>
+                                </Button>
+                              )}
                           </div>
                         ) : (
                           <Button asChild variant={portfolio ? 'default' : 'outline'}>
@@ -561,19 +511,11 @@ function FilteredRenewals() {
                                   ? '/sales-cases/' + encodeURIComponent(currentCase)
                                   : detailUrl
                               }
-                              state={
-                                next
-                                  ? { ...detailState, salesReturnSection: 'followup' }
-                                  : detailState
-                              }
+                              state={detailState}
                               data-list-return-target={item.id + ':detail'}
                               onClick={rememberPosition}
                             >
-                              {opportunity
-                                ? 'Çalışmayı aç'
-                                : item.nextFollowup
-                                  ? 'Takibi aç'
-                                  : 'Ayrıntıyı gör'}{' '}
+                              {opportunity ? 'Çalışmayı aç' : 'Ayrıntıyı gör'}{' '}
                               <ArrowRight aria-hidden="true" />
                             </Link>
                           </Button>
@@ -594,13 +536,11 @@ function FilteredRenewals() {
                     ? 'Bizden yenilenmeyen poliçeler için bekleyen takip yok.'
                     : viewMode === 'LOST'
                       ? 'Henüz yenilenmeyen poliçe kaydı yok.'
-                      : viewMode === 'NEXT'
-                        ? 'Size atanmış açık sonraki dönem takibi yok.'
-                        : viewMode === 'CLOSED'
-                          ? 'Tamamlanmış yenileme yok.'
-                          : viewMode === 'ALL'
-                            ? 'Yenileme bulunamadı.'
-                            : 'Açık yenileme yok.'}
+                      : viewMode === 'CLOSED'
+                        ? 'Tamamlanmış yenileme yok.'
+                        : viewMode === 'ALL'
+                          ? 'Yenileme bulunamadı.'
+                          : 'Açık yenileme yok.'}
               </p>
               {broadenSearch && (
                 <Button
@@ -643,20 +583,4 @@ function FilteredRenewals() {
       )}
     </div>
   );
-}
-
-/** The next step for an open renewal: its follow-up time, or a clear warning when none is planned. */
-function RenewalFollowupCell({ item }: { item: RenewalBrowseItem }) {
-  if (item.followupDueAt) {
-    const late = Date.parse(item.followupDueAt) < Date.now();
-    return (
-      <span className="renewal-followup-cell">
-        <time dateTime={item.followupDueAt}>{interactionTime(item.followupDueAt)}</time>
-        {late && <RenewalDeadlineStatus tone="danger" text="Takip gecikti" />}
-      </span>
-    );
-  }
-  if (item.followupKnown)
-    return <strong className="renewal-followup-missing">Takip planlanmadı</strong>;
-  return <small>Takip bilgisi görünmüyor</small>;
 }

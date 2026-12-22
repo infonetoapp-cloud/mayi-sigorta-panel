@@ -92,6 +92,25 @@
   flex: 1 1 11rem;
   font-size: 0.875rem;
 }
+.renewal-filter-context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+.renewal-filter-context a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+  color: var(--primary);
+}
+.renewal-date-filters .renewal-time-tools {
+  margin-block: 0.75rem;
+}
 .renewal-date-filters {
   min-inline-size: 0;
 }

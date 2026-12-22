@@ -418,7 +418,12 @@ describe('F-27 personnel atomic commands', () => {
       name: 'Synthetic Full Employee',
       email: 'full.employee@example.invalid',
       template: FULL_PERSONNEL_TEMPLATE,
-      grants,
+      // Even a cached owner form must never reintroduce assignment privileges.
+      grants: [
+        ...grants,
+        { permission_code: 'customer.assign', scope: 'AGENCY' },
+        { permission_code: 'policy.assign', scope: 'AGENCY' },
+      ],
     };
     expect((await command(session.cookie, { ...payload, grants: [] })).status).toBe(400);
     const created = await command(session.cookie, payload);

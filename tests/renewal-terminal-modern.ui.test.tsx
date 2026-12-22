@@ -597,7 +597,7 @@ it('compares dual CAS after 409, adopts only the explicit same target and reconf
   fireEvent.click(screen.getByRole('button', { name: 'Güncel takibi kontrol et' }));
 
   const change = await screen.findByText(/Takip zamanı .*11:00 yerine .*12:30 oldu/);
-  expect(change.textContent).toContain('Takibin sorumlusu değişti.');
+  expect(change.textContent).not.toContain('sorumlu');
   expect(change.textContent).not.toContain('other-employee');
 
   expect(writes(f)).toHaveLength(1);

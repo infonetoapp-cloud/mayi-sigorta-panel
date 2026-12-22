@@ -136,17 +136,17 @@ Kapsamlı izinlerde değerler: `NONE` (yok), `ASSIGNED` (atanmış), `AGENCY` (a
 | customer.create | ✓ | ✓ | Yeni müşteri |
 | customer.update | T | T | Ortak temel iletişim/müşteri bilgisi |
 | customer.archive | — | T | Gerekçeli arşivleme |
-| customer.assign | — | T | Sorumlu atama |
+| customer.assign | — | — | Kullanımdan kaldırıldı. Geçmiş kayıt anahtarı korunur. |
 | policy.read | T | T | Ortak poliçe bilgisi |
 | policy.create | ✓ | ✓ | Erişilebilir müşteriye poliçe |
 | policy.update | T | T | İzin verilen ortak poliçe düzeltmeleri |
 | policy.archive | — | T | Arşivleme; geçmişi silmez |
-| policy.assign | — | T | Poliçe sorumlusu |
+| policy.assign | — | — | Kullanımdan kaldırıldı. Geçmiş kayıt anahtarı korunur. |
 | renewal.read | T | T | Ortak yenileme kaydı. Takip bilgisi ayrı görev yetkisiyle açılır |
 | renewal.update | T | T | Açık durum/takip/öncelik |
-| renewal.close_won | T | T | Sonuç poliçesiyle kazanma; bağlı özel Task yetkisi ayrıca gerekir |
-| renewal.close_lost | T | T | Gerekçeli kayıp; bağlı özel Task yetkisi ayrıca gerekir |
-| renewal.assign | — | — | OWNER; bağlı takip sorumlusunun yönetimi |
+| renewal.close_won | T | T | Yetkili ortak vadeyi poliçeyle sonuçlandırma |
+| renewal.close_lost | T | T | Yenilenmedi sonucu ve sonraki ortak vade |
+| renewal.assign | — | — | Kullanımdan kaldırıldı. Geçmiş kayıt anahtarı korunur. |
 | renewal.reopen | — | T | Kontrollü yeniden açma |
 | renewal.void | — | — | Hatalı/uygunsuz işin rapor dışı iptali |
 | quote.read | T | T | Ortak teklifler |
@@ -157,10 +157,10 @@ Kapsamlı izinlerde değerler: `NONE` (yok), `ASSIGNED` (atanmış), `AGENCY` (a
 | finance.correct | — | — | Farklı ana borç, mutabakat, borç iptali ve gerekçeli ters kayıt. finance.manage gerekir |
 | interaction.create | T | T | Yeni ortak görüşme |
 | interaction.correct | — | T | Gerekçeli düzeltme; eski içerik korunur |
-| task.read | A | A | Kişisel listede kendi görevleri; müşteri ve yenileme bağlamında bağlı takip |
-| task.create | ✓ | ✓ | Erişilebilir kayıt üzerinde/kendine görev |
+| task.read | A | A | Ortak vadeyi ilgili müşteri kaydı üzerinden okuma. Bağımsız eski hatırlatmalarda erişim kısıtı korunur. |
+| task.create | ✓ | ✓ | Yetkili kayıt için vade oluşturma |
 | task.update | A | A | Yetkili müşteri ve yenileme bağlamında ekipçe takip güncelleme |
-| task.assign | — | — | Yalnız OWNER; atanmamış/yeniden-atama dahil |
+| task.assign | — | — | Kullanımdan kaldırıldı. Geçmiş kayıt anahtarı korunur. |
 | document.read | A | T | Yetkili kaydın doğrulanmış ve yedeklenmiş belgeleri; antivirüs güvenliği iddiası yok |
 | document.upload | A | T | Belge ekleme |
 | document.archive | — | T | Belgeyi kullanımdan kaldırma |
@@ -180,11 +180,11 @@ Yalnız owner işlemleri: personel/izin yönetimi, owner devri, ilk importun pro
 
 ### 4.3 Yetki hesabının kesin kuralları
 
-Aktif çalışanlar acentedeki her müşteri kartının temel bilgilerini görür. Müşteri sorumlusu bu erişimi değiştirmez. Yeni ve güncellenen çalışan izinlerine customer.read AGENCY kaydedilir. 0042 önceki dar ve eksik müşteri okuma izinlerini aynı kapsama getirir. Yalnız değişen üyeliklerin izin sürümü ilerler. Olağan düzenleme, poliçe, yenileme, teklif ve görüşme izinlerinin standart kapsamı acente genelidir. Bunların özel izinleri, sağlık ve kimlik yetkileri ile acente sınırı geçerlidir.
+Aktif çalışanlar acentedeki her müşteri kartının temel bilgilerini görür. Müşteriye sorumlu seçilmez. Yeni ve güncellenen çalışan izinlerine customer.read AGENCY kaydedilir. 0042 önceki dar ve eksik müşteri okuma izinlerini aynı kapsama getirir. Yalnız değişen üyeliklerin izin sürümü ilerler. Olağan düzenleme, poliçe, yenileme, teklif ve görüşme izinlerinin standart kapsamı acente genelidir. Bunların özel izinleri, sağlık ve kimlik yetkileri ile acente sınırı geçerlidir.
 
 Aynı müşterinin ayrıntılarını açan acente sahibi ve yetkili çalışanlar yalnızca o müşteriye bakan diğer kişilerin adlarını görür. Bu bilgi hiçbir işlemi, telefon bağlantısını veya yetkiyi değiştirmez. Arama başlatma, bitirme, engelleme ya da görüşme durumunu izleme yoktur. Müşteri listesini açmak görüntüleme bildirimi üretmez. Görüntülenen müşteri kimliği esas alınır. Aynı kişiye ait sekmeler tek isimle gösterilir. Üyelik ve customer.read kapsamı sunucuda denetlenir. Görünür sekme durumu yaklaşık 10 saniyede bir kontrol eder. Bu kontrol oturumun hareketsizlik süresini uzatmaz. Ekrandan çıkışta veya sekme gizlendiğinde ilgili görüntüleme sonlandırılır. Kopan bağlantıların kaydı son uzatmadan 35 saniye sonra geçersiz olur. 0048 ile eklenen customer_presence tablosu yalnızca geçici görüntüleme bilgisi tutar.
 
-Takip kullanımı isteğe bağlıdır. Müşteri kartı açmak bir takip oluşturmaz. Takip ataması, açık kaydın kimin kişisel listesine düşeceğini belirler. Kişisel görev listeleri ve istatistikler çalışan bazında kalır. Yetkili müşteri veya yenileme bağlamındaki belirli takip, görev izni olan ekip üyelerince görülebilir ve takvim işlemleri yapılabilir. Genel takipte tarih değiştirme ve tamamlama, yenileme takibinde ayrıca iptal, geri alma ve mevcut akıştan sonraki takip planlama bu kapsamdadır. İşlemi yapan kişi denetim kaydına yazılır. Güncel rol, bağlı kayıt, sürüm ve yetki kontrolleri atomik yazım ve tekrar okumada geçerlidir. Atanmamış kuyruk yönetimi, sorumlu değiştirme ve yönetim raporları OWNER'a ayrılır. Bir müşteri herhangi bir çalışana tahsis edilmek zorunda değildir. Acente kapsamındaki izinlere sahip çalışan, müşteri, poliçe ve yenileme işlemlerini takip atamasından bağımsız olarak yapabilir. Sonuçlandırmada ve yenileme teklif çalışmasını açmada işlem izni, bağlı kayıt kapsamı ve hassas alan kontrolleri geçerlidir. Yenilenmedi formu aktif nedenleri yetkili kapanış bağlamında alır. Yazım, seçilen nedenin sürümünü ve aktif durumunu atomik olarak doğrular.
+Müşteri kartı açmak görev oluşturmaz. Ortak vade işlemleri doğrudan ilgili kayıt üzerinden yapılır. Açık vade ve yenileme sonuçları işlemi başlatan kişinin hesabına bağlı kalmaz. Yetkili ekip üyesi tarihi düzeltebilir, poliçe kaydedebilir veya yenilenmedi sonucuyla sonraki vadeyi oluşturabilir. Kişisel hatırlatmalar ve geçmiş işlemlerin makbuzları kendilerine ait erişim kurallarını korur. İşlemi yapan kişi denetim kaydına yazılır. Kayıt ve yetki sürümleri yazma anında doğrulanır.
 
 Görüşme yazarını sunucu authenticated user/membership üzerinden belirler. Okumada yalnız aynı agency'de bağlı user'ın okunabilir adı ile zaman ve içerik paylaşılır; yazarın pasif/askıda olması tarihsel adı gizlemez, email/izin/ham aktör kimliği paylaşılmaz. Yenileme NOTE kayıtları yenilemeye özgüdür; müşteri profilindeki “Yenileme görüşmeleri ve teklifler” bölümünde kaynak poliçesiyle gösterilir, genel müşteri notu diye sunulmaz.
 
@@ -192,13 +192,10 @@ Bağımsız “Müşteri Notları” `customer_notes` tablosunda yalnız custome
 
 Her işlem: doğrulanmış yerel session + aktif identity/User/AgencyMembership/Agency + permission + kayıt kapsamı + hassasiyet kontrolü. `agency_id` ve membership sunucunun kimliğinden gelir. Client'ın rol/email/agency/sorumlu iddiası yetki oluşturmaz.
 
-- ASSIGNED müşteri işlemleri: kapsamı ayrıca daraltılmış yazma ve yönetim izinleri müşteri sorumlusuna bakar. Temel müşteri kartı okuması acente genelidir.
-- ASSIGNED poliçe: poliçe sorumlusu kullanıcı veya müşterinin sorumlusu kullanıcı; ayrıca kullanıcıya atanmış yenilemenin kaynak/sonuç poliçesi görev bağlamında erişilebilir.
-- ASSIGNED yenileme: yenileme sorumlusu kullanıcı veya müşteri sorumlusu kullanıcı. Başka personeldeki görev yalnız müşteri sahibi olduğu için düzenlenemez; task izinleri ayrıca uygulanır.
-- Bir alt işin ataması, şirket müşterisinin tüm portföyünü açmaz. Kullanıcıya yalnız ilgili iş ve iş için gerekli müşteri adı/iletişim özeti verilir. Tam müşteri kartı için customer.read kapsamı gerekir. Aynı müşterinin diğer poliçeleri ayrı değerlendirilir.
+- Eski ASSIGNED kapsamları yalnız geçmişte sınırlandırılmış erişimi korur. Temel müşteri kartı okuması acente genelidir. Eski dar poliçe ve yenileme izinlerinde müşteri ve ilgili poliçe veya yenilemenin üyelik bağı kontrol edilir. Bu bağlar çalışan seçimi olarak gösterilmez.
+- İlgili kaydı görebilmek diğer poliçelere kendiliğinden erişim vermez. Her poliçe ayrı değerlendirilir.
 - Quote/Interaction/Document kendi permission'ına ek olarak bağlı kayda erişim gerektirir. Sağlık veya kimlik sınıfında ek sensitive izni gerekir. Genel belge izni hassasiyet kapısını aşmaz.
-- Task izinleri bağlı müşteri/poliçe/yenilemenin erişimini aşamaz. Erişemeyeceği işe personel atama sunucuda reddedilir; yönetici gerekirse sahibinden izin düzenlemesi ister. İzin gizlice genişletilmez.
-- Oluşturmada kişiye ait scope için sorumlu varsayılan oluşturandır. Başka sorumlu seçmek ilgili assign izni gerektirir. Yeni kayıt, oluşturan kullanıcı açısından erişilemez hale gelecekse UI bunu açıklar ve sunucu yetki matrisini denetler.
+- Takip izni bağlı müşteri, poliçe veya yenilemenin erişimini aşamaz. Kayıt oluşturulurken işlemi yapan kişi sunucuda kaydedilir. Başka çalışan seçilemez.
 - update/archive kapsamı read kapsamından geniş olamaz. create ilgili read iznini gerektirir. sensitive.write, sensitive.read gerektirir. Permission formu bağımlılıkları görünür gösterir; sunucu geçersiz kombinasyonu reddeder.
 - Kişinin görev listesini, sayımları, arama önerilerini, raporları ve exportu aynı kapsam filtreleri daraltır. İzin dışı kayıt toplamı dahi döndürülmez.
 - `export.portfolio` yalnız normalde okuyabildiği modül ve alanlarda AGENCY kapsamı varsa tam portföy verir. Kısıtlı personele bu checkbox verilmesi görünmez veriyi açmaz; UI eksik önkoşulları gösterir.
@@ -212,7 +209,7 @@ F-27 akışı: ad+kurumsal email → şablon → explicit izin/kapsam snapshot �
 
 İzinleri düzenleme formu gerekçe toplamaz. Sahip doğrulaması, işleme özel onay ve değişen izin kapsamlarının denetim kaydı korunur.
 
-Pasifleştirme/askıya alma erişimi durdurur; açık işleri sessizce aktarmaz veya silmez. OWNER “Yeniden Atama Gerekenler” görünümünde eski non-null sorumludaki işleri görür ve uygun aktif çalışanı açıkça seçerek aktarır. Gerçek NULL atanmamış kuyruğu ayrıdır. Task ataması müşteri/poliçe sahipliğini değiştirmez. Tamamlanan görevlerde ve görüşmelerde eski aktör korunur. Kullanıcı silinmez. Email'in başka kişiye devrinde eski subject üzerinden erişim devam etmez; yeni davet/kimlik eşleme gerekir.
+Hesabı pasife almak erişimi durdurur. Ortak vadeler ve müşteri geçmişi korunur. Ekipten yetkili bir çalışan işlemi sürdürebilir. Hesap başka kişiye devredilirse eski kimlik üzerinden erişim devam etmez, yeni davet ve kimlik eşlemesi gerekir.
 
 ## 5. Yerel kimlik, oturum ve kritik işlem doğrulaması
 
@@ -834,6 +831,10 @@ Planlama tamamdır. Sonraki ajan açık mimari soruları yeniden tartışmak yer
 
 ### 16.1 Acente revizyonları ve kabul sırası · 17 Aralık 2026
 
+**22 Aralık 2026 — Tek acente, ortak vade.** Daha önceki kişi bazlı çalışma ve atama kararlarının yerini bu karar alır. Çalışan müşteri, poliçe veya vade için sorumlu seçmez. Şirket alanı sigortacıyı ifade eder. Anadolu Sigorta varsayılan kalır. Vadesi yaklaşan, geçen, tarihi eksik ve sonraki döneme kalan kayıtların görünürlüğü işi başlatan kişinin aktif olmasına bağlı olamaz. Müşteri ve işlem yetkileri bulunan çalışan bağlı vadede poliçe ekleyebilir veya yenilenmedi sonucunu girip bir sonraki dönemi açabilir. İki sonuç yarışırsa tek sonuç geçerlidir. Kimin hangi işlemi yaptığı kaydedilir. Eşzamanlı görüntüleme bilgisi işlemleri kilitlemez.
+
+Özel hatırlatmalar ortak listeye taşınmaz. Eski görev, işlem makbuzu ve dar izinlerin saklanması yeni atama yetkisi vermez. Kişisel görev listesi ve toplu atama günlük kullanımdan çıkarılır. Önceden tanımlanmış erişim sınırları, hassas veriler ve geçmişin doğrulanması korunur. Standart ve tam yetki seçiminde ortak işlemler için acente kapsamı kullanılır. Yetkiler kaydedilirken eski kısıtlar kendiliğinden genişletilmez.
+
 Bu bölüm hedef davranışı belirler. Gerçek tamamlanma ve yayın durumu UYGULAMA_DURUMU.md dosyasında izlenir. Önceki kararlarla çelişen teklif, numara zorunluluğu, tahsilat ve giriş kapsamlarında bu bölüm geçerlidir.
 
 1. **Şirket ve branşlar.** Anadolu Sigorta varsayılan kalır. [SEDDK şirket listesi](https://www.seddk.gov.tr/tr/kuruluslar/sigorta-reasurans-ve-bes-sirketleri) ve [kurul kararları](https://www.seddk.gov.tr/tr/mevzuat/kurul-kararlari) esas alınır. 0049 Türkiye kataloğu hayat ve hayat dışı şirketleri kapsar. Reasürörler ile Arex, Gri, Magdeburger (1693 sayılı karar), Mellce ve Prive yeni seçeneklere alınmaz. 0052 ile aynı acentedeki tüm aktif branşları tüm aktif şirketlere bağla. Daha önce bir ürün tanımlanmamış her çift için ayrı bir genel ürün oluştur. Yalnız eksik şirkete özgü bağlantıyı ekle. Mevcut ürünleri, poliçeleri, diğer branşları ve kasıtlı kapatılmış ürünleri koru. Şirketler arası ürün kimliği paylaşma. Yeni şirket ve yeni branş oluşturma, ana kayıt ve bağlantıları aynı işlemde ekler. Anadolu'da ürün bulunması önkoşul değildir. Acente içindeki bu tanım, şirketlerin ticari koşullarına dair bir iddia değildir. Kabul için eşleşmeler iki kez işlendiğinde yeni kopya oluşmamalı, MAPFRE Sağlık ve araç poliçesi gerçekçi örneklerle kaydedilebilmeli.
@@ -938,6 +939,8 @@ Bilinmeyen personel sayısı başlangıcı durdurmaz: kabul kapasitesi 20 eşzam
 16 Eylül 2026 salt okunur gözlem: Cloudflare zone aktif ve Free Website; Access API `not_enabled`; panel DNS/Worker Custom Domain kaydı ve zone Worker route görülmedi. Bu kurulum tamamlandı anlamına gelmez. Sonraki ajan setup öncesi güncel durumu tekrar okur. Bu dokümanla hiçbir Cloudflare ayarı değiştirilmemiştir.
 
 ## 18. Kararların kapanış kaydı
+
+**22 Aralık 2026 — Atamasız çalışma kararı.** Bölüm 4.2 ve 16.1 güncellendi. Sahip dahil hiç kimseye müşteri, poliçe veya görev atama ekranı sunulmaz. Dışarıdan tekil veya toplu atama kabul edilmez. Tarihsel üyelik bağları, kayıt yetkisi ve denetim izi saklanır. Kritik kabul senaryosu bir çalışanın açtığı vadenin ikinci çalışan tarafından, ilk hesap pasifken de, tek sonuçla kapatılabilmesidir.
 
 19 Aralık 2026 — §16.1 madde 8 ile ortak arama, şirketin yeniden açılması ve günlük takip ekranları sadeleştirildi. 0054 müşteri adları için türetilmiş arama verisi ekler. Yetki kapsamı, mevcut poliçe ve takip geçmişi korunur.
 

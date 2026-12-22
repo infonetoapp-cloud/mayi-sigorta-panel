@@ -244,15 +244,20 @@ export async function checkTwoStaff({
     assert.equal(await row.count(), 1);
   });
   console.info('TWO_STAFF PASS shared next cycle exactly once');
-  await both((p) => button(p, 'Arama takvimim').click());
-  await page.getByText('Size atanmış açık sonraki dönem takibi yok.').waitFor();
-  await second
-    .getByRole('row')
-    .filter({ hasText: 'Sentetik Tek Poliçe' })
-    .getByRole('link', { name: 'Takibi aç', exact: true })
-    .waitFor();
-  assert.equal(await page.getByText('Sentetik Tek Poliçe').count(), 0);
-  console.info('TWO_STAFF PASS personal calendar visible only to assignee');
+  await both(async (p) => {
+    assert.equal(await button(p, 'Arama takvimim').count(), 0);
+    const row = p.getByRole('row').filter({ hasText: 'Sentetik Tek Poliçe' });
+    const href = await row
+      .getByRole('link', { name: 'Çalışmayı aç', exact: true })
+      .getAttribute('href');
+    assert.ok(href?.startsWith('/sales-cases/'));
+    for (const command of ['issue-context', 'loss-context']) {
+      const res = await p.request.get(origin + '/api' + href + '/' + command);
+      assert.equal(res.status(), 200, command);
+      if (command === 'issue-context') assert.equal((await res.json()).data.canCreate, true);
+    }
+  });
+  console.info('TWO_STAFF PASS both employees can resolve the common next cycle');
   await both((p) => prepareWin(p, quick));
   const status = await both((p) => submit(p, true));
   assert.deepEqual([...status].sort(), [201, 409]);

@@ -363,6 +363,7 @@ try {
     await insurer.getByRole('button', { name: 'Yeniden aç' }).click();
     await owner.locator('.catalog-editor').getByRole('button', { name: 'Yeniden aç' }).click();
     await insurer.getByText('Etkin', { exact: true }).waitFor();
+    await press('Diğer kataloglar');
     await press('Ürünler');
     stage = 'owner-company-filter';
     const company = owner.getByLabel('Sigorta şirketine göre göster');
@@ -1689,7 +1690,20 @@ try {
       0,
     );
     await page.getByRole('link', { name: 'Yenilemelere dön', exact: true }).click();
-    await page.getByRole('button', { name: 'Sonraki dönem', exact: true }).click();
+    const viewFilter = page.locator('.renewal-date-filters');
+    await viewFilter.waitFor();
+    await page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          globalThis.requestAnimationFrame(() =>
+            globalThis.requestAnimationFrame(() => resolve(true)),
+          ),
+        ),
+    );
+    if ((await viewFilter.getAttribute('open')) === null)
+      await viewFilter.locator('summary').click();
+    await viewFilter.getByRole('combobox', { name: 'Yenileme durumu' }).selectOption('PORTFOLIO');
+    await page.getByRole('button', { name: 'Filtreleri uygula', exact: true }).click();
     const followup = page.getByRole('row').filter({ hasText: 'Sentetik Kurum' });
     const opportunity = followup.getByRole('link', { name: 'Çalışmayı aç', exact: true });
     await opportunity.waitFor();

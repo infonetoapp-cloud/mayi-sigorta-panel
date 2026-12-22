@@ -133,9 +133,8 @@ it('keeps shared customer visibility fixed and saves the edited draft without a 
   expect(fetcher).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole('button', { name: 'Standart izinleri ekle' }));
   expect(customerRead.checked).toBe(true);
-  expect(
-    (screen.getByLabelText('Görev Görüntüleme kapsamı') as unknown as HTMLSelectElement).value,
-  ).toBe('ASSIGNED');
+  expect(screen.queryByLabelText(/kapsamı$/)).toBeNull();
+  expect(screen.queryByText(/Sorumlu|Atama|Atanan kayıtlar/i)).toBeNull();
   expect(fetcher).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
   expect(screen.getByText('Tahsilat kapalı')).toBeTruthy();

@@ -232,7 +232,7 @@ it('keeps a case with no shared date visible and never substitutes another worke
     );
   const all = await read('');
   expect(all.tracking.filter((entry) => entry.id === created.caseId)).toMatchObject([
-    { cycleDate: null, origin: 'CASE', canResolve: 0, canCorrectDate: 1 },
+    { cycleDate: null, origin: 'CASE', canResolve: 1, canCorrectDate: 1 },
   ]);
   expect(JSON.stringify(all)).not.toContain(hidden);
   const endpoint = 'sales-cases/' + created.caseId + '/followup';

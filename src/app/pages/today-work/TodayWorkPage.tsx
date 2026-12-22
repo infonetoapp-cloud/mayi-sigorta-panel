@@ -999,7 +999,7 @@ function Workspace({ owner }: { owner: boolean }) {
               <CardHeader>
                 <CardTitle>
                   <span ref={heading} tabIndex={-1}>
-                    {owner ? 'Açık işler' : 'Kendi işlerim'}
+                    Açık kayıtlar
                   </span>
                 </CardTitle>
               </CardHeader>
@@ -1150,7 +1150,7 @@ function Workspace({ owner }: { owner: boolean }) {
                             <time dateTime={selected.dueAt}>
                               {due(selected.dueAt, queue.data.timezone)}
                             </time>
-                            {!selected.needsReassignment && !rescheduling && (
+                            {!rescheduling && (
                               <button
                                 type="button"
                                 className="today-due-change"
@@ -1322,9 +1322,7 @@ function Workspace({ owner }: { owner: boolean }) {
                             // Switching tabs keeps every section mounted, so a typed note is not lost.
                             onOpenOutcome={() => openOperation('outcomes', true)}
                             followupLatest={selected.policyEndDate}
-                            followupTask={
-                              taskPinned || selected.needsReassignment ? undefined : selected
-                            }
+                            followupTask={taskPinned ? undefined : selected}
                             onFollowupSaved={(message) => {
                               if (returnToHistory) {
                                 returnToHistory();

@@ -523,7 +523,16 @@ export function SalesCasesSection({
 }
 function SalesCase({ id }: { id: string }) {
   const route = useLocation();
-  const renewalQueue = renewalListReturn(route.state);
+  const customerOrigin: unknown = route.state?.trackingCustomer;
+  const customerLink =
+    typeof customerOrigin === 'string' &&
+    customerOrigin.length > 0 &&
+    customerOrigin.length <= 128 &&
+    !/[/?#]|^\.{1,2}$/.test(customerOrigin)
+      ? { to: '/customers/' + encodeURIComponent(customerOrigin), state: {} }
+      : undefined;
+  const renewalQueue =
+    (route.state?.inbox === true ? customerLink : undefined) ?? renewalListReturn(route.state);
   const navigate = useNavigate();
   const fromInbox = !!renewalQueue && route.state?.inbox === true;
   const [returnMessage, setReturnMessage] = useState('');
@@ -569,6 +578,7 @@ function SalesCase({ id }: { id: string }) {
     if (
       !fromInbox ||
       !renewalQueue ||
+      (customerLink && customerOrigin !== customerId) ||
       !returnMessage ||
       issueActive ||
       lossRisk.dirty ||
@@ -582,7 +592,18 @@ function SalesCase({ id }: { id: string }) {
         renewalNotice: returnMessage,
       },
     });
-  }, [fromInbox, renewalQueue, returnMessage, issueActive, lossRisk, issuedPolicy, navigate]);
+  }, [
+    customerLink,
+    customerOrigin,
+    customerId,
+    fromInbox,
+    renewalQueue,
+    returnMessage,
+    issueActive,
+    lossRisk,
+    issuedPolicy,
+    navigate,
+  ]);
   const historyReturn = customerHistoryReturn(route.state, customerId);
   const fromCustomer = customerId && route.state?.salesOriginCustomerId === customerId;
   const customerTarget = customerId && `/customers/${encodeURIComponent(customerId)}?section=sales`;
@@ -872,6 +893,9 @@ function SalesCase({ id }: { id: string }) {
               summary.data.result === 'OPEN' &&
               task.data && (
                 <SalesIssueSection
+                  returnLabel={
+                    customerOrigin === customerId && customerId ? 'Müşteriye dön' : undefined
+                  }
                   returnToList={
                     renewalQueue
                       ? () => void navigate(renewalQueue.to, { state: renewalQueue.state })
@@ -941,9 +965,7 @@ function SalesCase({ id }: { id: string }) {
                     </Button>
                   )}
                   {task.loading && <p role="status">Takip bilgileri yükleniyor…</p>}
-                  {task.error && (
-                    <p>Bu çalışmanın kişisel takip işine erişiminiz yok veya takip kapanmış.</p>
-                  )}
+                  {task.error && <p>Bu vade kapanmış veya işlem yetkiniz yok.</p>}
                   {task.data && (
                     <>
                       {!opened && (
@@ -1072,6 +1094,9 @@ function SalesCase({ id }: { id: string }) {
           <div className="sales-record-section" hidden={section !== 'operations'}>
             {summary.data.context === 'NEW_BUSINESS' && (
               <SalesLossSection
+                returnLabel={
+                  customerOrigin === customerId && customerId ? 'Müşteriye dön' : undefined
+                }
                 returnToList={
                   renewalQueue
                     ? () => void navigate(renewalQueue.to, { state: renewalQueue.state })

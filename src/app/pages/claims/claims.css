@@ -147,8 +147,11 @@
   margin: 0;
 }
 @container operations (width >= 48rem) {
+  .claims-page .finance-filters fieldset {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
   .claims-page .operation-filter-actions {
-    grid-area: 1 / 4;
+    grid-area: 1 / 2;
   }
 }
 @container operations (width < 32rem) {

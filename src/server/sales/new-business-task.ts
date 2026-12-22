@@ -20,9 +20,10 @@ export function newBusinessTaskQuery(
   caseId: string,
   taskId?: string,
   extraJoins = '',
+  access: 'update' | 'shared-update' = 'update',
 ) {
   const actor = member(ctx);
-  const gate = salesGate(ctx, true, 'update');
+  const gate = salesGate(ctx, true, access);
   return {
     sql: `FROM sales_cases s
       JOIN customers c ON c.agency_id=s.agency_id AND c.id=s.customer_id

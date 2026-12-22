@@ -770,12 +770,25 @@ describe('M2-T04 policy domain on real D1', () => {
       'assigned-customer',
     );
     expect((await getPolicy(workerCtx, db, byCustomer.data.id)).id).toBe(byCustomer.data.id);
+    await expect(
+      createPolicy(
+        ctx,
+        db,
+        { ...input, policyNumber: 'ASSIGNED-POLICY', assigneeMembershipId: 'member-worker' },
+        'rejected-assignment',
+      ),
+    ).rejects.toThrow();
     const byPolicy = await createPolicy(
       ctx,
       db,
-      { ...input, policyNumber: 'ASSIGNED-POLICY', assigneeMembershipId: 'member-worker' },
+      { ...input, policyNumber: 'ASSIGNED-POLICY' },
       'assigned-policy',
     );
+    // Historical restricted rows still enforce their original authorization.
+    await db
+      .prepare('UPDATE policies SET assignee_membership_id=? WHERE id=?')
+      .bind('member-worker', byPolicy.data.id)
+      .run();
     expect((await getPolicy(workerCtx, db, byPolicy.data.id)).id).toBe(byPolicy.data.id);
     const hidden = await createPolicy(
       ctx,

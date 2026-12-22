@@ -45,6 +45,7 @@ it('associates product selectors and edit controls without changing catalog iden
   fixture();
   render(<CatalogsPanel />);
   await screen.findByText('Sentetik');
+  fireEvent.click(screen.getByRole('button', { name: 'Diğer kataloglar' }));
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Ürünler' }));
   });

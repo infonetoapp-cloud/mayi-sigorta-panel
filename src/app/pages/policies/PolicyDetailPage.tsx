@@ -6,7 +6,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { PolicyVehicleSection } from './PolicyVehicleSection';
 import { PolicyPartiesSection } from './PolicyPartiesSection';
 import { PolicyAppendSection } from './PolicyAppendSection';
-import { PolicyManagementSection } from './PolicyManagementSection';
 import { PolicyLifecycleSection } from './PolicyLifecycleSection';
 import type { PolicyDetailDto } from '../../../shared/types';
 import { BackLink } from '../../components/layout/BackLink';
@@ -39,7 +38,7 @@ const otherSections = [
   ['parties', 'Sigortalılar ve lehtarlar'],
   ['amendments', 'Zeyiller (poliçe değişiklikleri)'],
   ['external-references', 'Harici kayıt numaraları'],
-  ['management', 'Sorumlu ve iptal'],
+  ['management', 'İptal ve kayıt düzeltme'],
 ] as const;
 const sections = [generalSection, ...otherSections];
 
@@ -131,13 +130,8 @@ function PolicyPage({ id }: { id: string }) {
       </div>
     );
   }
-  function managementLabel(defaultLabel: string) {
-    if (!access.assign)
-      return policy?.status === 'ACTIVE' ? 'İptal ve kayıt düzeltme' : 'İşlem geçmişi';
-    return showLifecycle ? defaultLabel : 'Poliçe sorumlusu';
-  }
   function sectionLink([key, label]: (typeof sections)[number]) {
-    if (key === 'management' && !access.assign && !showLifecycle) return null;
+    if (key === 'management' && !showLifecycle) return null;
     return (
       <Link
         key={key}
@@ -145,7 +139,7 @@ function PolicyPage({ id }: { id: string }) {
         state={location.state}
         aria-current={section === key ? 'page' : undefined}
       >
-        {key === 'management' ? managementLabel(label) : label}
+        {key === 'management' && policy?.status !== 'ACTIVE' ? 'İşlem geçmişi' : label}
       </Link>
     );
   }
@@ -363,13 +357,7 @@ function PolicyPage({ id }: { id: string }) {
                   onUpdated={acceptUpdated}
                 />
               ) : section === 'management' ? (
-                access.assign ? (
-                  <PolicyManagementSection
-                    key={`management:${id}`}
-                    policy={policy}
-                    onUpdated={acceptUpdated}
-                  />
-                ) : !showLifecycle ? (
+                !showLifecycle ? (
                   <p>Bu poliçede yönetim işlemi yapma yetkiniz yok.</p>
                 ) : null
               ) : (

@@ -49,7 +49,7 @@ export const issuePolicyReceiptSchema = z.strictObject({
 });
 type Context = AuthenticatedUserContext;
 export async function readIssuePolicyContext(db: D1Database, ctx: Context, caseId: string) {
-  const q = newBusinessTaskQuery(ctx, caseId);
+  const q = newBusinessTaskQuery(ctx, caseId, undefined, '', 'shared-update');
   const data = await db
     .prepare(
       `SELECT s.id caseId,s.version caseVersion,t.id taskId,t.version taskVersion,
@@ -98,7 +98,7 @@ export async function listIssuePrices(
   caseId: string,
   after: string,
 ): Promise<WonPriceOptions> {
-  const q = newBusinessTaskQuery(ctx, caseId);
+  const q = newBusinessTaskQuery(ctx, caseId, undefined, '', 'shared-update');
   const { results } = await db
     .prepare(
       `WITH allowed AS (
@@ -183,14 +183,7 @@ async function authorizeCreate(
     assigneeMembershipId: assignee,
     customerAssigneeMembershipId: row.customerAssignee,
   };
-  if (
-    assignee !== actor.id &&
-    (await requirePermission(db, ctx, 'policy.assign', {
-      ...resource,
-      assigneeMembershipId: actor.id,
-    })) !== 'AGENCY'
-  )
-    throw new SalesError('FORBIDDEN', 403);
+  if (assignee !== actor.id) throw new SalesError('FORBIDDEN', 403);
   await requirePermission(db, ctx, row.health ? 'policy.health.create' : 'policy.create', {
     ...resource,
     isCreate: true,
@@ -291,7 +284,7 @@ export async function issueSalesPolicy(
 ): Promise<{ data: Result; replayed: boolean }> {
   const input = issuePolicySchema.parse(raw);
   const actor = member(ctx);
-  const query = newBusinessTaskQuery(ctx, caseId, input.expectedTaskId);
+  const query = newBusinessTaskQuery(ctx, caseId, input.expectedTaskId, '', 'shared-update');
   const hash = await computePayloadHash({ action, targetId: caseId, input });
   const row = await readNewBusinessTask(db, query);
   const saved = await replay(db, ctx, row, query, input, caseId, key, hash);
@@ -624,7 +617,13 @@ export async function readIssuePolicyOperation(
   if (!found) throw new SalesError('OPERATION_NOT_FOUND', 404);
   const saved = issuePolicyReceiptSchema.parse(JSON.parse(found.response_body));
   if (saved.result.caseId !== caseId) throw new SalesError('OPERATION_NOT_FOUND', 404);
-  const query = newBusinessTaskQuery(ctx, caseId, saved.command.expectedTaskId);
+  const query = newBusinessTaskQuery(
+    ctx,
+    caseId,
+    saved.command.expectedTaskId,
+    '',
+    'shared-update',
+  );
   const row = await readNewBusinessTask(db, query);
   const hash = await computePayloadHash({ action, targetId: caseId, input: saved.command });
   const result = await replay(db, ctx, row, query, saved.command, caseId, key, hash);

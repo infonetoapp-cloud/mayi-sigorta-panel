@@ -135,7 +135,6 @@ export function SharedDateEditor({
               {first > istanbulDay()
                 ? storedPolicyDate(first) + ' itibarıyla yenileme listesinde görünür.'
                 : 'Bugün yenileme listesinde görünür.'}{' '}
-              Kişisel hatırlatmalar değişmez.
             </p>
           )}
           {error && <p role="alert">{error}</p>}

@@ -33,20 +33,23 @@ async function post(
 }
 async function seed(actor = 'ti-owner') {
   const p = await data<{ id: string }>(
-    await post('/api/policies', {
-      customerId,
-      insurerId: 'ti-i',
-      productId: 'ti-p',
-      branchId: 'ti-b',
-      paymentMethodId: 'ti-m',
-      policyNumber: 'TI-' + ++serial,
-      startDate: '2026-01-01',
-      endDate: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10),
-      grossPremium: '10.00',
-      currency: 'TRY',
-      installmentCount: null,
-      assigneeMembershipId: 'membership-' + actor,
-    }),
+    await post(
+      '/api/policies',
+      {
+        customerId,
+        insurerId: 'ti-i',
+        productId: 'ti-p',
+        branchId: 'ti-b',
+        paymentMethodId: 'ti-m',
+        policyNumber: 'TI-' + ++serial,
+        startDate: '2026-01-01',
+        endDate: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10),
+        grossPremium: '10.00',
+        currency: 'TRY',
+        installmentCount: null,
+      },
+      actor,
+    ),
     201,
   );
   return (

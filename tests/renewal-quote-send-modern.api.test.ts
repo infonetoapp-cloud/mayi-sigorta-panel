@@ -42,20 +42,23 @@ async function history(url: string, actor = 'qs-owner') {
 }
 async function seed(actor = 'qs-owner', validity?: string) {
   const policy = await data<{ id: string }>(
-    await post('/api/policies', {
-      customerId,
-      insurerId: 'qs-i',
-      productId: 'qs-p',
-      branchId: 'qs-b',
-      paymentMethodId: 'qs-m',
-      policyNumber: `QS-${++serial}`,
-      startDate: '2026-01-01',
-      endDate: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10),
-      grossPremium: '10.00',
-      currency: 'TRY',
-      installmentCount: null,
-      assigneeMembershipId: 'membership-' + actor,
-    }),
+    await post(
+      '/api/policies',
+      {
+        customerId,
+        insurerId: 'qs-i',
+        productId: 'qs-p',
+        branchId: 'qs-b',
+        paymentMethodId: 'qs-m',
+        policyNumber: `QS-${++serial}`,
+        startDate: '2026-01-01',
+        endDate: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10),
+        grossPremium: '10.00',
+        currency: 'TRY',
+        installmentCount: null,
+      },
+      actor,
+    ),
     201,
   );
   const task = (

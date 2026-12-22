@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useLocation, Link, useSearchParams } from 'react-router';
-import { ArrowRight, CalendarDays, FileText, FolderOpen, Search, UserRound } from 'lucide-react';
+import {
+  ArrowRight,
+  CalendarDays,
+  SlidersHorizontal,
+  FileText,
+  FolderOpen,
+  Search,
+  UserRound,
+} from 'lucide-react';
 import type { PolicyDto, SelectableCatalogsDto } from '../../../shared/types';
 import { claimStatuses, type ClaimDetail } from '../../../shared/claims';
 import { Button } from '../../components/ui/button';
@@ -646,33 +654,46 @@ export default function ClaimsPage() {
                   onChange={(e) => setQ(e.target.value)}
                 />
               </label>
-              <label>
-                Branş
-                <select name="branch" value={branch} onChange={(e) => setBranch(e.target.value)}>
-                  <option value="">Tümü</option>
-                  {catalogs.data?.branches?.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="operation-due-field">
-                Durum
-                <select name="status" value={status} onChange={(e) => setStatus(e.target.value)}>
-                  <option value="ALL">Tümü</option>
-                  {Object.entries(claimStatuses).map(([code, label]) => (
-                    <option key={code} value={code}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <details className="claim-date-filter directory-filter">
+              <details
+                className="claim-date-filter directory-filter"
+                open={!!(branch || status !== 'ALL' || from || to || filterError) || undefined}
+              >
                 <summary>
-                  <CalendarDays aria-hidden="true" /> Hasar tarihi aralığı
+                  <SlidersHorizontal aria-hidden="true" /> Filtreler
+                  {[branch, status !== 'ALL', from || to].filter(Boolean).length > 0 &&
+                    ' (' + [branch, status !== 'ALL', from || to].filter(Boolean).length + ')'}
                 </summary>
                 <div className="claim-date-fields directory-filter-fields">
+                  <label>
+                    Branş
+                    <select
+                      name="branch"
+                      value={branch}
+                      onChange={(e) => setBranch(e.target.value)}
+                    >
+                      <option value="">Tümü</option>
+                      {catalogs.data?.branches?.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="operation-due-field">
+                    Durum
+                    <select
+                      name="status"
+                      value={status}
+                      onChange={(e) => setStatus(e.target.value)}
+                    >
+                      <option value="ALL">Tümü</option>
+                      {Object.entries(claimStatuses).map(([code, label]) => (
+                        <option key={code} value={code}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                   <label>
                     Başlangıç
                     <input
